@@ -1,0 +1,538 @@
+import { clamp, rad } from "../math.ts";
+
+// One parameter domain for the clay surface, groom and saved work. The last
+// column of the editing lattice remains addressable when the seam is welded.
+export const columns = 32,
+  rows = 20;
+export const shapeLimits = {
+  width: [30, 320],
+  length: [30, 320],
+  bend: [0, 350],
+  taper: [-70, 70],
+  bulge: [-60, 90],
+  twist: [-180, 180],
+} as const;
+export type Dimension = keyof typeof shapeLimits;
+export type Vec = [number, number, number];
+// Dimensions and band displacements are centimetres. Vertices and local
+// sculpt deltas are in engine metres. The original three profile coefficients
+// are retained only for loading old projects.
+export type Band = {
+  at: number;
+  radius: number;
+  width: number;
+  depth: number;
+  x: number;
+  y: number;
+};
+export type Sheet = Record<Dimension, number> & {
+  closed: boolean;
+  sweep?: number;
+  arch?: number;
+  bands?: Band[];
+  levels?: Record<number, number>;
+  offsets: Record<number, Vec>;
+};
+export const square = (): Sheet => ({
+  width: 100,
+  length: 100,
+  bend: 0,
+  taper: 0,
+  bulge: 0,
+  twist: 0,
+  closed: false,
+  sweep: 0,
+  arch: 0,
+  bands: [],
+  levels: {},
+  offsets: {},
+});
+export function flat(s: Sheet) {
+  return (
+    !s.closed &&
+    !s.sweep &&
+    !s.arch &&
+    !s.bend &&
+    !s.bands?.length &&
+    !Object.keys(s.levels ?? {}).length &&
+    !s.twist &&
+    !s.taper &&
+    !s.bulge &&
+    s.width === 100 &&
+    s.length === 100 &&
+    !Object.keys(s.offsets).length
+  );
+}
+export function validateSheet(s: Sheet) {
+  const invalid = () => {
+    throw Error("Invalid mesh shape");
+  };
+  if (
+    !s ||
+    typeof s.closed !== "boolean" ||
+    !s.offsets ||
+    typeof s.offsets !== "object" ||
+    Array.isArray(s.offsets)
+  )
+    invalid();
+  for (const key of Object.keys(shapeLimits) as Dimension[]) {
+    const [min, max] = shapeLimits[key];
+    if (!Number.isInteger(s[key]) || s[key] < min || s[key] > max) invalid();
+  }
+  for (const v of [s.sweep, s.arch])
+    if (v !== undefined && (!Number.isFinite(v) || Math.abs(v) > 100)) invalid();
+  if (s.bands !== undefined) {
+    if (!Array.isArray(s.bands)) invalid();
+    for (const b of s.bands) {
+      if (
+        !b ||
+        !(b.at >= 0 && b.at <= 1) ||
+        !Number.isFinite(b.radius) ||
+        !(b.radius >= 1 && b.radius <= 320) ||
+        [b.at, b.x, b.y, b.width, b.depth].some((n) => !Number.isFinite(n) || Math.abs(n) > 240)
+      )
+        invalid();
+    }
+  }
+  if (s.levels !== undefined) {
+    if (!s.levels || typeof s.levels !== "object" || Array.isArray(s.levels)) invalid();
+    for (const [key, l] of Object.entries(s.levels)) {
+      const k = Number(key);
+      if (
+        !Number.isInteger(k) ||
+        String(k) !== key ||
+        k < 0 ||
+        k >= columns * rows ||
+        !Number.isInteger(l) ||
+        l < 1 ||
+        l > maxLevel
+      )
+        invalid();
+    }
+    if (cellCount(s.levels) > cellBudget) invalid();
+  }
+  for (const [key, v] of Object.entries(s.offsets)) {
+    const id = Number(key);
+    if (
+      !Number.isInteger(id) ||
+      String(id) !== key ||
+      id < 0 ||
+      id >= firstDetail + pitch * (rows * resolution + 1) ||
+      !Array.isArray(v) ||
+      v.length !== 3 ||
+      v.some((x) => !Number.isFinite(x) || Math.abs(x) > 1)
+    )
+      invalid();
+  }
+}
+
+export type Vertex = [number, number, number, number, number, number, number, number];
+export const dot = (a: number[], b: number[]) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+export const sub = (a: number[], b: number[]): Vec => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+export const cross = (a: number[], b: number[]): Vec => [
+  a[1] * b[2] - a[2] * b[1],
+  a[2] * b[0] - a[0] * b[2],
+  a[0] * b[1] - a[1] * b[0],
+];
+export function unit(v: Vec, fallback: Vec): Vec {
+  const length = Math.sqrt(dot(v, v));
+  return length > 1e-8 ? [v[0] / length, v[1] / length, v[2] / length] : fallback;
+}
+
+// Dyadic coordinates keep subdivision ids stable across undo, re-bending
+// and welding. Original lattice keys remain valid for existing projects.
+export const maxLevel = 4,
+  resolution = 1 << maxLevel,
+  cellBudget = 8192;
+export const vertexCapacity = 24576,
+  indexCapacity = vertexCapacity * 6;
+const firstDetail = (columns + 1) * (rows + 1),
+  pitch = columns * resolution + 1;
+export function cellCount(levels: Record<number, number>) {
+  let n = columns * rows;
+  for (const l of Object.values(levels)) n += 4 ** l - 1;
+  return n;
+}
+export const latticeId = (i: number, j: number) =>
+  Number.isInteger(i) && Number.isInteger(j)
+    ? j * (columns + 1) + i
+    : firstDetail + Math.round(i * resolution) + Math.round(j * resolution) * pitch;
+const zero: Vec = [0, 0, 0];
+export function offset(s: Sheet, i: number, j: number): Vec {
+  const a = s.offsets[latticeId(i, j)] ?? zero;
+  if (!s.closed || i !== 0) return a;
+  const b = s.offsets[latticeId(columns, j)] ?? zero;
+  return [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2];
+}
+export function sectionAt(shape: Sheet, v: number) {
+  const z = v - 0.5;
+  let width =
+    shape.width *
+    Math.max(0.15, 1 + 2 * z * shape.taper * 0.01 + (1 - 4 * z * z) * shape.bulge * 0.01);
+  const arch = 1 - 4 * z * z;
+  let x = (shape.sweep ?? 0) * arch,
+    y = (shape.arch ?? 0) * arch,
+    depth = 0;
+  for (const band of shape.bands ?? []) {
+    const q = Math.max(0, 1 - (Math.abs(v - band.at) * shape.length) / band.radius);
+    const w = q * q * (3 - 2 * q);
+    width += band.width * w;
+    depth += band.depth * w;
+    x += band.x * w;
+    y += band.y * w;
+  }
+  return {
+    width: clamp(width, 2, 440) * 0.01,
+    depth: clamp(depth, -150, 150) * 0.01,
+    x: clamp(x, -140, 140) * 0.01,
+    y: clamp(y, -140, 140) * 0.01,
+  };
+}
+
+// Immutable connectivity can be shared across pointer events, history
+// states and slider changes until a patch splits or the seam changes.
+interface Topology {
+  shape: Sheet;
+  vertices: Vertex[];
+  indices: number[];
+  lookup: Map<number, number>;
+  keys: number[];
+  cells: number[];
+  divisions: number[];
+  starts: number[];
+  detail: number[];
+}
+export function buildSheet(shape: Sheet, previous?: Topology) {
+  const { closed, levels = {} } = shape,
+    stride = columns + Number(!closed);
+  const angle = (closed ? 360 : shape.bend) * rad;
+  const reuse =
+    previous && previous.shape.closed === closed && previous.shape.levels === shape.levels
+      ? previous
+      : undefined;
+  const vertices: Vertex[] = [],
+    axes: Vec[] = [];
+  const {
+    indices = [],
+    keys = [],
+    lookup = new Map<number, number>(),
+    cells = [],
+    divisions = [],
+    starts = [],
+    detail = [],
+  } = reuse ?? {};
+  let reach = 0,
+    area = 0;
+  const sections = new Map<number, ReturnType<typeof sectionAt>>();
+  function id(i: number, j: number) {
+    if (closed && i === columns) i = 0;
+    const key = latticeId(i, j);
+    const old = lookup.get(key);
+    if (old !== undefined) return old;
+    const k = vertices.length;
+    lookup.set(key, k);
+    keys.push(key);
+    detail.push(0);
+    position(i, j);
+    return k;
+  }
+  function position(i: number, j: number) {
+    const u = i / columns,
+      v = j / rows,
+      z = v - 0.5;
+    let section = sections.get(j);
+    if (!section) {
+      section = sectionAt(shape, v);
+      sections.set(j, section);
+    }
+    const w = section.width,
+      rot = shape.twist * rad * z,
+      c = Math.cos(rot),
+      s = Math.sin(rot),
+      a = angle * (u - 0.5);
+    const x = angle ? (Math.sin(a) * w) / angle : (u - 0.5) * w;
+    // An open band can bow out. On a loop the same control adjusts its depth.
+    const y = closed
+      ? Math.cos(a) * Math.max(0.003, w / angle + section.depth * 0.5)
+      : (angle ? ((Math.cos(a) - (1 + Math.cos(angle * 0.5)) * 0.5) * w) / angle : 0) +
+        section.depth * Math.sin(u * Math.PI);
+    const nx = Math.sin(a - rot),
+      ny = Math.cos(a - rot);
+    const [du, dn, dv] = offset(shape, i, j);
+    const p: Vertex = [
+      section.x + x * c - y * s + du * ny + dn * nx,
+      section.y + x * s + y * c - du * nx + dn * ny,
+      z * shape.length * 0.01 + dv,
+      u,
+      v,
+      nx,
+      ny,
+      0,
+    ];
+    vertices.push(p);
+    reach = Math.max(reach, dot(p, p));
+  }
+  if (reuse) {
+    for (const p of reuse.vertices) position(p[3] * columns, p[4] * rows);
+  } else {
+    for (let j = 0; j <= rows; j++) for (let i = 0; i < stride; i++) id(i, j);
+    const level = (i: number, j: number) => {
+      if (closed) i = (i + columns) % columns;
+      return i >= 0 && i < columns && j >= 0 && j < rows ? (levels[j * columns + i] ?? 0) : 0;
+    };
+    // Where two patches meet, the coarse face includes every fine edge
+    // vertex in its perimeter. A center fan stitches it without T junctions.
+    for (let j = 0; j < rows; j++)
+      for (let i = 0; i < columns; i++) {
+        const l = level(i, j),
+          n = 1 << l;
+        divisions.push(n);
+        starts.push(cells.length);
+        for (let y = 0; y < n; y++)
+          for (let x = 0; x < n; x++) {
+            const u = i + x / n,
+              v = j + y / n,
+              h = 1 / n;
+            const a = id(u, v),
+              b = id(u + h, v),
+              c = id(u, v + h),
+              d = id(u + h, v + h);
+            const left = x === 0 ? level(i - 1, j) - l : 0,
+              bottom = y === n - 1 ? level(i, j + 1) - l : 0;
+            const right = x === n - 1 ? level(i + 1, j) - l : 0,
+              top = y === 0 ? level(i, j - 1) - l : 0;
+            cells.push(indices.length);
+            if (Math.max(left, bottom, right, top) <= 0) indices.push(a, c, b, b, c, d);
+            else {
+              const center = id(u + h / 2, v + h / 2);
+              function edge(
+                p: number,
+                q: number,
+                ex: number,
+                ey: number,
+                dx: number,
+                dy: number,
+                gap: number,
+              ) {
+                const parts = 1 << Math.max(0, gap);
+                for (let t = 1; t <= parts; t++) {
+                  const r = t === parts ? q : id(ex + (dx * t) / parts, ey + (dy * t) / parts);
+                  indices.push(center, p, r);
+                  p = r;
+                }
+              }
+              edge(a, c, u, v, 0, h, left);
+              edge(c, d, u, v + h, h, 0, bottom);
+              edge(d, b, u + h, v + h, 0, -h, right);
+              edge(b, a, u + h, v, -h, 0, top);
+            }
+            for (let t = cells[cells.length - 1]; t < indices.length; t++)
+              detail[indices[t]] = Math.max(l, detail[indices[t]]);
+          }
+      }
+    cells.push(indices.length);
+  }
+  // Square metres per unit of UV area. Use true triangle areas so that
+  // subdivision alone adds no fur and a stretched patch gains roots locally.
+  const stretch = new Float32Array(indices.length / 3);
+  let minStretch = Infinity,
+    maxStretch = 0;
+  const normals = vertices.map((): Vec => [0, 0, 0]);
+  const tangent = vertices.map((): Vec => [0, 0, 0]);
+  // The welded column has a single index but two possible material coordinates.
+  function faceU(k: number, t: number) {
+    const u = vertices[indices[k + t]][3];
+    return closed &&
+      u === 0 &&
+      (vertices[indices[k + ((t + 1) % 3)]][3] > 0.5 ||
+        vertices[indices[k + ((t + 2) % 3)]][3] > 0.5)
+      ? 1
+      : u;
+  }
+  for (let k = 0; k < indices.length; k += 3) {
+    const a = vertices[indices[k]],
+      b = vertices[indices[k + 1]],
+      c = vertices[indices[k + 2]];
+    const ab = sub(b, a),
+      ac = sub(c, a),
+      normal = cross(ab, ac);
+    const twiceArea = Math.sqrt(dot(normal, normal));
+    area += twiceArea * 0.5;
+    const ax = faceU(k, 0);
+    const uv = Math.abs((faceU(k, 1) - ax) * (c[4] - a[4]) - (faceU(k, 2) - ax) * (b[4] - a[4]));
+    const ratio = (stretch[k / 3] = Math.fround(twiceArea / uv));
+    minStretch = Math.min(minStretch, ratio);
+    maxStretch = Math.max(maxStretch, ratio);
+    for (let t = k; t < k + 3; t++) {
+      const n = normals[indices[t]],
+        axis = tangent[indices[t]];
+      for (let q = 0; q < 3; q++) {
+        n[q] += normal[q];
+        axis[q] += ac[q] * (b[4] - a[4]) - ab[q] * (c[4] - a[4]);
+      }
+    }
+  }
+  for (let k = 0; k < vertices.length; k++) {
+    const p = vertices[k],
+      n = unit(normals[k], [p[5], p[6], 0]);
+    axes.push(unit(tangent[k], [p[6], -p[5], 0]));
+    p[5] = n[0];
+    p[6] = n[1];
+    p[7] = n[2];
+  }
+  function locate(x: number, z: number, out: number[] = []) {
+    const u = clamp(x + 0.5),
+      v = clamp(z + 0.5),
+      gx = u * columns,
+      gy = v * rows;
+    const i = Math.min(columns - 1, Math.floor(gx)),
+      j = Math.min(rows - 1, Math.floor(gy));
+    const patch = j * columns + i,
+      n = divisions[patch];
+    const cell =
+      starts[patch] +
+      Math.min(n - 1, Math.floor((gx - i) * n)) +
+      Math.min(n - 1, Math.floor((gy - j) * n)) * n;
+    for (let k = cells[cell]; k < cells[cell + 1]; k += 3) {
+      const a = vertices[indices[k]],
+        b = vertices[indices[k + 1]],
+        c = vertices[indices[k + 2]];
+      const ax = faceU(k, 0),
+        bx = faceU(k, 1) - ax,
+        cx = faceU(k, 2) - ax,
+        by = b[4] - a[4],
+        cy = c[4] - a[4];
+      const det = bx * cy - cx * by;
+      const f = ((u - ax) * cy - (v - a[4]) * cx) / det,
+        g = ((v - a[4]) * bx - (u - ax) * by) / det;
+      if (f >= -1e-7 && g >= -1e-7 && f + g <= 1.0000001) {
+        out[0] = k;
+        out[1] = 1 - f - g;
+        out[2] = f;
+        out[3] = g;
+        return out;
+      }
+    }
+    throw Error("Uncovered mesh coordinate");
+  }
+  const hit: number[] = [];
+  const uniformStretch = minStretch === maxStretch;
+  function areaAt(x: number, z: number) {
+    return uniformStretch ? minStretch : stretch[locate(x, z, hit)[0] / 3];
+  }
+  function sample(x: number, z: number, out: number[] = []) {
+    const [k, w0, w1, w2] = locate(x, z, hit);
+    const root = indices[k],
+      b = indices[k + 1],
+      c = indices[k + 2];
+    const va = vertices[root],
+      vb = vertices[b],
+      vc = vertices[c];
+    const ta = axes[root],
+      tb = axes[b],
+      tc = axes[c];
+    for (let q = 0; q < 3; q++) {
+      out[q] = va[q] * w0 + vb[q] * w1 + vc[q] * w2;
+      out[q + 3] = va[q + 5] * w0 + vb[q + 5] * w1 + vc[q + 5] * w2;
+      out[q + 6] = ta[q] * w0 + tb[q] * w1 + tc[q] * w2;
+    }
+    const inv = 1 / (Math.hypot(out[3], out[4], out[5]) || 1);
+    for (let q = 3; q < 6; q++) out[q] *= inv;
+    const d = out[3] * out[6] + out[4] * out[7] + out[5] * out[8];
+    for (let q = 0; q < 3; q++) out[q + 6] -= d * out[q + 3];
+    const scale = 1 / (Math.hypot(out[6], out[7], out[8]) || 1);
+    for (let q = 6; q < 9; q++) out[q] *= scale;
+    out[9] = out[7] * out[5] - out[8] * out[4];
+    out[10] = out[8] * out[3] - out[6] * out[5];
+    out[11] = out[6] * out[4] - out[7] * out[3];
+    return out;
+  }
+  return {
+    shape,
+    vertices,
+    indices,
+    axes,
+    stride,
+    keys,
+    lookup,
+    detail,
+    divisions,
+    starts,
+    cells,
+    faceU,
+    locate,
+    id: (i: number, j: number) => lookup.get(latticeId(closed ? (i + columns) % columns : i, j))!,
+    sample,
+    areaAt,
+    area,
+    reach: Math.sqrt(reach),
+  };
+}
+export type Surface = ReturnType<typeof buildSheet>;
+
+// One immutable upload on mesh edits. Offsets below are in 32-bit words.
+// A cell directory resolves a guide to the actual stitched triangles.
+// The depth-first bounds tree skips whole regions in the contact pass.
+// Header, vertex frames, patch directory, cell offsets, triangle indices
+// and at most two eight-word tree nodes per leaf.
+export const packedCapacity =
+  4 + vertexCapacity * 12 + columns * rows * 2 + (cellBudget + 1) + indexCapacity + 16 * cellBudget;
+export function packSheet(s: Surface) {
+  const { vertices, axes, indices, divisions, starts, cells } = s;
+  const directory = 4 + vertices.length * 12,
+    table = directory + divisions.length * 2;
+  const faces = table + cells.length,
+    tree = faces + indices.length;
+  const data = new Float32Array(tree + 16 * (cells.length - 1));
+  data.set([directory, tree, data.length, vertices.length]);
+  vertices.forEach((v, i) =>
+    data.set([v[0], v[1], v[2], v[3], v[5], v[6], v[7], v[4], ...axes[i], 0], 4 + i * 12),
+  );
+  for (let i = 0; i < divisions.length; i++)
+    data.set([divisions[i], table + starts[i]], directory + 2 * i);
+  for (let i = 0; i < cells.length; i++) data[table + i] = faces + cells[i];
+  data.set(indices, faces);
+  let end = tree;
+  function region(x: number, y: number, w: number, h: number, patch = -1) {
+    if (w * h === 1 && patch < 0) {
+      const i = x + y * columns,
+        n = divisions[i];
+      return region(0, 0, n, n, i);
+    }
+    const at = end;
+    end += 8;
+    if (w * h === 1) {
+      const cell = starts[patch] + x + y * divisions[patch],
+        start = cells[cell],
+        stop = cells[cell + 1];
+      data[at + 3] = faces + start;
+      data[at + 7] = faces + stop;
+      for (let q = 0; q < 3; q++) {
+        let low = Infinity,
+          high = -Infinity;
+        for (let k = start; k < stop; k++) {
+          const v = vertices[indices[k]][q];
+          low = Math.min(low, v);
+          high = Math.max(high, v);
+        }
+        data[at + q] = low;
+        data[at + 4 + q] = high;
+      }
+    } else {
+      const dx = w >= h ? Math.floor(w / 2) : 0,
+        dy = w < h ? Math.floor(h / 2) : 0;
+      const l = region(x, y, dx || w, dy || h, patch);
+      const r = region(x + dx, y + dy, w - dx, h - dy, patch);
+      for (let q = 0; q < 3; q++) {
+        data[at + q] = Math.min(data[l + q], data[r + q]);
+        data[at + 4 + q] = Math.max(data[l + 4 + q], data[r + 4 + q]);
+      }
+      data[at + 7] = end;
+    }
+    return at;
+  }
+  region(0, 0, columns, rows);
+  data[2] = end;
+  if (end > packedCapacity) throw Error("Mesh upload exceeds attachment capacity");
+  return data.subarray(0, end);
+}
