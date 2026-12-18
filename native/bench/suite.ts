@@ -1,4 +1,4 @@
-import { makeView, levels } from "../../mods/core/scripts/render/view.ts";
+import { makeView, levels } from "../../mods/editor/scripts/render/view.ts";
 type Case = {
   name: string;
   kind: string;

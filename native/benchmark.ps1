@@ -26,7 +26,7 @@ try {
     foreach ($case in @('bench','ui')) {
         bun (Join-Path $PSScriptRoot 'fixture.ts') $case
         if ($LASTEXITCODE) {throw "Could not stage $case"}
-        $env:WHATEVER_GRAPHICS_PROJECT = Join-Path $root ".bench/$case"
+        $env:WHATEVER_GRAPHICS_PROJECT = Join-Path $root ".bench/split/$case"
         $env:WHATEVER_TEST_STORAGE = $env:WHATEVER_GRAPHICS_PROJECT
         & $artifact.executable benchmark_graphics_project --ignored --nocapture
         if ($LASTEXITCODE) {throw "Native $case failed"}

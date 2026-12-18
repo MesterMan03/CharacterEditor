@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { createSwatch as webModel } from "../fur-lab/src/swatch.mjs";
-import { createSwatch } from "../mods/core/scripts/model/swatch.ts";
+import { createSwatch } from "../mods/editor/scripts/model/swatch.ts";
 import {
   ctools,
   gtools,
@@ -9,12 +9,17 @@ import {
   slots,
   stride,
   type Tool,
-} from "../mods/core/scripts/model/recipe.ts";
-import { tiledLayout } from "../mods/core/scripts/render/layout.ts";
-import { detail } from "../mods/core/scripts/render/lod.ts";
-import { makeView } from "../mods/core/scripts/render/view.ts";
-import moonrise from "../mods/core/scripts/model/Moonrise.json";
-import { TouchControls } from "../mods/core/scripts/editor/touch.ts";
+} from "../mods/editor/scripts/model/recipe.ts";
+import { tiledLayout } from "../mods/editor/scripts/render/layout.ts";
+import { bakeSurface, surfaceWords } from "../mods/editor/scripts/render/bakeSurface.ts";
+import { mock } from "bun:test";
+mock.module("@whatever-engine/api", () => ({ Graphics: {}, Scene: {}, Engine: {} }));
+const sdk = await import("../mods/fur/scripts/sdk.ts");
+mock.module("@mods/fur", () => sdk);
+const { detail, amplification } = await import("../mods/editor/scripts/render/lod.ts");
+import { makeView } from "../mods/editor/scripts/render/view.ts";
+import moonrise from "../mods/editor/scripts/model/Moonrise.json";
+import { TouchControls } from "../mods/editor/scripts/editor/touch.ts";
 
 const layout = tiledLayout();
 const web = webModel();
@@ -113,14 +118,82 @@ compare("Moonrise");
 assert.throws(() => drain(mod.loadSteps({ ...moonrise, version: 2 })));
 for (const quality of [0, 1, 2]) {
   const v = makeView(mod.camera, 1024, 800);
-  const plan = (pixels: number, last = -1) =>
-    detail({ ...v, K: pixels, width: v.W }, quality, last);
+  const plan = (pixels: number) => detail(v, quality, pixels, true);
   assert(plan(100).n < plan(1200).n);
-  assert.equal(plan(161, plan(159).band).n, plan(159).n);
-  assert.equal(plan(1200).steps, [6, 9, 13][quality]);
+  assert(plan(192).meshMix === 0 && plan(192).guides > 16000);
+  assert(plan(16).far && !plan(90).far && plan(90).meshMix > 0);
+  let last = plan(1);
+  for (let x = 2; x < 1250; x++) {
+    const next = plan(x);
+    assert(next.guides >= last.guides && next.guides - last.guides < 280);
+    assert(next.meshMix <= last.meshMix && last.meshMix - next.meshMix < 0.03);
+    assert(next.segments >= last.segments && next.segments - last.segments < 0.03);
+    assert(next.n % 4096 === 0 && next.n - next.guides < 4096 && next.n >= next.guides);
+    assert(!next.far || next.meshMix === 1);
+    last = next;
+  }
+  assert.equal(plan(1200).steps, [6, 8, 13][quality]);
+  assert.equal(plan(1200).n, [32768, 98304, count][quality]);
 }
+for (const n of [4096, 49152, 98304, count]) {
+  const subset = layout.order.slice(0, n).sort();
+  const ids = layout.drawOrder(n, 30)!;
+  assert.deepEqual(ids.slice().sort(), subset);
+  assert.equal(layout.drawOrder(n, 32), undefined);
+  assert.deepEqual(layout.drawOrder(n, -80)!.slice().sort(), subset);
+  for (const yaw of [-90, 0, 80]) {
+    const sorted = layout.drawOrder(n, yaw, undefined, undefined, 0, true)!;
+    assert.deepEqual(sorted.map((i) => i & 0x1ffff).sort(), subset);
+    const blocks = new Map<number, number>();
+    for (let i = 0; i < n; i++) blocks.set(layout.order[i], i >>> 12);
+    for (const packed of sorted) {
+      assert.equal(packed >>> 31, 1);
+      assert.equal((packed >>> 17) & 31, blocks.get(packed & 0x1ffff));
+    }
+  }
+  const tight = makeView({ yaw: 0, tilt: 90, zoom: 7, x: 0, y: 0 }, 960, 640);
+  tight.copies = 16;
+  const visible = layout.drawOrder(n, 0, tight, mod)!;
+  assert.equal(visible.length, n);
+  assert(layout.visible > 0 && layout.visible < n);
+  assert.deepEqual(visible.slice().sort(), subset);
+  const off = makeView({ yaw: 0, tilt: 90, zoom: 1, x: 3, y: 3 }, 960, 640);
+  layout.drawOrder(n, 0, off, mod);
+  assert.equal(layout.visible, 0);
+  layout.drawOrder(n, 0);
+  assert.equal(layout.visible, n);
+}
+assert.equal(amplification(6000, 16), 16);
+assert.equal(amplification(6000, 16, 1), 2);
+assert(sdk.coatLod(90, true, 1).guides > sdk.coatLod(90).guides);
+for (const n of [0, 1, 12, 32, 33, 200]) {
+  const plan = sdk.planCoats(Array(n).fill(192));
+  assert(plan.every((slot) => slot.n === plan[0].n));
+  assert(plan.reduce((total, p) => total + p.n, 0) <= 131072);
+}
+for (let px = 2; px < 3600; px++) {
+  assert(Math.abs(amplification(px, 16) - amplification(px - 1, 16)) < 0.01);
+}
+assert.equal(amplification(6000), 8);
+assert.equal(amplification(320, 16), 1);
+for (const angle of [0, 0.5, 1]) {
+  for (const length of [1, 4]) {
+    let last = 0;
+    for (let x = 0; x <= 1200; x++) {
+      const d = sdk.coatLod(x, true, angle, length);
+      assert(d.guides >= last);
+      last = d.guides;
+    }
+  }
+}
+const atlas = bakeSurface(mod.fiber, mod.colors, mod.scene);
+assert.equal(atlas.length, surfaceWords);
+assert.deepEqual(atlas, bakeSurface(mod.fiber, mod.colors, mod.scene));
+const empty = bakeSurface(mod.fiber, mod.colors, { ...mod.scene, density: 0 }, [9, 12, 34]);
+assert.equal(empty[0], 9 + 12 * 256 + 34 * 65536);
+assert.notDeepEqual(atlas, empty);
 const touch = new TouchControls();
-const mock = { model: mod, stage: 960, fit: 1, interact() {} };
+const touchEditor = { model: mod, stage: 960, fit: 1, interact() {} };
 const sample = (id: number, x: number, phase: "began" | "moved" | "ended") => ({
   id,
   position: [x, 200] as const,
@@ -130,7 +203,7 @@ const sample = (id: number, x: number, phase: "began" | "moved" | "ended") => ({
   pen: false,
 });
 const contact = (...list: ReturnType<typeof sample>[]) =>
-  touch.update(mock as Parameters<typeof touch.update>[0], list);
+  touch.update(touchEditor as Parameters<typeof touch.update>[0], list);
 assert.equal(contact(sample(1, 100, "began")).pressure, 0.6);
 assert.equal(contact(sample(2, 200, "began")).pointer, null);
 const before = mod.camera.zoom;
@@ -142,4 +215,60 @@ const tap = contact(sample(1, 100, "began"), sample(1, 100, "ended"));
 assert(tap.pointer?.pressed && tap.pointer.released && !tap.pointer.down);
 console.log(
   "PASS six presets, 24 tools, mirrored strokes, full buffers, fill, undo/redo, Moonrise, LOD and touch",
+);
+
+// The screen brush must reach exposed shafts even where a backing-plane ray misses.
+mod.reset(0);
+Object.assign(mod.brush, { size: 3, strength: 100, hard: 100, mirrorX: false, mirrorY: false });
+Object.assign(mod.palette, { coat: 0, pigment: "#00ff00" });
+const beforeDye = mod.colors.slice();
+for (const tilt of [5, 12, 43, 90]) {
+  const view = makeView({ yaw: 37, tilt, zoom: 1, x: 0.05, y: -0.02 }, 960, 640, {
+    screenWidth: 1280,
+  });
+  const projection = view.projection(
+    mod.scene.length / (1000 * mod.scene.side),
+    mod.scene.density * 0.01,
+  );
+  for (const [x, z] of [
+    [0, 0],
+    [-0.43, 0.42],
+    [0.42, -0.45],
+  ]) {
+    const [px, py] = view.project(x, 0, z);
+    const [rx, rz] = view.root(px, py);
+    assert(Math.hypot(x - rx, z - rz) < 1e-9);
+  }
+  const [px, py] = view.project(0, tilt === 5 ? 0.09 : 0.04, 0);
+  if (tilt === 5) assert(Math.max(...view.root(px, py).map(Math.abs)) > 0.5);
+  const [cx, cy] = view.screen(px, py);
+  mod.beginStroke("Solid", cx, cy, 1, projection);
+  mod.endStroke();
+  assert.notDeepEqual(mod.colors, beforeDye);
+  assert(mod.undoSteps().next().done);
+  assert.deepEqual(mod.colors, beforeDye);
+  assert(mod.redoSteps().next().done);
+  const after = mod.colors.slice();
+  const saved = mod.save();
+  drain(mod.loadSteps(saved));
+  assert.deepEqual(mod.colors, after);
+  assert(mod.undoSteps().next().done);
+  assert.deepEqual(mod.colors, beforeDye);
+}
+mod.reset(0);
+mod.brush.size = 1;
+for (let i = 0; i < 2050; i++) {
+  mod.beginStroke("Lift", (i % 80) / 100 - 0.4, (i % 50) / 100 - 0.25);
+  mod.endStroke();
+}
+assert.equal(mod.save().strokes.length, 2050);
+const start = performance.now();
+for (let i = 0; i < 2050; i++) assert(mod.undoSteps().next().done);
+assert.equal(mod.strokeCount, 0);
+for (let i = 0; i < 2050; i++) assert(mod.redoSteps().next().done);
+assert.equal(mod.strokeCount, 2050);
+console.log(
+  "PASS projected painting at 5/12/43/90 degrees and replay. 4100 small history operations took",
+  Math.round(performance.now() - start),
+  "ms in Bun",
 );

@@ -18,10 +18,10 @@ type Run = {
   backend: string;
   cases: { name: string; width: number; height: number; samples: Frame[] }[];
 };
-const dir = resolve(import.meta.dir, "../.bench");
+const dir = resolve(import.meta.dir, "../.bench/split");
 const out = resolve(import.meta.dir, "../docs/native");
 const read = (path: string) => Bun.file(join(dir, path)).json();
-const browser = await read("browser.json");
+const browser = await read("../browser.json");
 const native: Run = await read("bench/samples.json"),
   ui: Run = await read("ui/samples.json");
 assert(browser.renderer.includes(native.adapter) && native.adapter === ui.adapter, "GPU mismatch");
@@ -125,7 +125,7 @@ const breakdown = [...cases.slice(0, 6).map((t) => t.name), "Preview-orbit", "Cr
 );
 await mkdir(out, { recursive: true });
 for (const p of [
-  "browser.json",
+  "../browser.json",
   "bench/samples.json",
   "ui/samples.json",
   "ui/Groom.png",

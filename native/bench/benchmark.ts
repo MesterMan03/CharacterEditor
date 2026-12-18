@@ -1,8 +1,8 @@
 import { Engine } from "@whatever-engine/api";
-import { createSwatch } from "../../mods/core/scripts/model/swatch.ts";
-import moonrise from "../../mods/core/scripts/model/Moonrise.json";
-import { tiledLayout } from "../../mods/core/scripts/render/layout.ts";
-import { createRenderer } from "../../mods/core/scripts/render/renderer.ts";
+import { createSwatch } from "../../mods/editor/scripts/model/swatch.ts";
+import moonrise from "../../mods/editor/scripts/model/Moonrise.json";
+import { tiledLayout } from "../../mods/editor/scripts/render/layout.ts";
+import { createRenderer } from "../../mods/editor/scripts/render/renderer.ts";
 import cases from "./suite.ts";
 
 const layout = tiledLayout();

@@ -1,5 +1,5 @@
 import { Engine } from "@whatever-engine/api";
-import { workbench } from "../../mods/core/scripts/app.ts";
+import { workbench } from "../../mods/editor/scripts/app.ts";
 import { uiCases } from "./ui-suite.ts";
 
 const { frame, editor: e } = workbench();
@@ -7,7 +7,7 @@ let next = 0,
   i = 0;
 Engine.on("tick", () => {
   const { name, frames, warmup, height } = uiCases[next];
-  let p: import("../../mods/core/scripts/editor/controls.ts").Pointer = {
+  let p: import("../../mods/editor/scripts/editor/controls.ts").Pointer = {
       x: 200,
       y: 40,
       inside: false,
