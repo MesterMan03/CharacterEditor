@@ -14,6 +14,7 @@ struct Frame {
     shine: f32, rough: f32, trans: f32, variation: f32,
     lightSpan: f32, shadowSteps: f32, copies: f32, widthFactor: f32,
     guides:f32, resolution:f32, densityCopies:f32, submitted:f32,
+    sheet:vec4f, // attached, inverse shadow extent, inspection length in metres, LOD block size
 }
 struct Root {
     origin: vec4f,
@@ -24,9 +25,11 @@ struct Root {
 }
 @group(1) @binding(0) var<uniform> f: Frame;
 @group(1) @binding(1) var<storage, read> roots: array<Root>;
-@group(1) @binding(2) var<storage, read> dye: array<u32>;
-@group(1) @binding(3) var depthMap: texture_depth_2d;
-@group(1) @binding(4) var massMap: texture_2d<f32>;
+struct Anchor { point: vec4f, normal: vec4f, tangent: vec4f, edges:vec4u }
+@group(1) @binding(2) var<storage, read> anchors: array<Anchor>;
+@group(1) @binding(3) var<storage, read> dye: array<u32>;
+@group(1) @binding(4) var depthMap: texture_depth_2d;
+@group(1) @binding(5) var massMap: texture_2d<f32>;
 
 struct Hair {
     @builtin(position) clip: vec4f,
@@ -44,8 +47,9 @@ fn segments(lane:u32) -> f32 {
 fn coverage(r: Root, index:u32, lane:u32) -> f32 {
     var fade = 1.;
     if (f.guides < f.submitted) {
-        let start = f32(index & ~4095u);
-        let fraction = (f.guides-start)/min(4096.,f.submitted-start);
+        let block=max(1.,f.sheet.w);
+        let start = floor(f32(index)/block)*block;
+        let fraction = (f.guides-start)/min(block,f.submitted-start);
         let edge = smoothstep(0.36,0.5,max(abs(r.origin.x),abs(r.origin.y)));
         let priority = 0.21*r.origin.w + 0.22*edge;
         let onset = 0.68 * r.rng.w * (1.-priority);
@@ -57,19 +61,36 @@ fn coverage(r: Root, index:u32, lane:u32) -> f32 {
     }
     return fade;
 }
+// Reflect offsets at triangle edges instead of clamping them onto the
+// edge or leaving roots floating in the tangent plane of a curved surface.
+fn scatter(g:Anchor, seed:f32, radius:f32) -> vec3f {
+    let w=unpack2x16float(g.edges.w);
+    var q=abs(w+vec2f(cos(seed),sin(seed))*radius*g.tangent.w);
+    if(q.x>1.) { q.x=2.-q.x; }
+    if(q.y>1.) { q.y=2.-q.y; }
+    if(q.x+q.y>1.) { q=1.-q.yx; }
+    let abxy=unpack2x16float(g.edges.x);
+    let pair=unpack2x16float(g.edges.y);
+    let acyz=unpack2x16float(g.edges.z);
+    return vec3f(abxy,pair.x)*(q.x-w.x)+vec3f(pair.y,acyz)*(q.y-w.y);
+}
 fn curve(vertex: u32, packed: u32, drawIndex:u32, light: bool) -> Hair {
     // Editor tile order carries a progressive block tag. Baked streams
     // already follow progressive order and keep their original raw IDs.
     let tagged = (packed & 0x80000000u) != 0u;
-    let id = select(packed, packed & 0x1ffffu, tagged);
+    let areaRoot=(packed & 0x40000000u)!=0u;
+    let id = select(packed, packed & 0x1ffffu, tagged || areaRoot);
+    let sibling=select(0u,(packed>>17u)&8191u,areaRoot);
     let index = select(drawIndex, ((packed >> 17u) & 31u) << 12u, tagged);
     let lane = vertex >> 5u;
     let i = vertex & 31u;
     var out: Hair;
     let r = roots[id];
+    var occupancy=r.material.y*f.density;
+    if(areaRoot){occupancy=min(1.,occupancy)*anchors[id].normal.w;}
     let fade = coverage(r,index,lane);
     out.fade = fade;
-    if (fade <= 0. || (f.solo > 0.5 && f.solo != r.origin.w + 1.) || r.material.z > r.material.y * f.density) {
+    if (fade <= 0. || (f.solo > 0.5 && f.solo != r.origin.w + 1.) || r.material.z + f32(sibling) >= occupancy) {
         out.clip = vec4f(3.,3.,3.,1.);
         return out;
     }
@@ -86,16 +107,16 @@ fn curve(vertex: u32, packed: u32, drawIndex:u32, light: bool) -> Hair {
         let prev = min(1.,j/(steps-1.));
         u = mix(prev,u,smoothstep(steps-1.,steps,f.resolution));
     }
-    let t = f.tip * u;
+
     let lateral = f32(i & 1u) * 2. - 1.;
     // Persistent disk samples. Changing the LOD leaves surviving children fixed.
     var slope = r.groom.xy;
     var base = r.origin.xy;
     var len = r.origin.z * f.lengthScale;
-    var seed = r.lock.w;
+    var seed = r.lock.w + f32(sibling)*2.3999632;
     var tone = r.material.x;
     if (lane != 0u) {
-        seed += f32(lane) * 2.3999632;
+        seed += f32(lane) * select(2.3999632,3.883222,areaRoot);
         let radius = sqrt(fract(r.rng.w + f32(lane) * 0.618034));
         let disk = radius * vec2f(cos(seed),sin(seed));
         let jitter = fract(r.rng.z + f32(lane) * 0.754878);
@@ -113,6 +134,21 @@ fn curve(vertex: u32, packed: u32, drawIndex:u32, light: bool) -> Hair {
         len *= 0.78 + jitter*0.28;
         tone += 0.15*(radius-0.66667);
     }
+    var limit=f.tip;
+    if (f.sheet.z>0.) { limit=min(limit,f.sheet.z/max(1.e-7,len)); }
+    if (f.sheet.x>0.) {
+        // All area samples inherit the parent guide contact test.
+        base=r.origin.xy;
+        let stop=anchors[id].point.w;
+        if(stop<=0.){out.clip=vec4f(3.,3.,3.,1.);return out;}
+        if(stop<1.){
+            slope=r.groom.xy;
+            len=r.origin.z*f.lengthScale;
+            seed=r.lock.w;
+            limit=min(limit,stop);
+        }
+    }
+    let t=limit*u;
     let h = inverseSqrt(1. + dot(slope, slope));
     let lean = slope * h;
     let bow = 0.36 * length(lean);
@@ -128,14 +164,26 @@ fn curve(vertex: u32, packed: u32, drawIndex:u32, light: bool) -> Hair {
     let lock = r.lock.yz * r.lock.x * min(1., len * 9.);
     let xz = base + len * (lean * t * (0.69 + 0.31 * t) + drift) + lock * t * t;
     let dp = len * (lean * (0.69 + 0.62 * t) + dd) + lock * (2. * t);
-    let p = vec3f(xz.x, len * t * (h + bow * (1. - t)), xz.y);
-    let tangent = normalize(vec3f(dp.x, len * (h + bow * (1. - 2. * t)), dp.y));
+    var p = vec3f(xz.x, len * t * (h + bow * (1. - t)), xz.y);
+    var tangent = normalize(vec3f(dp.x, len * (h + bow * (1. - 2. * t)), dp.y));
+    if (f.sheet.x > 0.) {
+        let g = anchors[id];
+        let frame = mat3x3f(g.tangent.xyz, g.normal.xyz, cross(g.tangent.xyz,g.normal.xyz));
+        p = g.point.xyz + frame * (p - vec3f(r.origin.x,0.,r.origin.y));
+        if(areaRoot && (sibling!=0u || lane!=0u)){
+            let sampleIndex=f32(sibling)+f32(lane)*.754878;
+            let angle=r.lock.w+sampleIndex*2.3999632;
+            let radius=sqrt(fract(r.rng.z+sampleIndex*.618034));
+            p+=scatter(g,angle,radius);
+        }
+        tangent = frame * tangent;
+    }
     let tg = vec2f(dot(tangent, right), dot(tangent, up));
     let thick = max(select(0.62*sqrt(f.widthFactor),0.95,light), select(f.widthFactor,1.,light) * f.width * r.material.w * (1. - f.taper * pow(t, 2.1)) * span);
     let offset = vec2f(-tg.y, tg.x) * inverseSqrt(max(1.e-8, dot(tg,tg))) * (lateral * 0.5 * thick * fade);
     let projected = vec2f(dot(p, right), dot(p, up)) * span + offset;
-    let xy = select((projected + f.center) * (2. / f.size) - 1., projected / span, light);
-    out.clip = vec4f(xy, 0.5 - 0.285 * dot(p, eye), 1.);
+    let xy = select((projected + f.center) * (2. / f.size) - 1., projected * (f.sheet.y / span), light);
+    out.clip = vec4f(xy, 0.5 - 0.285 * f.sheet.y * dot(p, eye), 1.);
     out.point = vec4f(p,t);
     out.tangent = vec4f(tangent,lateral);
     out.id = id;
@@ -158,7 +206,7 @@ struct ShadowMass {
 }
 // Use increasingly broad intervals deeper in the coat. Scale with the
 // material's strand lengths. Units are normalized light-space depth.
-fn layerScale() -> f32 { return 1. / max(0.001, 0.285 * f.lengthScale * 3.5); }
+fn layerScale() -> f32 { return 1. / max(0.001, 0.285 * f.sheet.y * f.lengthScale * 3.5); }
 @fragment fn accumulateMass(input:ShadowMass) -> @location(0) vec4f {
     let front = textureLoad(depthMap,vec2i(input.clip.xy),0);
     let z = (input.clip.z - front) * layerScale();
@@ -174,8 +222,8 @@ fn lightTap(pixel:vec2i,z:f32) -> f32 {
 }
 fn visibility(p: vec3f) -> f32 {
     if (f.shadow <= 0.) { return 1.; }
-    let uv = vec2f(dot(p,f.lr), -dot(p,f.lu)) * 0.5 + 0.5;
-    let z = 0.5 - 0.285 * dot(p,f.key) - 0.00055;
+    let uv = vec2f(dot(p,f.lr), -dot(p,f.lu)) * (0.5*f.sheet.y) + 0.5;
+    let z = 0.5 - 0.285 * f.sheet.y * dot(p,f.key) - 0.00055;
     let pixel = uv * vec2f(textureDimensions(depthMap)) - 0.5;
     let base = vec2i(floor(pixel));
     let a = fract(pixel);
@@ -193,7 +241,7 @@ struct Surface {
 }
 @vertex fn sheet(@location(0) p: vec3f) -> Surface {
     let xy = (vec2f(dot(p,f.right),dot(p,f.up)) * f.span + f.center) * (2. / f.size) - 1.;
-    return Surface(vec4f(xy, select(0.5 - 0.285 * dot(p,f.eye), 0.99999, p.y < -0.013),1.),p);
+    return Surface(vec4f(xy, select(0.5 - 0.285 * f.sheet.y * dot(p,f.eye), 0.99999, p.y < -0.013),1.),p);
 }
 @fragment fn backing(s: Surface) -> @location(0) vec4f {
     let p = s.p;
@@ -222,8 +270,8 @@ struct Lights {
 @group(2) @binding(0) var<uniform> lights: Lights;
 
 struct Pose { model: mat4x4f }
-@group(1) @binding(5) var<storage,read> guideOrder: array<u32>;
-@group(1) @binding(6) var<uniform> pose: Pose;
+@group(1) @binding(6) var<storage,read> guideOrder: array<u32>;
+@group(1) @binding(7) var<uniform> pose: Pose;
 
 fn cameraCurve(vertex:u32, instance:u32, reverse:bool) -> Hair {
     var guide = instance;

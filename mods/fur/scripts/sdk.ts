@@ -86,18 +86,76 @@ export function amplification(span: number, limit = 8, motion = 0) {
   return target - motion * Math.max(0, target - 2);
 }
 
-export interface FiberMaterial {
-  side: number;
-  length: number;
-  thickness: number;
-  density: number;
-  taper: number;
+// LOD is expressed per unit of area. Scale the progressive prefix before
+// optional close-up fluff, preserving the budget for physical roots first.
+export function surfaceDetail(population: number, guideCount: number, requested: Detail) {
+  const block = Math.min(4096, Math.max(1, Math.ceil(population / 32)));
+  const fraction = Math.min(1, (requested.guides ?? requested.n ?? guideCount) / guideCount);
+  const guides = population * fraction;
+  const n = Math.min(population, Math.ceil(guides / block) * block);
+  // Leave room in the PNG pass for the backing mesh. Prefer shorter strips
+  // to dropping physical roots when the per-pass vertex budget is tight.
+  const vertexBudget = (32 << 20) - 147456;
+  const perStrand = Math.floor(vertexBudget / (2 * Math.max(n, 1)));
+  const steps = Math.min(requested.steps ?? 9, perStrand - 1);
+  // Reserve for the entire near LOD when deriving the fluff ceiling. Zooming
+  // past a segment threshold must never abruptly remove a whole child lane.
+  const near = Math.max(population, 1);
+  const extra = Math.max(0, Math.floor((vertexBudget / (2 * near) - 14) / 6));
+  const densityCopies = Math.min(
+    requested.densityCopies ?? requested.copies ?? 1,
+    1 + extra,
+    Math.floor(2097152 / near),
+  );
+  return {
+    n,
+    guides,
+    block,
+    steps,
+    segments: Math.min(steps, requested.segments ?? steps),
+    copies: Math.ceil(densityCopies),
+    densityCopies,
+  };
+}
+
+export type FiberMaterial = (
+  | {
+      lengthMm: number;
+      diameterUm: number;
+      tipUm: number;
+      /** Nominal density in fibers per square metre of authored surface. */
+      guides: number;
+    }
+  | {
+      // Existing packaged coats use the original relative sizes.
+      side: number;
+      length: number;
+      thickness: number;
+      density: number;
+      taper: number;
+    }
+) & {
   exposure: number;
   shadow: number;
   sheen: number;
   rough: number;
   trans: number;
   variation: number;
+};
+function dimensions(m: FiberMaterial, count: number) {
+  if ("lengthMm" in m)
+    return {
+      scale: m.lengthMm / 25000,
+      width: m.diameterUm * 1e-6,
+      density: m.guides / count,
+      taper: 1 - m.tipUm / m.diameterUm,
+    };
+  return {
+    scale: m.length / (1000 * m.side),
+    width: 0.00106 * m.thickness * 0.01 * (25 / m.side) ** 0.44,
+    density: m.density * 0.01,
+    taper: m.taper * 0.01,
+  };
 }
 export interface CoatData {
   fiber: Float32Array; // twenty floats per root in mesh-local space
@@ -106,6 +164,7 @@ export interface CoatData {
   material: FiberMaterial;
 }
 export interface Detail {
+  block?: number;
   n?: number;
   guides?: number;
   segments?: number;
@@ -121,6 +180,7 @@ export interface Detail {
   widthScale?: number;
   solo?: number;
   tip?: number;
+  inspectMm?: number;
 }
 type Vec = readonly number[];
 function dot(a: Vec, b: Vec) {
@@ -195,7 +255,7 @@ export function coatDraws(
     throw Error("Invalid fiber detail");
   if (!n) return [];
   const draws: G.Draw[] = [];
-  const streams = [...bindings.slice(0, 5), ids, ...bindings.slice(5)];
+  const streams = [...bindings.slice(0, 6), ids, ...bindings.slice(6)];
   const childSteps = Math.min(steps, 5);
   const vertices = n * 2 * (steps + 1 + (copies - 1) * (childSteps + 1));
   if (vertices > 32 << 20) throw Error("Fiber pass exceeds vertex budget");
@@ -216,12 +276,18 @@ export function coatDraws(
   return draws;
 }
 
-export function coatShadows(frame: G.Buffer, roots: G.Buffer, dye: G.Buffer, ids: G.Buffer) {
-  const light = ribbonPipeline("shadow", "depthOnly", ["uniform", "storage"]);
+export function coatShadows(
+  frame: G.Buffer,
+  roots: G.Buffer,
+  anchors: G.Buffer,
+  dye: G.Buffer,
+  ids: G.Buffer,
+) {
+  const light = ribbonPipeline("shadow", "depthOnly", ["uniform", "storage", "storage"]);
   const accumulate = ribbonPipeline(
     "shadowMass",
     "accumulateMass",
-    ["uniform", "storage", "storage", "depth"],
+    ["uniform", "storage", "storage", "storage", "depth"],
     true,
   );
   const size = { width: shadowSize, height: shadowSize };
@@ -245,8 +311,10 @@ export function coatShadows(frame: G.Buffer, roots: G.Buffer, dye: G.Buffer, ids
     const next = [n, segments].join();
     if (shape !== next) {
       const draw = { buffers: [ids], vertexCount: (segments + 1) * 2, instanceCount: n };
-      front.setDraws([{ ...draw, pipeline: light, bindings: [frame, roots] }]);
-      layers.setDraws([{ ...draw, pipeline: accumulate, bindings: [frame, roots, dye, depth] }]);
+      front.setDraws([{ ...draw, pipeline: light, bindings: [frame, roots, anchors] }]);
+      layers.setDraws([
+        { ...draw, pipeline: accumulate, bindings: [frame, roots, anchors, dye, depth] },
+      ]);
       shape = next;
     } else if (state !== key) {
       front.invalidate();
@@ -261,18 +329,105 @@ export function coatShadows(frame: G.Buffer, roots: G.Buffer, dye: G.Buffer, ids
 }
 
 // GPU storage is owned by the importing game. An editor can populate it incrementally.
-export function allocateCoat(count: number, capacity = count) {
+export function allocateCoat(count: number, capacity = count, maxVertices = 0, packedWords = 0) {
   if (!Number.isSafeInteger(count) || count < 1) throw Error("Invalid strand count");
   if (!Number.isSafeInteger(capacity) || capacity < count) throw Error("Invalid instance capacity");
   const buffer = (size: number) => G.createBuffer({ size });
   const roots = buffer(count * 80),
     dye = buffer(count * 128),
     ids = buffer(capacity * 4);
-  const frame = buffer(224),
+  const frame = buffer(240),
     transform = buffer(64);
-  const shadow = coatShadows(frame, roots, dye, ids);
+  // Bind a single unused record for legacy flat coats. Only a deformable
+  // surface allocates per-guide frames or a manual compute pass.
+  const anchors = buffer(maxVertices || packedWords ? count * 64 : 64);
+  function createAttachment() {
+    const grid = buffer(32),
+      vertices = buffer(packedWords * 4 || maxVertices * 48);
+    const pipeline = G.createComputePipeline({
+      shader: "fur://shaders/anchor.wgsl",
+      entry: "anchor",
+      bindings: ["uniform", "storage", "storage", "writeStorage"],
+    });
+    const pass = G.createComputePass({
+      pipeline,
+      bindings: [grid, vertices, roots, anchors],
+      groups: [Math.ceil(count / 64), 1, 1],
+      enabled: false,
+      update: "manual",
+    });
+    return {
+      pass,
+      grid,
+      vertices,
+      destroy() {
+        for (const resource of [pass, pipeline, vertices, grid]) resource.destroy();
+      },
+    };
+  }
+  const attachment = maxVertices || packedWords ? createAttachment() : undefined;
+  let bound = false,
+    extent = 1,
+    revisionGrid = 0;
+  const params = new Uint32Array(8);
+  let lastAnchor = "";
+  function prepareSurface(m: FiberMaterial, revision = 0) {
+    if (!bound || !attachment) return;
+    const { scale } = dimensions(m, count);
+    const key = [revisionGrid, scale, revision].join();
+    if (key === lastAnchor) return;
+    new Float32Array(params.buffer)[4] = scale;
+    attachment.grid.write(params);
+    attachment.pass.invalidate();
+    lastAnchor = key;
+  }
+  function setSurface(
+    data?: Float32Array | string,
+    columns = 0,
+    rows = 0,
+    closed = false,
+    radius = 1,
+    packed = false,
+  ) {
+    if (data === undefined) {
+      if (bound) {
+        attachment!.pass.setEnabled(false);
+        bound = false;
+        extent = 1;
+        revisionGrid++;
+      }
+      return;
+    }
+    const stride = columns + Number(!closed);
+    const size = stride * (rows + 1);
+    if (
+      !attachment ||
+      !Number.isInteger(columns) ||
+      columns < 3 ||
+      !Number.isInteger(rows) ||
+      rows < 1 ||
+      !Number.isFinite(radius) ||
+      radius <= 0 ||
+      (packed
+        ? !packedWords ||
+          (typeof data !== "string" && (data.length > packedWords || data.length < 4))
+        : size > maxVertices ||
+          (typeof data === "string" ? size !== maxVertices : data.length !== size * 12))
+    )
+      throw Error("Invalid sheet grid");
+    params.set([columns, rows, packed ? 0 : stride, count]);
+    if (typeof data === "string") attachment.vertices.loadAsset(data);
+    else attachment.vertices.write(data);
+    if (!bound) attachment.pass.setEnabled(true);
+    attachment.pass.invalidate();
+    bound = true;
+    extent = 1 / Math.max(1, radius + 0.22);
+    revisionGrid++;
+  }
+  const shadow = coatShadows(frame, roots, anchors, dye, ids);
   const world = ribbonPipeline("worldStrand", "worldShade", [
     "uniform",
+    "storage",
     "storage",
     "storage",
     "depth",
@@ -303,7 +458,7 @@ export function allocateCoat(count: number, capacity = count) {
       !pose ||
       !eye ||
       !entity.getComponent("core:entity")?.active ||
-      !entity.getComponent("core:mesh_renderer")
+      !entity.hasComponent("core:mesh_renderer")
     ) {
       visible(false);
       return;
@@ -322,7 +477,7 @@ export function allocateCoat(count: number, capacity = count) {
       solo = 0,
       tip = 1,
     } = options;
-    if (visibleGuides > n || n > count || n < 1 || !Number.isInteger(n))
+    if (visibleGuides > n || n > capacity || n < 1 || !Number.isInteger(n))
       throw Error("Invalid guide prefix");
     const axes = basis(pose.rotation);
     const matrix = [
@@ -340,8 +495,10 @@ export function allocateCoat(count: number, capacity = count) {
     const key = unit(axes.map((a) => -dot(a, direction)));
     const right = unit(cross(Math.abs(key[1]) > 0.999 ? [1, 0, 0] : [0, 1, 0], key));
     const up = cross(key, right);
-    const length = m.length / (1000 * m.side),
-      width = 0.00106 * m.thickness * 0.01 * (25 / m.side) ** 0.44 * widthScale;
+    prepareSurface(m, revision);
+    const d = dimensions(m, count);
+    const length = d.scale,
+      width = d.width * widthScale;
     const segments = 4;
     const u = [
       1,
@@ -359,11 +516,11 @@ export function allocateCoat(count: number, capacity = count) {
       ...up,
       length,
       ...key,
-      m.density * 0.01,
+      d.density,
       1,
       1,
       1,
-      m.taper * 0.01,
+      d.taper,
       0,
       0,
       0,
@@ -392,6 +549,10 @@ export function allocateCoat(count: number, capacity = count) {
       resolution,
       densityCopies,
       n,
+      +bound,
+      extent,
+      (options.inspectMm ?? 0) * 0.001,
+      options.block ?? 4096,
     ];
     const state = u.join();
     if (state !== lastFrame) {
@@ -403,10 +564,13 @@ export function allocateCoat(count: number, capacity = count) {
       ...key,
       guides,
       revision,
+      revisionGrid,
+      options.block,
       length,
       width,
-      m.density,
-      m.taper,
+      d.density,
+      d.taper,
+      options.inspectMm,
       solo,
       tip,
     ].join();
@@ -415,7 +579,7 @@ export function allocateCoat(count: number, capacity = count) {
       main.setDraws(
         coatDraws(
           world,
-          [frame, roots, dye, shadow.depth, shadow.opacity, transform],
+          [frame, roots, anchors, dye, shadow.depth, shadow.opacity, transform],
           ids,
           visibleGuides,
           steps,
@@ -426,10 +590,37 @@ export function allocateCoat(count: number, capacity = count) {
     }
   }
   function destroy() {
-    for (const resource of [main, shadow, world, frame, transform, roots, dye, ids])
-      resource.destroy();
+    const resources = [
+      main,
+      shadow,
+      world,
+      frame,
+      transform,
+      ...(attachment ? [attachment] : []),
+      anchors,
+      roots,
+      dye,
+      ids,
+    ];
+    for (const resource of resources) resource.destroy();
   }
-  return { roots, dye, ids, update, visible, destroy };
+  return {
+    roots,
+    anchors,
+    dye,
+    ids,
+    setSurface,
+    prepareSurface,
+    update,
+    visible,
+    destroy,
+    get sheet() {
+      return [+bound, extent] as const;
+    },
+    get surfaceRevision() {
+      return revisionGrid;
+    },
+  };
 }
 
 // Call update on ticks so the attachment follows the mesh hierarchy and the active camera.
@@ -453,6 +644,14 @@ export function attachCoat(entity: Entity, data: CoatData) {
 export interface BakedCoat {
   version: number;
   surfaceWords?: number;
+  sheet?: {
+    columns: number;
+    rows: number;
+    closed: boolean;
+    radius: number;
+    packedWords?: number;
+    population?: number;
+  };
   count: number;
   material: FiberMaterial;
 }
@@ -519,7 +718,7 @@ export function distantBatch(surface: string | Uint32Array, capacity: number) {
     if (
       !pose ||
       !entity.getComponent("core:entity")?.active ||
-      !entity.getComponent("core:mesh_renderer")
+      !entity.hasComponent("core:mesh_renderer")
     )
       return visible(false);
     const key = [...pose.position, ...pose.rotation, ...pose.scale].join();
@@ -541,15 +740,54 @@ export function distantBatch(surface: string | Uint32Array, capacity: number) {
 
 // Binary files are game-owned assets. The client only needs this SDK and the baked streams.
 export function attachBakedCoat(entity: Entity, base: string, data: BakedCoat) {
-  if (data.version !== 1) throw Error("Unsupported coat version");
-  const gpu = allocateCoat(data.count);
+  const { sheet } = data;
+  if (
+    data.version !== (sheet?.population !== undefined ? 4 : sheet?.packedWords ? 3 : sheet ? 2 : 1)
+  )
+    throw Error("Unsupported coat version");
+  let vertexCount = 0;
+  if (sheet) {
+    const { columns, rows, closed, radius } = sheet;
+    vertexCount = (columns + Number(!closed)) * (rows + 1);
+    if (
+      !Number.isInteger(columns) ||
+      columns < 3 ||
+      !Number.isInteger(rows) ||
+      rows < 1 ||
+      typeof closed !== "boolean" ||
+      !Number.isFinite(radius) ||
+      radius <= 0 ||
+      vertexCount > 65536 ||
+      (sheet.population !== undefined &&
+        (!sheet.packedWords ||
+          !Number.isSafeInteger(sheet.population) ||
+          sheet.population < 1 ||
+          sheet.population > 1572864)) ||
+      (sheet.packedWords !== undefined &&
+        (!Number.isSafeInteger(sheet.packedWords) ||
+          sheet.packedWords < 4 ||
+          sheet.packedWords > 786432))
+    )
+      throw Error("Invalid baked sheet");
+  }
+  const gpu = allocateCoat(
+    data.count,
+    Math.max(data.count, sheet?.population ?? 0),
+    vertexCount,
+    sheet?.packedWords,
+  );
   let batch: ReturnType<typeof distantBatch> | undefined;
   const update = (detail: Detail = {}) => {
     if (detail.visible === false) {
       batch?.visible(false);
       return gpu.visible(false);
     }
-    const canBake = data.surfaceWords === 10880 && !detail.solo && (detail.tip ?? 1) === 1;
+    const canBake =
+      !sheet &&
+      data.surfaceWords === 10880 &&
+      !detail.solo &&
+      !detail.inspectMm &&
+      (detail.tip ?? 1) === 1;
     const auto = detail.aggressive && detail.span !== undefined && detail.far === undefined;
     let lod = detail;
     if (auto) {
@@ -564,7 +802,7 @@ export function attachBakedCoat(entity: Entity, base: string, data: BakedCoat) {
         detail.span!,
         canBake,
         grazing,
-        data.material.length / (4 * data.material.side),
+        dimensions(data.material, data.count).scale * 250,
       );
       const n = Math.min(choice.n, detail.n ?? data.count, data.count);
       const segments = Math.min(choice.segments, detail.steps ?? 9);
@@ -590,13 +828,26 @@ export function attachBakedCoat(entity: Entity, base: string, data: BakedCoat) {
     if (far) gpu.visible(false);
     else {
       const n = Math.min(data.count, lod.n || (lod.far ? 4096 : data.count));
-      gpu.update(entity, data.material, { ...lod, n, guides: Math.min(n, lod.guides || n) });
+      const settings = { ...lod, n, guides: Math.min(n, lod.guides || n) };
+      if (sheet?.population) {
+        const plan = surfaceDetail(sheet.population, data.count, settings);
+        gpu.update(entity, data.material, { ...settings, ...plan, visibleGuides: plan.n });
+      } else gpu.update(entity, data.material, settings);
     }
   };
   try {
     gpu.roots.loadAsset(base + ".roots.bin");
     gpu.dye.loadAsset(base + ".dye.bin");
     gpu.ids.loadAsset(base + ".order.bin");
+    if (sheet)
+      gpu.setSurface(
+        base + ".anchors.bin",
+        sheet.columns,
+        sheet.rows,
+        sheet.closed,
+        sheet.radius,
+        !!sheet.packedWords,
+      );
     update();
     return {
       update,
