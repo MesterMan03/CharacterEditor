@@ -2,7 +2,7 @@ import type { Widgets } from "./widgets.ts";
 import type { Painter } from "./paint.ts";
 import type { Editor } from "../editor/Editor.ts";
 import { ink, mute, mint, accent, edge, bar, measure } from "./paint.ts";
-import { rad } from "../math.ts";
+import { projection } from "../model/projected.ts";
 import { modes, qualities } from "../editor/Editor.ts";
 import { widgets } from "./widgets.ts";
 import { inspector } from "./inspector.ts";
@@ -10,13 +10,8 @@ import { inspector } from "./inspector.ts";
 import { dialog } from "./dialogs.ts";
 
 function brand(w: Widgets) {
-  const { line, text } = w;
-  for (let i = 0; i < 3; i++) {
-    const x = 19 + i * 7;
-    line(x, 34, x + 2, 25, accent, 2.4);
-    line(x + 2, 25, x + 9, 13 + i * 2, accent, 2.4);
-  }
-  line(18, 39, 42, 39, mint, 2);
+  const { text } = w;
+  text("CE", 18, 26, 17, accent, true);
   text("Character Editor", 52, 26, 18, ink, true);
 }
 
@@ -28,6 +23,11 @@ export function drawUI(a: Editor, paint: Painter) {
     p = a.pointer,
     lab = a.model;
   w.start(width, a.scale, a.fit);
+  if (a.hiddenUI) {
+    button(width - 102, 12, 90, 30, "Show UI  H", () => a.toggleUI());
+    w.finish();
+    return;
+  }
   box(0, 0, width, 52, bar);
   box(0, 51, width, 1, edge);
   brand(w);
@@ -55,18 +55,10 @@ export function drawUI(a: Editor, paint: Painter) {
       10,
       32,
       32,
-      (x, y, c) => {
-        const s = i ? -1 : 1;
-        line(x - 8 * s, y - 2, x + 4 * s, y - 2, c);
-        line(x - 8 * s, y - 2, x - 3 * s, y - 7, c);
-        line(x - 8 * s, y - 2, x - 3 * s, y + 3, c);
-        line(x + 4 * s, y - 2, x + 8 * s, y + 1, c);
-        line(x + 8 * s, y + 1, x + 8 * s, y + 4, c);
-        line(x + 8 * s, y + 4, x + 5 * s, y + 7, c);
-        line(x + 5 * s, y + 7, x, y + 7, c);
-      },
+      i ? "Redo" : "Undo",
       i ? (lab.redoCount ? () => a.redo() : null) : lab.strokeCount ? () => a.undo() : null,
       "plain",
+      10,
     );
   }
   if (width > 1010)
@@ -98,17 +90,17 @@ export function drawUI(a: Editor, paint: Painter) {
   const v = a.view;
   bounds(52, 692);
   if (a.editable && !a.mode && p.inside && p.x < W && p.y > 52 && p.y < 692 && !a.dialog) {
-    const [u, z] = v.root(p.x, p.y - 52),
+    const [u, z] = v.screen(p.x, p.y - 52),
       r = (v.K * lab.brush.size) / 100;
-    for (const sx of lab.brush.mirrorX ? [1, -1] : [1])
-      for (const sz of lab.brush.mirrorY ? [1, -1] : [1]) {
-        const [x, y] = v.project(sx * u, 0, sz * z);
-        const ry = r * Math.sin(lab.camera.tilt * rad);
-        ring(x, y + 52, r + 1.5, ry + 1.5, bar, 2.8);
-        ring(x, y + 52, r, ry, sx === 1 && sz === 1 ? ink : mint, 1.3);
-        ring(x, y + 52, 1.7, 1.7, ink);
-      }
+    for (const [cx, cy, sx, sz] of projection(a.projection).centers(u, z, lab.brush)) {
+      const x = v.CX + cx * v.K,
+        y = v.CY - cy * v.K + 52;
+      ring(x, y, r + 1.5, r + 1.5, bar, 2.8);
+      ring(x, y, r, r, sx === 1 && sz === 1 ? ink : mint, 1.3);
+      ring(x, y, 1.7, 1.7, ink);
+    }
   }
+  bounds(52, 692);
   const compactStage = W < 535,
     bw = compactStage ? 48 : 64;
   box(16, 68, bw * 4 + 10, 38, bar, 9, 0, 0.95);
@@ -178,16 +170,20 @@ export function drawUI(a: Editor, paint: Painter) {
   }
   bounds();
   box(0, 692, W, 28, bar);
-  const state = a.crowd
-    ? a.crowd ** 2 + " shared swatches"
-    : a.preview
-      ? "Preview"
-      : qualities[a.quality];
+  const state = a.crowd ? String(a.crowd ** 2) + "x" : a.preview ? "Preview" : qualities[a.quality];
   ring(19, 706, 3, 3, a.preview ? accent : mint);
   text(state, 30, 706, 11.7, a.preview ? accent : mint, true);
-  if (W > 760)
-    text("Right drag to orbit    ·    Shift to pan    ·    Scroll to zoom", 158, 706, 11.5, mute);
-  text(v.n + " roots   /   " + v.steps + " segments", W - 16, 706, 11.6, mute, false, 1);
+  button(90, 694, 80, 24, "Hide UI  H", () => a.toggleUI(), "plain", 11.5);
+  if (W > 760) text("Scroll to zoom    ·    Shift + scroll to resize brush", 188, 706, 11.5, mute);
+  text(
+    v.far ? "Baked mesh" : v.meshMix ? "Mesh + fibers" : v.instances + " fibers   /   " + v.copies + "x",
+    W - 16,
+    706,
+    11.6,
+    mute,
+    false,
+    1,
+  );
   inspector(a, w);
   if (a.dialog) dialog(a, w);
   w.finish();

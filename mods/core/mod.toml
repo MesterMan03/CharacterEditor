@@ -1,12 +1,10 @@
-[assets]
-root = "assets"
+initial_scene = "core://studio"
 
 [mod]
-description = "Editable strand material workbench"
 id = "core"
-name = "Character Editor"
-sides = ["client"]
+name = "Studio"
 version = "0.1.0"
+sides = ["client"]
 
-[script]
-client = "scripts/client.ts"
+[assets]
+root = "assets"

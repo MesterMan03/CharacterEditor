@@ -2,7 +2,6 @@ import type { View } from "./view.ts";
 import type { Swatch } from "../model/swatch.ts";
 import { axes, rgb } from "../math.ts";
 
-export const shadowSize = 1536;
 const palette = (s: string) => rgb(s).map((x) => x / 255);
 
 export function mainUniforms({ scene, palette: { coat } }: Swatch, view: View) {

@@ -1,9 +1,17 @@
 version = 1
 name = "Character Editor"
 id = "character_editor"
-mods = ["mods/core"]
+mods = [
+    "mods/core",
+    "mods/fur",
+    "mods/editor",
+]
 
 [build]
+script_vm = "jsc-trusted"
+exclude_mods = []
 company = "Mester"
 version = "0.1.0"
-script_vm = "jsc-trusted"
+
+[build.numbers]
+windows-x86_64 = 1

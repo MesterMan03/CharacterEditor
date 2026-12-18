@@ -31,10 +31,10 @@ export function dialog(a: Editor, w: Widgets) {
   button(x + 351, y + 15, 30, 30, "×", () => a.close(), "plain", 20);
   if (kind === "Settings") {
     box(x + 22, y + 56, 356, 1, edge);
-    w.check(x + 22, y + 75, 356, "Reduce quality while editing", a.adaptive, (v) =>
+    w.check(x + 22, y + 75, 238, "Reduce quality while editing", a.adaptive, (v) =>
       a.setAdaptive(v),
     );
-    text(a.adaptive ? "On" : "Off", x + 377, y + 87, 12, a.adaptive ? mint : mute, true, 1);
+    w.check(x + 290, y + 75, 88, "VSync", a.vsync, (v) => a.setVsync(v));
     wrap(
       a.adaptive
         ? "Fewer strands are drawn while you edit or move the camera. Full detail returns after a 160 ms pause."
@@ -108,7 +108,7 @@ export function dialog(a: Editor, w: Widgets) {
     }
     text("Import v1 JSON by copying it into", x + 22, y + 361, 12, mute);
     text(
-      "%LOCALAPPDATA% / Whatever / character_editor / core / swatches",
+      "%LOCALAPPDATA% / Whatever / character_editor / editor / swatches",
       x + 22,
       y + 382,
       11.4,
@@ -129,7 +129,7 @@ export function dialog(a: Editor, w: Widgets) {
       ["Right drag  /  Space", "Orbit"],
       ["Middle drag  /  Shift", "Pan"],
       ["Scroll", "Zoom at cursor"],
-      ["[  and  ]", "Resize brush"],
+      ["Shift + scroll  /  [  ]", "Resize brush"],
       ["Ctrl Z  /  Ctrl Y", "Undo  /  redo"],
       ["Ctrl S  /  Ctrl O", "Save  /  open"],
     ].forEach(([key, label], i) => {

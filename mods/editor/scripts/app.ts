@@ -1,5 +1,5 @@
 import type { Pointer } from "./editor/controls.ts";
-import { Engine, Window, Scene, BuiltInComponents, Input, Display } from "@whatever-engine/api";
+import { Engine, Window, Input, Display } from "@whatever-engine/api";
 import { createSwatch } from "./model/swatch.ts";
 import { createRenderer } from "./render/renderer.ts";
 import { tiledLayout } from "./render/layout.ts";
@@ -13,8 +13,7 @@ export function workbench() {
     model = createSwatch(0, layout);
   const editor = new Editor(model, createRenderer(model, layout));
   const painter = paint();
-  editor.refresh();
-  drawUI(editor, painter);
+
   function frame(
     dt: number,
     width: number,
@@ -30,6 +29,7 @@ export function workbench() {
     scale *= fit;
     if (width !== editor.width || scale !== editor.scale || fit !== editor.fit)
       editor.resize(width, scale, fit);
+    if (!editor.view) editor.refresh();
     try {
       editor.update(dt, p, keys, pressure);
       editor.qualityTick();
@@ -39,6 +39,7 @@ export function workbench() {
       editor.say(e instanceof Error ? e.message : e);
     }
     if (editor.dirty || editor.crowd) editor.refresh();
+    else editor.gpu.sync();
     if (editor.dirty) {
       drawUI(editor, painter);
       editor.dirty = !!editor.reflow;
@@ -52,10 +53,8 @@ export function launch() {
   // Package evaluation has a longer startup budget than an individual tick.
   const app = workbench();
   Engine.on("init", () => {
-    const camera = Scene.createEntity()
-      .setComponent(new BuiltInComponents.Transform({ position: [0, 0, 2] }))
-      .setComponent(new BuiltInComponents.Camera({ msaa: 1 }));
-    Engine.setMainCamera(camera);
+    app.editor.gpu.attach();
+    app.editor.refresh();
     Window.setTitle("Character Editor");
     app.editor.loadSettings();
     Window.setInputMode("pointer");
@@ -68,7 +67,7 @@ export function launch() {
     const focused = Input.focused && !Input.consoleOpen;
     const p = focused ? Input.pointer : null;
     if (p?.pixelHeight) scale = p.pixelHeight / 720;
-    if (p?.width) width = p.width;
+    width = p?.width || Display.width;
     if (!focused) touch.clear();
     const input =
       focused && Input.touches.length

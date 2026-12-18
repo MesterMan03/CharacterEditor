@@ -1,4 +1,5 @@
-import type { Recipe, Palette, Stroke, Tool, Point } from "./recipe.ts";
+import { projectedIndex } from "./projected.ts";
+import type { Projection, Recipe, Palette, Stroke, Tool, Point } from "./recipe.ts";
 import type { TiledLayout } from "../render/layout.ts";
 import { clamp, mix, smooth, hex, rgb } from "../math.ts";
 import {
@@ -12,10 +13,7 @@ import {
   gtools,
   ctools,
   validate,
-  maxWork,
   touchCost,
-  work,
-  pointCount,
 } from "./recipe.ts";
 import { initialize, makeRamp } from "./presets.ts";
 import { history } from "./history.ts";
@@ -52,8 +50,10 @@ export function createSwatch(id = 0, layout: TiledLayout) {
     clip: 24,
   };
   let preset: number, origF: Float32Array, origC: Uint8Array;
-  let log: Stroke[] = [],
-    redo: Stroke[] = [];
+  const changes = history(layout, fiber, colors);
+  type Entry = ReturnType<typeof changes.finish>;
+  const log: Entry[] = [],
+    redo: Entry[] = [];
   let current: { paint: ReturnType<typeof prep>; u: number; v: number } | null = null;
   let groomRevision = 0,
     dyeRevision = 0;
@@ -71,6 +71,12 @@ export function createSwatch(id = 0, layout: TiledLayout) {
     if (tool === "Band" && palette.bandA >= palette.bandB) throw RangeError("Invalid band");
     const { groom, dye, ...options } = palette;
     return { tool, kind, brush: { ...brush }, ...clone(options), fill, points: [] };
+  }
+  let cached: { key: string; index: ReturnType<typeof projectedIndex> } | undefined;
+  function pick(projection: Projection, coat: number) {
+    const key = JSON.stringify([groomRevision, projection, coat]);
+    if (cached?.key !== key) cached = { key, index: projectedIndex(fiber, projection, coat) };
+    return cached.index;
   }
   function prep(op: Stroke) {
     let t = op.tool,
@@ -93,7 +99,7 @@ export function createSwatch(id = 0, layout: TiledLayout) {
     }
     if (!indices.length && t === "Band")
       indices.push([Math.round(0.005 * (op.bandA + op.bandB) * (slots - 1)) * 4, 1]);
-    return { op, lut, indices };
+    return { op, lut, indices, index: op.projection ? pick(op.projection, op.coat) : null };
   }
   function hit(
     o: ReturnType<typeof prep>,
@@ -108,6 +114,7 @@ export function createSwatch(id = 0, layout: TiledLayout) {
       t = r.tool,
       n = i * stride,
       f = fiber;
+    changes.capture(i, r.kind);
     if (r.kind === "dye") {
       if (t === "Speckle" && f[n + 18] > r.pepper / 100) return;
       const base = i * slots * 4,
@@ -175,6 +182,22 @@ export function createSwatch(id = 0, layout: TiledLayout) {
         if (!r.coat || fiber[i * stride + 3] === r.coat - 1) hit(o, i, st, 0, 0, 0, 1);
       return;
     }
+    if (o.index) {
+      const index = o.index;
+      const ax = index.r[0] * dx + index.u[0] * dz,
+        az = index.r[2] * dx + index.u[2] * dz;
+      const norm = Math.hypot(ax, az) || 1;
+      for (const [cx, cy, sx, sz] of index.centers(x, z, b)) {
+        const [u, v] = index.plane(cx, cy, r.projection!.height);
+        index.visit(cx, cy, R, (i, q) => {
+          const w = st * smooth((1 - Math.sqrt(q) / R) / Math.max(0.001, 1 - b.hard * 0.01));
+          if (w <= 0) return;
+          layout.markRoot(r.kind, fiber[i * stride], fiber[i * stride + 1]);
+          hit(o, i, w, u, v, (ax * sx) / norm, (az * sz) / norm);
+        });
+      }
+      return;
+    }
     const index = (x: number) => clamp(Math.floor((x + 0.5) * grid), 0, grid - 1);
     for (const sx of b.mirrorX && Math.abs(x) > 1e-6 ? [1, -1] : [1])
       for (const sz of b.mirrorY && Math.abs(z) > 1e-6 ? [1, -1] : [1]) {
@@ -197,12 +220,10 @@ export function createSwatch(id = 0, layout: TiledLayout) {
             }
       }
   }
-  const checkpoint = history(layout, fiber, colors);
   // Stop between bounded chunks so a large recipe does not block the simulation worker.
   function* replay(ops: Stroke[]) {
-    const from = checkpoint.restore(ops.length, origF, origC);
     let touches = 0;
-    for (let i = from; i < ops.length; i++) {
+    for (let i = 0; i < ops.length; i++) {
       let o = prep(ops[i]);
       const step = touchCost(o.op);
       for (const p of o.op.points) {
@@ -213,100 +234,91 @@ export function createSwatch(id = 0, layout: TiledLayout) {
           touches = 0;
         }
       }
-      if (i === ops.length - 7 && i > 4) checkpoint.remember(i + 1);
+      commit(ops[i]);
+      if (ops[i].kind === "groom") cached = undefined;
+      if (ops[i].projection) {
+        yield i;
+        touches = 0;
+      }
     }
 
     changed();
   }
   function commit(op: Stroke) {
     if (!op.points.length) return;
-    log.push(op);
-    redo = [];
-    if (log.length % 16 === 0) checkpoint.remember(log.length);
+    log.push(changes.finish(op));
+    redo.length = 0;
   }
   function reset(next: number) {
     if (!Number.isInteger(next) || next < 0 || next >= presets.length)
       throw RangeError("Unknown preset");
+    cached = undefined;
     preset = next;
     initialize(preset, fiber, colors, groups);
     layout.arrange(fiber, colors, groups);
     origF = fiber.slice();
     origC = colors.slice();
-    checkpoint.clear();
-    log = [];
-    redo = [];
+    changes.clear();
+    log.length = redo.length = 0;
     current = null;
     Object.assign(scene, defaults(), {
       back: ["#533222", "#242329", "#a49b90", "#483126", "#224c4d", "#a39285"][preset],
     });
     changed();
   }
+  function travel(from: Entry[], to: Entry[]) {
+    if (current || !from.length) return;
+    const entry = from.pop()!;
+    changes.swap(entry);
+    to.push(entry);
+    changed(entry.op.kind);
+  }
   function* undoSteps() {
-    if (log.length && !current) {
-      redo.push(log.pop()!);
-      yield* replay(log);
-    }
+    travel(log, redo);
+  }
+  function* redoSteps() {
+    travel(redo, log);
   }
   function apply(op: Stroke) {
     const o = prep(op);
     for (const p of op.points) stamp(o, p);
     changed(op.kind);
   }
-  function* redoSteps() {
-    if (redo.length && !current) {
-      const op = redo.pop()!;
-      const step = touchCost(op);
-      const paint = prep(op);
-      let touches = 0;
-      for (const point of op.points) {
-        stamp(paint, point);
-        touches += step;
-        if (touches >= 50000) {
-          yield;
-          touches = 0;
-        }
-      }
-      changed(op.kind);
-      log.push(op);
-    }
-  }
-  function sample(x: number, z: number) {
+  function sample(x: number, z: number, projection?: Projection) {
     const { coat, bandA } = palette;
     let dist = Infinity,
       index = -1;
-    for (let i = 0; i < count; i++) {
-      const j = i * stride;
-      if (
-        (coat && fiber[j + 3] !== coat - 1) ||
-        fiber[j + 13] * scene.density * 0.01 < fiber[j + 14]
-      )
-        continue;
-      const d = (x - fiber[j]) ** 2 + (z - fiber[j + 1]) ** 2;
-      if (d < dist) {
-        dist = d;
-        index = i;
+    if (projection) {
+      pick(projection, coat).visit(x, z, 0.05, (i, d) => {
+        if (d < dist && fiber[i * stride + 13] * projection.density >= fiber[i * stride + 14]) {
+          dist = d;
+          index = i;
+        }
+      });
+    } else
+      for (let i = 0; i < count; i++) {
+        const j = i * stride;
+        if (
+          (coat && fiber[j + 3] !== coat - 1) ||
+          fiber[j + 13] * scene.density * 0.01 < fiber[j + 14]
+        )
+          continue;
+        const d = (x - fiber[j]) ** 2 + (z - fiber[j + 1]) ** 2;
+        if (d < dist) {
+          dist = d;
+          index = i;
+        }
       }
-    }
 
     if (index < 0 || dist > 0.0025) return null;
     const offset = (index * slots + Math.round((bandA / 100) * 31)) * 4;
 
     return hex(colors.slice(offset, offset + 3));
   }
-  function checkBudget(op: Stroke) {
-    if (
-      log.length >= 2000 ||
-      op.points.length >= 2500 ||
-      work(log) + touchCost(op) * (op.points.length + 1) > maxWork ||
-      pointCount(log) + op.points.length >= 50000
-    )
-      throw RangeError("Editing limit reached. Save this swatch before starting another.");
-  }
   function addPoint(x: number, z: number, dx: number, dz: number, pr: number) {
     const o = current!.paint,
       b = o.op.brush;
-    if (Math.max(Math.abs(x), Math.abs(z)) > 0.501 + b.size / 100) return;
-    checkBudget(o.op);
+    if (Math.max(Math.abs(x), Math.abs(z)) > (o.op.projection ? 3 : 0.501) + b.size / 100) return;
     const p = [x, z, dx, dz, pr].map((v) => Math.round(v * 100000) / 100000) as Point;
     o.op.points.push(p);
     stamp(o, p);
@@ -316,11 +328,11 @@ export function createSwatch(id = 0, layout: TiledLayout) {
     if (![x, z, pressure].every(Number.isFinite) || pressure < 0 || pressure > 1)
       throw RangeError("Invalid brush point");
   }
-  function beginStroke(tool: Tool, x: number, z: number, pressure = 1) {
+  function beginStroke(tool: Tool, x: number, z: number, pressure = 1, projection?: Projection) {
     if (current) throw Error("Stroke in progress");
     checkPointer(x, z, pressure);
     const op = recipe(tool);
-    checkBudget(op);
+    if (projection) op.projection = projection;
     current = { paint: prep(op), u: x, v: z };
     if (!["Comb", "Flatten", "Part"].includes(tool)) addPoint(x, z, 0, 1, pressure);
   }
@@ -352,7 +364,6 @@ export function createSwatch(id = 0, layout: TiledLayout) {
   function fill(tool: Palette["dye"]) {
     if (current) throw Error("Stroke in progress");
     const op = recipe(tool, true);
-    checkBudget(op);
     op.points.push([0, 0, 0, 1, 1]);
     apply(op);
     commit(op);
@@ -367,7 +378,7 @@ export function createSwatch(id = 0, layout: TiledLayout) {
       camera,
       brush,
       palette,
-      strokes: log,
+      strokes: log.map((entry) => entry.op),
     });
   }
   function* loadSteps(data: unknown) {
@@ -381,8 +392,7 @@ export function createSwatch(id = 0, layout: TiledLayout) {
     restore(camera, p.camera);
     restore(brush, p.brush);
     restore(palette, p.palette);
-    log = p.strokes;
-    yield* replay(log);
+    yield* replay(p.strokes);
   }
   reset(id);
   return {

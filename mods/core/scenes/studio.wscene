@@ -1,0 +1,74 @@
+{
+  "version": 1,
+  "entities": [
+    {
+      "name": "Swatch camera",
+      "script_id": "camera",
+      "components": {
+        "core:transform": {
+          "position": [
+            0,
+            1.6,
+            2
+          ],
+          "rotation": [
+            -0.331,
+            0,
+            0,
+            0.94363
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ]
+        },
+        "core:camera": {
+          "msaa": 1
+        }
+      }
+    },
+    {
+      "name": "Coat backing",
+      "script_id": "coat",
+      "components": {
+        "core:transform": {
+          "position": [
+            0,
+            0,
+            0
+          ],
+          "rotation": [
+            0,
+            0,
+            0,
+            1
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ]
+        },
+        "core:mesh_renderer": {
+          "mesh": "core://meshes/swatch.obj",
+          "shader": "core://shaders/backing.wgsl"
+        }
+      }
+    },
+    {
+      "name": "Sky fill",
+      "script_id": "fill",
+      "components": {
+        "core:ambient_light": {
+          "color": [
+            0.92,
+            0.97,
+            1
+          ],
+          "intensity": 0.38
+        }
+      }
+    }
+  ]
+}

@@ -3,7 +3,7 @@ import type { Tool } from "../model/recipe.ts";
 import type { Renderer } from "../render/renderer.ts";
 import type { View } from "../render/view.ts";
 import { levels } from "../render/view.ts";
-import { File, Graphics, Window } from "@whatever-engine/api";
+import { Engine, File, Graphics, Window } from "@whatever-engine/api";
 import { gtools, ctools, presets, parseRecipe } from "../model/recipe.ts";
 import { clamp } from "../math.ts";
 import moonrise from "../model/Moonrise.json";
@@ -52,6 +52,7 @@ export const lights: [string, number, number, number, number, number, string][] 
 export class Editor {
   width = 1280;
   panel = 320;
+  hiddenUI = false;
   stage = 960;
   scale = 1;
   tab = 0;
@@ -73,7 +74,14 @@ export class Editor {
   previous = new Set<string>();
   dirty = true;
   adaptive = false;
+  vsync = true;
   preview = false;
+  moving = false;
+  private motion = 0;
+  private previewMix = 0;
+  private previousTick = 0;
+  aggressive = false;
+  maxCopies = 8;
   settleAt = 0;
   shift = false;
   alt = false;
@@ -107,18 +115,48 @@ export class Editor {
         "reduceWhileEditing" in prefs
       ) {
         this.adaptive = prefs.reduceWhileEditing === true;
+        if ("aggressive" in prefs) this.aggressive = prefs.aggressive === true;
+        if (
+          "maxCopies" in prefs &&
+          typeof prefs.maxCopies === "number" &&
+          [1, 2, 4, 8, 16].includes(prefs.maxCopies)
+        )
+          this.maxCopies = prefs.maxCopies;
+        if ("vsync" in prefs && typeof prefs.vsync === "boolean") {
+          this.vsync = prefs.vsync;
+          Engine.setVsync(this.vsync);
+        }
         this.dirty = true;
       }
     } catch {
       /* A missing or unreadable preferences file uses the full-quality default. */
     }
   }
+  setDetail(aggressive: boolean, maxCopies: number) {
+    this.aggressive = aggressive;
+    this.maxCopies = maxCopies;
+    this.savePreferences();
+  }
   setAdaptive(enabled: boolean) {
-    this.preferencesChanged = true;
     this.adaptive = enabled;
     this.settleAt = 0;
+    this.savePreferences();
+  }
+  setVsync(enabled: boolean) {
+    Engine.setVsync(enabled);
+    this.vsync = enabled;
+    this.savePreferences();
+  }
+  private savePreferences() {
+    this.preferencesChanged = true;
     this.dirty = true;
-    File.writeAtomic("settings.json", JSON.stringify({ reduceWhileEditing: enabled })).catch(() =>
+    const prefs = {
+      aggressive: this.aggressive,
+      maxCopies: this.maxCopies,
+      reduceWhileEditing: this.adaptive,
+      vsync: this.vsync,
+    };
+    File.writeAtomic("settings.json", JSON.stringify(prefs)).catch(() =>
       this.say("Could not save settings"),
     );
   }
@@ -128,8 +166,12 @@ export class Editor {
     this.width = width;
     this.scale = scale;
     this.panel = Math.min(340, Math.max(288, Math.round(width * 0.25)));
-    this.stage = width - this.panel;
+    this.stage = this.hiddenUI ? width : width - this.panel;
     this.dirty = true;
+  }
+  get projection() {
+    const s = this.model.scene;
+    return this.view.projection(s.length / (1000 * s.side), s.density * 0.01);
   }
   get tool() {
     const p = this.model.palette;
@@ -180,7 +222,7 @@ export class Editor {
   }
   zoom(factor: number, x = this.stage / 2, y = 640 * 0.49) {
     const c = this.model.camera;
-    const z = clamp(c.zoom * factor, 0.35, 7),
+    const z = clamp(c.zoom * factor, 0.01, 7),
       k = z / c.zoom;
     c.x = clamp((x - this.stage / 2 - (x - this.view.CX) * k) / this.stage, -3, 3);
     c.y = clamp((y - 640 * 0.49 - (y - 640 * 0.49 - c.y * 640) * k) / 640, -3, 3);
@@ -226,10 +268,12 @@ export class Editor {
     }
   }
   undo() {
-    if (this.model.strokeCount) this.defer(this.model.undoSteps(), "Restoring strokes");
+    this.model.undoSteps().next();
+    this.dirty = true;
   }
   redo() {
-    if (this.model.redoCount) this.defer(this.model.redoSteps(), "Reapplying stroke");
+    this.model.redoSteps().next();
+    this.dirty = true;
   }
   async files(kind: "Open" | "Save swatch" | "Export PNG") {
     this.modal(kind, { names: [], page: 0 });
@@ -281,6 +325,8 @@ export class Editor {
       if (d.ext === ".png") {
         this.settleAt = 0;
         this.preview = false;
+        this.moving = false;
+        this.motion = this.previewMix = 0;
         this.refresh();
         this.gpu.exportPng("swatches/" + filename);
         this.png = filename;
@@ -294,6 +340,11 @@ export class Editor {
     } catch (e) {
       this.say(e instanceof Error ? e.message : e);
     }
+  }
+  toggleUI() {
+    if (this.dialog || this.active) return;
+    this.hiddenUI = !this.hiddenUI;
+    this.resize(this.width, this.scale, this.fit);
   }
   keys(keys: Set<string>, text?: string) {
     const down = (k: string) => keys.has(k),
@@ -333,6 +384,8 @@ export class Editor {
       }
       return;
     }
+    if (!ctrl && edge("KeyH")) this.toggleUI();
+    if (this.hiddenUI) return;
     if (ctrl && edge("KeyZ")) this.shift ? this.redo() : this.undo();
     if (ctrl && edge("KeyY")) this.redo();
     if (ctrl && edge("KeyS")) this.files("Save swatch");
@@ -367,7 +420,7 @@ export class Editor {
     const mode =
       p.middle || this.shift
         ? 2
-        : p.secondary || this.alt || (!this.editable && !this.mode)
+        : this.hiddenUI || p.secondary || this.alt || (!this.editable && !this.mode)
           ? 1
           : this.mode;
     if (this.crowd && mode === 2) return;
@@ -375,9 +428,9 @@ export class Editor {
     const a = { mode, x, y, camera: { ...camera }, az: scene.az, alt: scene.alt };
     if (mode === 3) this.spin = false;
     if (mode === 0) {
-      const [u, v] = this.view.root(x, y - 52);
+      const [u, v] = this.view.screen(x, y - 52);
       if (this.tool === "Sample") {
-        const color = this.model.sample(u, v);
+        const color = this.model.sample(u, v, this.projection);
         if (color) {
           palette.pigment = color;
           palette.dye = "Solid";
@@ -385,7 +438,7 @@ export class Editor {
         } else this.say("No active roots nearby");
         return;
       }
-      this.model.beginStroke(this.tool, u, v, this.pressure);
+      this.model.beginStroke(this.tool, u, v, this.pressure, this.projection);
     }
     this.active = a;
   }
@@ -408,7 +461,7 @@ export class Editor {
       scene.az = wrap(a.az + dx * 0.7 + 180) - 180;
       scene.alt = clamp(a.alt - dy * 0.42, 2, 90);
     } else {
-      this.pending = this.model.dragSteps(...this.view.root(p.x, p.y - 52), this.pressure);
+      this.pending = this.model.dragSteps(...this.view.screen(p.x, p.y - 52), this.pressure);
       if (this.pending.next().done) this.pending = null;
     }
   }
@@ -475,7 +528,10 @@ export class Editor {
     this.dirty ||= moved || !!start || !!p.scroll || !!p.released;
     if (p.scroll && !this.dialog && !this.active) {
       if (p.x >= this.stage) this.scroll = clamp(this.scroll - p.scroll * 32, 0, this.maxScroll);
-      else if (!this.crowd) {
+      else if (!this.crowd && this.shift) {
+        const b = this.model.brush;
+        b.size = clamp(b.size + p.scroll, 1, 45);
+      } else if (!this.crowd) {
         this.zoom(1.11 ** p.scroll, p.x, p.y - 52);
         this.interact();
       }
@@ -490,12 +546,26 @@ export class Editor {
     this.settleAt = this.time + 0.16;
   }
   qualityTick() {
+    const moving = !this.png && (this.spin || !!this.pending || this.time < this.settleAt);
+    if (moving !== this.moving && (this.quality === 2 || this.aggressive)) this.dirty = true;
+    this.moving = moving;
     const preview =
       this.adaptive &&
       !this.crowd &&
       !this.png &&
       !this.job &&
       (this.spin || !!this.pending || this.time < this.settleAt);
+    // Fade interaction caps in both directions, including interrupted zooms.
+    const dt = Math.max(0, this.time - this.previousTick);
+    this.previousTick = this.time;
+    const advance = (v: number, active: boolean) =>
+      this.png ? 0 : clamp(v + (active ? dt / 0.09 : -dt / 0.16));
+    const motion = advance(this.motion, moving);
+    const reduced = advance(this.previewMix, preview);
+    if ((this.quality === 2 && this.motion !== motion) || this.previewMix !== reduced)
+      this.dirty = true;
+    this.motion = motion;
+    this.previewMix = reduced;
     if (preview !== this.preview) {
       this.preview = preview;
       this.dirty = true;
@@ -505,6 +575,8 @@ export class Editor {
     if (this.job && this.view) return;
     this.view = this.gpu.refresh({
       width: this.stage,
+      screenWidth: this.width,
+      fit: this.fit,
       height: 640,
       scale: this.scale,
       quality: this.quality,
@@ -513,6 +585,11 @@ export class Editor {
       crowd: this.crowd,
       time: this.time * 2,
       preview: this.preview,
+      motion: this.motion,
+      previewMix: this.previewMix,
+      editing: this.active?.mode === 0 || !!this.pending,
+      maxCopies: this.maxCopies,
+      aggressive: this.aggressive,
       viewport: [
         0,
         0.5 + (52 / 720 - 0.5) * this.fit,

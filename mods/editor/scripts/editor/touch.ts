@@ -50,7 +50,7 @@ export class TouchControls {
         if (!this.pinch)
           this.pinch = { distance, x, y, zoom: camera.zoom, panX: camera.x, panY: camera.y };
         const start = this.pinch;
-        const zoom = clamp((start.zoom * distance) / start.distance, 0.35, 7);
+        const zoom = clamp((start.zoom * distance) / start.distance, 0.01, 7);
         const panX = clamp(start.panX + (x - start.x) / editor.stage, -3, 3);
         const panY = clamp(start.panY + (y - start.y) / 640, -3, 3);
         if (camera.zoom !== zoom || camera.x !== panX || camera.y !== panY) {

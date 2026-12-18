@@ -246,7 +246,7 @@ export function inspector(a: Editor, w: Widgets) {
       }
     }
     if (!tab || p.dye !== "Sample") {
-      heading("Brush", "Root space");
+      heading("Brush", "Visible fibers");
       range(b, "size", "Radius", 1, 45);
       range(b, "strength", "Strength", 1, 100);
       range(b, "hard", "Hardness", 0, 100);
@@ -271,6 +271,15 @@ export function inspector(a: Editor, w: Widgets) {
     scene("sheen", "Sheen");
     scene("rough", "Roughness");
     scene("trans", "Backlight");
+    heading("Fine fluff", "Maximum fibers per guide");
+    y += grid(x, y, width, 28, ["1x", "2x", "4x", "8x", "16x"], 5, Math.log2(a.maxCopies), (i) =>
+      a.setDetail(a.aggressive, 2 ** i),
+    );
+    heading("Distance LOD");
+    y += grid(x, y, width, 28, ["Strands", "Aggressive"], 2, +a.aggressive, (i) =>
+      a.setDetail(i === 1, a.maxCopies),
+    );
+    if (a.aggressive) hint("Strands thin gradually over a baked coat. Guard hairs fade last.");
     heading("Performance", "Distance preview");
     y += grid(
       x,
@@ -289,7 +298,15 @@ export function inspector(a: Editor, w: Widgets) {
     );
     const v = a.view;
     text(
-      v.n + " roots   ·   " + v.steps + " segments   ·   " + v.width + " × " + v.height,
+      v.far
+        ? "Baked color + normals"
+        : v.visibleGuides +
+            " roots   ·   " +
+            v.steps +
+            " segments   ·   " +
+            v.width +
+            " × " +
+            v.height,
       x,
       y + 10,
       11.6,

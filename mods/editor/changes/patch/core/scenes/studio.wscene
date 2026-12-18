@@ -1,0 +1,88 @@
+{
+  "Scene": [
+    {
+      "path": "/entities/@camera/components/core:camera/msaa",
+      "old": 1,
+      "new": 4
+    },
+    {
+      "path": "/entities/@camera/components/core:camera/post_shader",
+      "new": "core://shaders/display.wgsl"
+    },
+    {
+      "path": "/entities/-",
+      "new": {
+        "name": "Studio floor",
+        "script_id": "floor",
+        "components": {
+          "core:transform": {
+            "position": [
+              0,
+              -0.014,
+              0
+            ],
+            "rotation": [
+              0,
+              0,
+              0,
+              1
+            ],
+            "scale": [
+              36,
+              1,
+              36
+            ]
+          },
+          "core:mesh_renderer": {
+            "mesh": "core://meshes/swatch.obj",
+            "shader": "core://shaders/floor.wgsl"
+          }
+        }
+      }
+    },
+    {
+      "path": "/entities/-",
+      "new": {
+        "name": "Key light",
+        "script_id": "key",
+        "components": {
+          "core:directional_light": {
+            "direction": [
+              0.552,
+              -0.669,
+              -0.497
+            ],
+            "color": [
+              1,
+              0.945,
+              0.85
+            ],
+            "intensity": 1.17
+          }
+        }
+      }
+    },
+    {
+      "path": "/entities/-",
+      "new": {
+        "name": "Rim light",
+        "script_id": "rim",
+        "components": {
+          "core:directional_light": {
+            "direction": [
+              0,
+              -0.43,
+              0.9
+            ],
+            "color": [
+              0.74,
+              0.86,
+              1
+            ],
+            "intensity": 0.5
+          }
+        }
+      }
+    }
+  ]
+}

@@ -70,7 +70,6 @@ export const ctools = {
     "Tap the backing to pick the nearest active root in this layer at the selected shaft position.",
   Restore: "Remove local dye and return to the original preset colors. Grooming stays intact.",
 };
-export const maxWork = 72000000;
 export function touchCost(o: Stroke) {
   return o.fill
     ? count
@@ -81,15 +80,6 @@ export function touchCost(o: Stroke) {
           (o.brush.mirrorX ? 2 : 1) *
           (o.brush.mirrorY ? 2 : 1),
       );
-}
-export function cost(o: Stroke) {
-  return touchCost(o) * o.points.length;
-}
-export function work(ops: Stroke[]) {
-  return ops.reduce((a, o) => a + cost(o), 0);
-}
-export function pointCount(ops: Stroke[]) {
-  return ops.reduce((a, o) => a + o.points.length, 0);
 }
 export const limits = {
   side: [10, 100],
@@ -154,7 +144,7 @@ export function validate(data: unknown): Recipe {
   const c = obj.camera;
   num(c.yaw, 0, 360);
   num(c.tilt, 5, 90);
-  num(c.zoom, 0.35, 7);
+  num(c.zoom, 0.01, 7);
   num(c.x, -3, 3);
   num(c.y, -3, 3);
   checkBrush(obj.brush);
@@ -165,7 +155,7 @@ export function validate(data: unknown): Recipe {
       Object.hasOwn(gtools, obj.palette.groom) &&
       Object.hasOwn(ctools, obj.palette.dye),
   );
-  assert(Array.isArray(obj.strokes) && obj.strokes.length <= 2000);
+  assert(Array.isArray(obj.strokes));
   for (let o of obj.strokes) {
     assert(
       ["groom", "dye"].includes(o.kind) &&
@@ -174,23 +164,32 @@ export function validate(data: unknown): Recipe {
         o.tool !== "Sample",
     );
     assert(typeof o.fill === "boolean" && (!o.fill || o.kind === "dye"));
+    if (o.projection !== undefined) {
+      const p = o.projection;
+      assert(p && !o.fill);
+      num(p.yaw, 0, 360);
+      num(p.tilt, 5, 90);
+      num(p.ox, -5000, 5000);
+      num(p.oy, -5000, 5000);
+      num(p.distance, 2, 400);
+      num(p.tip, 0, 1);
+      num(p.lengthScale, 0, 0.02);
+      num(p.density, 0, 1);
+      num(p.height, 0, 2);
+    }
     checkBrush(o.brush);
     options(o);
-    assert(
-      Array.isArray(o.points) && o.points.length >= 1 && o.points.length <= (o.fill ? 1 : 2500),
-    );
+    assert(Array.isArray(o.points) && o.points.length >= 1 && (!o.fill || o.points.length === 1));
     for (let p of o.points) {
       assert(Array.isArray(p) && p.length === 5);
-      for (let m = 0; m < 4; m++) num(p[m], -1, 1);
+      for (let m = 0; m < 4; m++) num(p[m], o.projection ? -4 : -1, o.projection ? 4 : 1);
       num(p[4], 0, 1);
     }
   }
-  assert(work(obj.strokes) <= maxWork && pointCount(obj.strokes) <= 50000);
   return obj;
 }
 
 export function parseRecipe(text: string) {
-  if (new TextEncoder().encode(text).byteLength > 12582912) throw Error("File too large");
   return validate(JSON.parse(text));
 }
 
@@ -218,7 +217,19 @@ export type Pigment = {
 export type Palette = Pigment & { groom: keyof typeof gtools; dye: keyof typeof ctools };
 export type Tool = Palette["groom" | "dye"];
 export type Point = [x: number, z: number, dx: number, dz: number, pressure: number];
+export type Projection = {
+  yaw: number;
+  tilt: number;
+  ox: number;
+  oy: number;
+  distance: number;
+  tip: number;
+  lengthScale: number;
+  density: number;
+  height: number;
+};
 export type Stroke = Pigment & {
+  projection?: Projection;
   kind: "groom" | "dye";
   tool: Tool;
   brush: Brush;
