@@ -1,0 +1,467 @@
+[
+ [
+  0,
+  "Efficient Multiple Scattering in Hair Using Spherical Harmonics",
+  "https://www.cs.cornell.edu/~srm/publications/SG08-shhair.pdf"
+ ],
+ [
+  0,
+  "Light Scattering from Human Hair Fibers",
+  "https://volumetricshadows.wordpress.com/wp-content/uploads/2011/09/hair-sg03final-marschner.pdf"
+ ],
+ [
+  0,
+  "A Fiber Scattering Model with Non-Separable Lobes - Supplemental Report",
+  "https://eugenedeon.com/pdfs/hair_supplemental.pdf"
+ ],
+ [
+  0,
+  "Photorealistic Rendering of Human Hair Fibers",
+  "https://sadeghi.phd/Sadeghi-2008-Photorealistic-Rendering-of-Human-Hair-Fibers.pdf"
+ ],
+ [
+  0,
+  "Dual Scattering Approximation for Fast Multiple Scattering in Hair",
+  "https://www.cemyuksel.com/research/dualscattering/dualscattering.pdf"
+ ],
+ [
+  1,
+  "Physically-Accurate Fur Reflectance: Modeling, Measurement and Rendering",
+  "https://cseweb.ucsd.edu/~ravir/paper_fur.pdf"
+ ],
+ [
+  2,
+  "Deep Opacity Maps",
+  "https://www.cemyuksel.com/research/deepopacity/deepopacitymaps.pdf"
+ ],
+ [
+  2,
+  "Real-Time Approximate Sorting for Self Shadowing and Transparency in Hair",
+  "https://www.cse.chalmers.se/~uffe/hair.pdf"
+ ],
+ [
+  2,
+  "Hair Self Shadowing and Transparency Depth Ordering Using Occupancy mapsErik Sintorn*                                       Ulf Assarsson†",
+  "https://www.cse.chalmers.se/~uffe/hair2009.pdf"
+ ],
+ [
+  2,
+  "Real-Time Hybrid Hair Rendering",
+  "https://anteru.net/files/2019/rthhr.pdf"
+ ],
+ [
+  2,
+  "Fast Real-Time Shading for Polygonal Hair",
+  "https://arxiv.org/pdf/2302.06468"
+ ],
+ [
+  3,
+  "REAL-TIME HAIR RENDERING WITH SCREEN SPACE",
+  "https://animationsinstitut.de/fileadmin/user_upload/files_forschung/pdf/Publications/CVMP14_GPUHairLOD.pdf"
+ ],
+ [
+  3,
+  "Real-time Level-of-detail Strand-based Rendering",
+  "https://kuiwuchn.github.io/hairlod/hairlod.pdf"
+ ],
+ [
+  3,
+  "Real-Time Hair Rendering with Hair Meshes",
+  "https://www.cemyuksel.com/research/hairmesh_rendering/Real-Time_Hair_Rendering_with_Hair_Meshes-SIGGRAPH24.pdf"
+ ],
+ [
+  3,
+  "Real-Time Hybrid Hair Rendering",
+  "https://diglib.eg.org/bitstream/handle/10.2312/sr20191215/001-008.pdf"
+ ],
+ [
+  3,
+  "Deferred Software Rasterization for Efficient Real-time Hair Rendering",
+  "https://arxiv.org/pdf/2607.04230"
+ ],
+ [
+  3,
+  "Real-time Level-of-Detail Strand-based Hair Rendering",
+  "https://arxiv.org/pdf/2405.10565"
+ ],
+ [
+  4,
+  "Importance Sampling of Reﬂections from",
+  "https://graphics.pixar.com/library/ImportanceSamplingHair/paper.pdf"
+ ],
+ [
+  4,
+  "Importance Sampling of Reflection from Hair Fibers",
+  "https://jcgt.org/published/0001/01/01/paper.pdf"
+ ],
+ [
+  5,
+  "Real-Time Fur over Arbitrary Surfaces",
+  "https://www.hhoppe.com/fur.pdf"
+ ],
+ [
+  5,
+  "Real-Time Fur with Precomputed Radiance Transfer",
+  "https://www.csee.umbc.edu/~olano/class/635-05-8/jk3.pdf"
+ ],
+ [
+  5,
+  "Real-Time Fur with Local, Dynamic Precomputed Radiance Transfer",
+  "https://userpages.cs.umbc.edu/jk3/papers/fur_SH.pdf"
+ ],
+ [
+  5,
+  "A Volumetric Approach to Rendering Microgeometry Using PRT",
+  "https://userpages.cs.umbc.edu/jk3/papers/fur_ZH_final.pdf"
+ ],
+ [
+  6,
+  "A Multi-Scale Model for Simulating Liquid-Hair Interactions",
+  "https://www.cs.columbia.edu/cg/liquidhair/figs/wethair_reduced.pdf"
+ ],
+ [
+  6,
+  "A multi-scale model for simulating liquid-hair interactions",
+  "https://www.cs.columbia.edu/cg/liquidhair/main_opt.pdf"
+ ],
+ [
+  6,
+  "Simulating and Rendering Wet Hair",
+  "https://gamma-web.iacs.umd.edu/HAIRWS/WGL_sketch04.pdf"
+ ],
+ [
+  7,
+  "Simulation-Ready Hair Capture",
+  "https://studios.disneyresearch.com/wp-content/uploads/2019/03/Simulation-Ready-Hair-Capture.pdf"
+ ],
+ [
+  7,
+  "Super-Helices for Predicting the Dynamics of Natural Hair",
+  "https://www-evasion.inrialpes.fr/Publications/2006/BACQLL06/sigFinalHair06.pdf"
+ ],
+ [
+  7,
+  "Robust Hair Capture Using Simulated Examples",
+  "https://www.chongyangma.com/publications/rh/2014_rh_preprint.pdf"
+ ],
+ [
+  8,
+  "A Practical and Controllable Hair and Fur Model for Production Path Tracing (talk)",
+  "https://media.disneyanimation.com/uploads/production/publication_asset/147/asset/siggraph2015Fur.pdf"
+ ],
+ [
+  8,
+  "Physically-based Modeling and Rendering of Complex Visual Appearance",
+  "https://digicoll.lib.berkeley.edu/record/205856/files/EECS-2020-29.pdf"
+ ],
+ [
+  8,
+  "An Efficient and Practical Near and Far Field Fur Reflectance Model",
+  "https://graphics.ucsd.edu/~henrik/papers/practical_fur_reflectance_model.pdf"
+ ],
+ [
+  9,
+  "The Implementation of a Hair Scattering Model",
+  "https://pbrt.org/hair.pdf"
+ ],
+ [
+  9,
+  "Importance Sampling for Physically-Based Hair Fiber Models",
+  "https://cg.ivd.kit.edu/publications/pubhanika/2013_hairbrief.pdf"
+ ],
+ [
+  9,
+  "A Practical and Controllable Hair and Fur Model for Production Path Tracing (talk)",
+  "https://history.siggraph.org/wp-content/uploads/2022/10/2015-Talks-Chiang_A-Practical-and-Controllable-Hair-and-Fur-Model-for-Production-Path-Tracing.pdf"
+ ],
+ [
+  10,
+  "Real-time Hair Simulation on GPU with a Dynamic Wisp Model",
+  "https://www.ha.ai.kyutech.ac.jp/paper/casa07.pdf"
+ ],
+ [
+  10,
+  "Real-Time Hair Simulation with Heptadiagonal Decomposition on Mass Spring System",
+  "https://ira.lib.polyu.edu.hk/bitstream/10397/105520/1/Li_Real-Time_Hair_Simulation.pdf"
+ ],
+ [
+  10,
+  "Interactive Hair Simulation on the GPU using ADMM",
+  "https://research.nvidia.com/labs/prl/daviet23/interactivehair2023.pdf"
+ ],
+ [
+  10,
+  "Real-Time Hair Simulation with Efficient Hair Style Preservation",
+  "https://diglib.eg.org/server/api/core/bitstreams/724ece92-d7d4-4b62-a9e6-a1bd1ebce0e1/content"
+ ],
+ [
+  10,
+  "Towards Realtime: A Hybrid Physics-based Method for Hair Animation on GPU",
+  "https://lihuang.work/pdf/realtime_hair/realtime_hair.pdf"
+ ],
+ [
+  10,
+  "Neuroll: Real-Time Neural Strand-Based Hair Simulation via Simulator-in-the-Loop Unrolling",
+  "https://arxiv.org/pdf/2610.04689"
+ ],
+ [
+  11,
+  "A FRAMEWORK FOR INTERACTIVE GPU-SUPPORTED RENDERING AND STYLING OF VIRTUAL HAIR",
+  "https://www.scitepress.org/Papers/2007/20856/20856.pdf"
+ ],
+ [
+  11,
+  "Ray tracing Maya Hair and Fur",
+  "https://www.cse.chalmers.se/~uffe/xjobb/MayaHair.pdf"
+ ],
+ [
+  12,
+  "A Study on Simulati",
+  "https://repository.dl.itc.u-tokyo.ac.jp/record/6054/files/K-04053.pdf"
+ ],
+ [
+  13,
+  "ControlHair: Physically-based Video Diffusion for Controllable Dynamic Hair Rendering",
+  "https://arxiv.org/pdf/2509.21541"
+ ],
+ [
+  13,
+  "Computer-Generated Photorealistic Hair",
+  "https://arxiv.org/pdf/cs/0206029"
+ ],
+ [
+  13,
+  "Inverse Rendering for Modeling with Line Primitives",
+  "https://arxiv.org/pdf/2609.00625"
+ ],
+ [
+  13,
+  "DGH: Dynamic Gaussian Hair",
+  "https://arxiv.org/pdf/2512.17094"
+ ],
+ [
+  13,
+  "Fast Simulation of Inextensible Hair and Fur",
+  "https://matthias-research.github.io/pages/publications/FTLHairFur.pdf"
+ ],
+ [
+  13,
+  "A BSSRDF Model for Efficient Rendering of Fur with Global Illumination",
+  "https://graphics.ucsd.edu/~henrik/papers/fur_bssrdf.pdf"
+ ],
+ [
+  13,
+  "Real-time Inextensible Hair with Volume and Shape",
+  "https://hecbarcab.github.io/uploads/papers/sanchez2015real.pdf"
+ ],
+ [
+  13,
+  "A Practical and Controllable Hair and Fur Model for Production Path Tracing",
+  "https://static1.squarespace.com/static/5b1606cc36099b056a3e635d/t/5cc15327104c7b3e94a2faa8/1556173608373/pathTracedFurShaderZootopia.pdf"
+ ],
+ [
+  14,
+  "Practical Real-Time Hair Rendering and Shading",
+  "https://history.siggraph.org/wp-content/uploads/2022/12/2004-Talks-Scheuermann_Practical-Real-Time-Hair-Rendering-and-Shading.pdf"
+ ],
+ [
+  15,
+  "Discrete Elastic Rods",
+  "https://www.cs.jhu.edu/~misha/Fall09/Bergou08.pdf"
+ ],
+ [
+  15,
+  "Discrete Elastic Rods",
+  "https://www.lmm.jussieu.fr/~audoly/publi/BergouWardetzkyRobinson-Discrete%20Elastic%20Rods-2008-00.pdf"
+ ],
+ [
+  15,
+  "Supplemental: A Multi-Scale Model for Coupling Strands with Shear-Dependent Liquid ? 190:7",
+  "https://www.cs.columbia.edu/cg/creamystrand/supplemental.pdf"
+ ],
+ [
+  16,
+  "Inverse Dynamic Hair Modeling with Frictional Contact",
+  "https://elan.inrialpes.fr/people/bertails/Papiers/PDF/inverseDynamicHairModelingSA.pdf"
+ ],
+ [
+  17,
+  "Multi-Scale Models to Simulate Interactions between Liquid and Thin Structures",
+  "https://raymondyfei.github.io/thesis/PhD_Dissertation_reduced.pdf"
+ ],
+ [
+  18,
+  "Physically-Accurate Fur Reflectance: Modeling, Measurement and Rendering",
+  "https://sites.cs.ucsb.edu/~lingqi/publications/paper_fur.pdf"
+ ],
+ [
+  18,
+  "A BSSRDF Model for Efficient Rendering of Fur with Global Illumination",
+  "https://sites.cs.ucsb.edu/~lingqi/publications/paper_furbssrdf.pdf"
+ ],
+ [
+  18,
+  "An Efficient and Practical Near and Far Field Fur Reflectance Model",
+  "https://sites.cs.ucsb.edu/~lingqi/publications/paper_fur2.pdf"
+ ],
+ [
+  19,
+  "A Practical and Controllable Hair and Fur Model for Production Path Tracing",
+  "https://media.disneyanimation.com/uploads/production/publication_asset/152/asset/eurographics2016Fur_Smaller.pdf"
+ ],
+ [
+  20,
+  "Strand-based hair and fur in Indiana Jones and the Great Circle (slides)",
+  "https://advances.realtimerendering.com/s2025/content/Strand%20Hair%20in%20IJGC%20-%20Final%20Slides%20%28Post-Conference%29.pdf"
+ ],
+ [
+  20,
+  "Real-Time Hybrid Hair Rendering",
+  "https://eriksvjansson.net/papers/Real-Time%20Hybrid%20Hair%20Rendering%20%28EGSR%202019%29.pdf"
+ ],
+ [
+  21,
+  "Deep Shadow Maps",
+  "https://graphics.stanford.edu/papers/deepshadows/deepshad.pdf"
+ ],
+ [
+  21,
+  "Deep Shadow Maps",
+  "https://www.cs.jhu.edu/~misha/ReadingSeminar/Papers/Lokovic00.pdf"
+ ],
+ [
+  21,
+  "Deep Opacity Maps (technical report)",
+  "https://cemyuksel.com/research/deepopacity/deepopacitymaps_techreport.pdf"
+ ],
+ [
+  22,
+  "Super Fast Strand-Based Hair Rendering with Hair Meshes",
+  "https://www.cemyuksel.com/research/papers/hairmesh_rendering_siggraph_2023_rtl.pdf"
+ ],
+ [
+  23,
+  "Computer Graphics, Volume 23, Number 3, July 1989",
+  "https://www.cs.drexel.edu/~deb39/Classes/Papers/p271-kajiya.pdf"
+ ],
+ [
+  23,
+  "Real-Time Fur with Local, Dynamic Precomputed Radiance Transfer",
+  "https://redirect.cs.umbc.edu/~jk3/papers/fur_SH.pdf"
+ ],
+ [
+  23,
+  "Integrating Motion with Real-time Fur Simulated using Shells and Particles",
+  "https://www.diva-portal.org/smash/get/diva2%3A1337215/FULLTEXT01.pdf"
+ ],
+ [
+  23,
+  "Real-Time Fur with Precomputed Radiance Transfer",
+  "https://userpages.cs.umbc.edu/olano/class/635-05-8/jk3.pdf"
+ ],
+ [
+  23,
+  "generation and manipulation. He did not addres",
+  "https://graphicsinterface.org/wp-content/uploads/gi1991-8.pdf"
+ ],
+ [
+  24,
+  "Hair Interactions (tutorial)",
+  "https://www-evasion.imag.fr/Publications/2006/CB06/collisionsCheveux.pdf"
+ ],
+ [
+  24,
+  "Simple and Scalable Frictional Contacts for Thin Nodal Objects",
+  "https://web.engr.oregonstate.edu/~mjb/cs550/Projects/Papers/FrictionalContacts.pdf"
+ ],
+ [
+  25,
+  "A Practical Wave Optics Reflection Model for Hair and Fur Supplemental Material",
+  "https://mandyxia.com/research/assets/WaveFiber3d_supp_final.pdf"
+ ],
+ [
+  25,
+  "A Wave Optics Based Fiber Scattering Model",
+  "https://www.cs.cornell.edu/~bindel/papers/2020-tog.pdf"
+ ],
+ [
+  25,
+  "A Practical Wave Optics Reflection Model for Hair and Fur",
+  "https://mandyxia.com/research/assets/WaveFiber3d_paper_compress.pdf"
+ ],
+ [
+  25,
+  "DOI: 10.1111/cgf.14349",
+  "https://diglib.eg.org/bitstream/handle/10.1111/cgf14349/v40i4pp163-175.pdf"
+ ],
+ [
+  25,
+  "A Wave Optics Based Fiber Scattering Model",
+  "https://mandyxia.com/research/assets/WaveOpticsFiber_sa20.pdf"
+ ],
+ [
+  26,
+  "Image-Based Hair Capture by Inverse Lighting",
+  "https://graphicsinterface.org/wp-content/uploads/gi2002-7.pdf"
+ ],
+ [
+  26,
+  "Human Hair Inverse Rendering using Multi-View Photometric data",
+  "https://cseweb.ucsd.edu/~ravir/hairinverse.pdf"
+ ],
+ [
+  27,
+  "UNIVERSITY OF CALIFORNIA, SAN DIEGO",
+  "https://cseweb.ucsd.edu/~c5tseng/research/fur/fur_thesis_final.pdf"
+ ],
+ [
+  29,
+  "Interactive rendering of optical effects in wet hair",
+  "https://scispace.com/pdf/interactive-rendering-of-optical-effects-in-wet-hair-29mhknp0zw.pdf"
+ ],
+ [
+  30,
+  "Simulation de chevelures virtuelles",
+  "https://www-evasion.imag.fr/Publications/2006/Ber06/bertails-these.pdf"
+ ],
+ [
+  31,
+  "A multi-scale model for coupling strands with shear-dependent liquid",
+  "https://www.cs.columbia.edu/cg/creamystrand/3355089.3356532.pdf"
+ ],
+ [
+  32,
+  "A multi-scale model for coupling strands with shear-dependent liquid",
+  "https://www.cs.columbia.edu/cg/creamystrand/creamystrand_reduced.pdf"
+ ],
+ [
+  34,
+  "Real-time Level-of-detail Strand-based Rendering",
+  "https://sites.cs.ucsb.edu/~lingqi/publications/paper_egsr25_hairlod.pdf"
+ ],
+ [
+  34,
+  "Real-Time Hybrid Hair Rendering",
+  "https://caffeineviking.net/papers/Real-Time%20Hybrid%20Hair%20Rendering%20%28EGSR%202019%29.pdf"
+ ],
+ [
+  35,
+  "Real-Time Hybrid Hair Rendering",
+  "https://eriksvjansson.net/papers/rthhr.pdf"
+ ],
+ [
+  36,
+  "An Artist Friendly Hair Shading System",
+  "https://studios.disneyresearch.com/wp-content/uploads/2019/04/An-Artist-Friendly-Hair-Shading-System-Paper.pdf"
+ ],
+ [
+  38,
+  "A Hybrid Iterative Solver for Robustly Capturing Coulomb Friction in Hair Dynamics",
+  "https://elan.inrialpes.fr/people/bertails/Papiers/PDF/hairContactSiggraphAsia2011.pdf"
+ ],
+ [
+  38,
+  "Real-Time Physically Guided Hair Interpolation",
+  "https://graphics.cs.utah.edu/research/projects/physically-guided-hair-interpolation/hairinterp-siggraph2024.pdf"
+ ]
+]
