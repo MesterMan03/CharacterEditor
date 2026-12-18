@@ -1,6 +1,8 @@
 import { Scene, Engine, BuiltInComponents as C, Window, File } from "@whatever-engine/api";
 import { attachBakedCoat, distantBatch, planCoats } from "@mods/fur";
 import data from "./coat.json";
+import tube from "./tube.json";
+let mesh: ReturnType<typeof Scene.spawnMesh>;
 let coat: ReturnType<typeof attachBakedCoat>;
 let batch: ReturnType<typeof distantBatch>;
 const matrices = new Float32Array(200 * 16);
@@ -14,11 +16,7 @@ Engine.on("init", () => {
   Engine.setMainCamera(camera);
   Scene.addDirectionalLight([0, -1, 0], [1, 0.95, 0.8], 1);
   Scene.addAmbientLight([1, 1, 1], 0.3);
-  const mesh = Scene.spawnMesh(
-    "core://meshes/swatch.obj",
-    "core://shaders/backing.wgsl",
-    [0, 0, 0],
-  );
+  mesh = Scene.spawnMesh("core://meshes/swatch.obj", "core://shaders/backing.wgsl", [0, 0, 0]);
   batch = distantBatch("game://coat.surface.bin", 200);
   const plan = planCoats(Array(200).fill(78));
   const mixed = planCoats(
@@ -47,6 +45,9 @@ Engine.on("tick", () => {
     coat.update({ visible: false });
     for (let i = 0; i < 200; i++) matrices[16 * i + 13] = 0.05 + 0.02 * Math.sin(i + tick * 0.1);
     batch.update(matrices, data.material);
+  } else if (tick >= 30) {
+    // A shaped mesh must retain its own geometry even at the flat atlas cutoff.
+    coat.update({ aggressive: true, span: tick < 37 ? 44 : 500 });
   } else if (tick >= 26) {
     coat.update({ n: data.count, copies: 16, steps: 13, span: 4000 });
   } else {
@@ -61,6 +62,12 @@ Engine.on("tick", () => {
   }
   if (++tick === 30) {
     batch.destroy();
+    coat.destroy();
+    mesh.setComponent(
+      new C.MeshRenderer({ mesh: "game://tube.mesh.json", shader: "core://shaders/backing.wgsl" }),
+    );
+    coat = attachBakedCoat(mesh, "game://tube", tube);
+  } else if (tick === 46) {
     coat.destroy();
     File.writeAtomic("standalone.txt", "ok").then(() => Window.close());
   }

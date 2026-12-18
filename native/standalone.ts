@@ -1,6 +1,7 @@
 import { cp, mkdir } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { bake } from "./bake.ts";
+import { square, columns, rows } from "../mods/editor/scripts/model/sheet.ts";
 
 const root = resolve(import.meta.dir, "..");
 const out = join(root, ".bench", "split", "standalone");
@@ -37,4 +38,30 @@ await bake(
   join(game, "assets/coat"),
   join(game, "scripts/coat.json"),
 );
+// Exercise both file formats with the same consumer and without the editor mod.
+const recipe = await Bun.file(join(root, "mods/editor/scripts/model/Moonrise.json")).json();
+recipe.sheet = {
+  ...square(),
+  width: 186,
+  closed: true,
+  levels: { 335: 2, 336: 3, 319: 2 },
+  bands: [{ at: 0.7, width: 27, depth: 8, x: 4, y: 3, radius: 25 }],
+  offsets: { 346: [0, 0.08, 0] },
+};
+const source = join(out, "tube.json");
+await Bun.write(source, JSON.stringify(recipe));
+await bake(source, join(game, "assets/tube"), join(game, "scripts/tube.json"));
+const mesh = await Bun.file(join(game, "assets/tube.mesh.json")).json();
+const anchors = Bun.file(join(game, "assets/tube.anchors.bin"));
+const descriptor = await Bun.file(join(game, "scripts/tube.json")).json();
+if (
+  descriptor.version !== 4 ||
+  descriptor.sheet.population <= descriptor.count ||
+  Bun.file(join(game, "assets/tube.order.bin")).size !== descriptor.sheet.population * 4 ||
+  !mesh.doubleSided ||
+  mesh.vertices.length <= columns * (rows + 1) ||
+  mesh.indices.length <= columns * rows * 6 ||
+  anchors.size !== descriptor.sheet.packedWords * 4
+)
+  throw Error("Incomplete welded sheet export");
 await cp(join(import.meta.dir, "game.ts"), join(game, "scripts/game.ts"));

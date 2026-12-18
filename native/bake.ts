@@ -3,8 +3,10 @@ import { rgb } from "../mods/editor/scripts/math.ts";
 import { mkdir } from "node:fs/promises";
 import { dirname } from "node:path";
 import { createSwatch } from "../mods/editor/scripts/model/swatch.ts";
+import { surfaceOrder } from "../mods/editor/scripts/render/population.ts";
 import { tiledLayout } from "../mods/editor/scripts/render/layout.ts";
 import { parseRecipe } from "../mods/editor/scripts/model/recipe.ts";
+import { flat, columns, rows, packSheet } from "../mods/editor/scripts/model/sheet.ts";
 import type { BakedCoat } from "../mods/fur/scripts/sdk.ts";
 
 export async function bake(source: string, base: string, descriptor: string) {
@@ -14,30 +16,37 @@ export async function bake(source: string, base: string, descriptor: string) {
   for (const _ of model.loadSteps(recipe)) {
     /* offline replay */
   }
-  const {
-    side,
-    length,
-    thickness,
-    density,
-    taper,
-    exposure,
-    shadow,
-    sheen,
-    rough,
-    trans,
-    variation,
-  } = model.scene;
-  const surface = bakeSurface(model.fiber, model.colors, model.scene, rgb(model.scene.back));
+  const { lengthMm, diameterUm, tipUm, guides, exposure, shadow, sheen, rough, trans, variation } =
+    model.scene;
+  const { vertices, indices, shape, reach } = model.surface;
+  // The legacy distance atlas represents a flat tile. A shaped sheet ships
+  // its real triangles and local attachment frames in place of that atlas.
+  const surface = flat(shape)
+    ? bakeSurface(model.fiber, model.colors, model.scene, rgb(model.scene.back))
+    : undefined;
+  const stream = surface ? undefined : packSheet(model.surface);
+  const order = surface ? layout.order : surfaceOrder(model.surface, model.fiber, layout.order);
+  if (!order.length) throw Error("Cannot bake a mesh with no usable surface");
   const data: BakedCoat = {
-    surfaceWords: surface.length,
-    version: 1,
+    ...(surface
+      ? { version: 1, surfaceWords: surface.length }
+      : {
+          version: 4,
+          sheet: {
+            packedWords: stream!.length,
+            population: order.length,
+            columns,
+            rows,
+            closed: shape.closed,
+            radius: reach,
+          },
+        }),
     count: layout.order.length,
     material: {
-      side,
-      length,
-      thickness,
-      density,
-      taper,
+      lengthMm,
+      diameterUm,
+      tipUm,
+      guides,
       exposure,
       shadow,
       sheen,
@@ -48,10 +57,21 @@ export async function bake(source: string, base: string, descriptor: string) {
   };
   await mkdir(dirname(base), { recursive: true });
   await mkdir(dirname(descriptor), { recursive: true });
-  await Bun.write(base + ".surface.bin", new Uint8Array(surface.buffer));
+  if (surface) {
+    await Bun.write(base + ".surface.bin", new Uint8Array(surface.buffer));
+  } else {
+    await Bun.write(base + ".mesh.json", JSON.stringify({ vertices, indices, doubleSided: true }));
+    await Bun.write(
+      base + ".anchors.bin",
+      new Uint8Array(stream!.buffer, stream!.byteOffset, stream!.byteLength),
+    );
+  }
   await Bun.write(base + ".roots.bin", new Uint8Array(model.fiber.buffer));
   await Bun.write(base + ".dye.bin", model.colors);
-  await Bun.write(base + ".order.bin", new Uint8Array(layout.order.buffer));
+  await Bun.write(
+    base + ".order.bin",
+    new Uint8Array(order.buffer, order.byteOffset, order.byteLength),
+  );
   await Bun.write(descriptor, JSON.stringify(data, null, 2) + "\n");
 }
 if (import.meta.main) {
