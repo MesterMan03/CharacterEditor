@@ -6,25 +6,34 @@ import { uiCases } from "./bench/ui-suite.ts";
 
 const root = resolve(import.meta.dir, "..");
 const mode = process.argv[2] ?? "bench";
-const fixture = { bench: "benchmark", ui: "ui-test", play: "smoke" }[mode];
-if (!fixture) throw Error("Expected bench, ui or play");
-const out = join(root, ".bench", mode);
-const core = "mods/core";
+const fixture = {
+  bench: "benchmark",
+  ui: "ui-test",
+  play: "smoke",
+  profile: "profile",
+  optics: "optics",
+}[mode];
+if (!fixture) throw Error("Expected bench, ui, optics, profile or play");
+const out = join(root, ".bench", "split", mode);
+const editor = "mods/editor";
 await mkdir(out, { recursive: true });
-await cp(join(root, core), join(out, core), { recursive: true });
+await cp(join(root, "mods/core"), join(out, "mods/core"), { recursive: true });
+await cp(join(root, "mods/fur"), join(out, "mods/fur"), { recursive: true });
+await cp(join(root, editor), join(out, editor), { recursive: true });
 // Keep test-only scripts out of the shipped game. Their imports must stay
 // inside the mod sandbox when staged alongside the real client entry.
-for (const name of [fixture, ...(mode === "play" ? [] : [mode === "ui" ? "ui-suite" : "suite"])]) {
+const suites = mode === "bench" ? ["suite"] : mode === "ui" ? ["ui-suite"] : [];
+for (const name of [fixture, ...suites]) {
   const text = await Bun.file(join(import.meta.dir, "bench", name + ".ts")).text();
   await Bun.write(
-    join(out, core, "scripts/bench", name + ".ts"),
-    text.replaceAll("../../mods/core/scripts/", "../"),
+    join(out, editor, "scripts/bench", name + ".ts"),
+    text.replaceAll("../../mods/editor/scripts/", "../"),
   );
 }
 await cp(join(root, "whatever.wproject"), join(out, "whatever.wproject"));
-const manifest = await Bun.file(join(root, core, "mod.toml")).text();
+const manifest = await Bun.file(join(root, editor, "mod.toml")).text();
 await Bun.write(
-  join(out, core, "mod.toml"),
+  join(out, editor, "mod.toml"),
   manifest.replace("scripts/client.ts", "scripts/bench/" + fixture + ".ts"),
 );
 await Bun.write(join(out, "cases.json"), JSON.stringify(mode === "ui" ? uiCases : cases, null, 2));
