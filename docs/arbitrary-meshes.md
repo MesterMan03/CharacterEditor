@@ -1,6 +1,6 @@
 # Fur on character meshes
 
-Proposed implementation order after CharacterEditor `8c1baef` and Whatever `95044e4`. The current renderer still expects a flat swatch.
+This roadmap was written for CharacterEditor `8c1baef` and Whatever `95044e4`. The editor now supports [one editable sheet and a welded seam](../README.md#make-a-hollow-tube). Its guide attachments use the triangles of a locally subdivided surface with a stable UV domain. General mesh import and the character workflows below remain future work.
 
 **First playable result** — Load a static GLB head in the editor, leave the eyes and nose bare, comb around one ear, paint a stripe across a UV seam, undo it, save, reopen and bake. Spawn two copies in a game with different transforms and scene lights, without the editor installed. Orbit from a close-up to a distant view. The stripe stays on the same cheek and the ears retain their silhouette.
 
