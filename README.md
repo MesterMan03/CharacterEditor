@@ -2,6 +2,8 @@
 
 A Whatever Engine client for grooming and painting a coat with 131,072 editable guides and up to 2,097,152 GPU strand instances before culling and density rejection. The current surface is a flat swatch. The renderer follows a mesh entity's world transform. Arbitrary surface sampling, skinning and fur simulation are future work.
 
+See the [character mesh plan](docs/arbitrary-meshes.md) for the proposed path from swatches to groomable, animated characters.
+
 ## Run on Windows x64
 
 Use the sibling Whatever checkout with the graphics SDK changes in this workspace. From that checkout run `bun run build:runtime`, `bun run build:guest` and `bun run build:native`. The player needs the JavaScriptCore libraries under `target/debug/jsc`. Use this trusted local configuration only with trusted mods.
