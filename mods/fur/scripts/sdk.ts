@@ -1,0 +1,612 @@
+import { Graphics as G, Scene, Engine, type Entity } from "@whatever-engine/api";
+
+// Width in physical pixels, effective guides, curve segments, width multiplier.
+// Adjacent anchors share the same fibers. Only submission sizes are quantized.
+const levels = [
+  [28, 0, 2, 4.2],
+  [60, 2048, 2, 4.2],
+  [96, 6144, 2.5, 3.6],
+  [144, 12288, 3, 2.8],
+  [220, 24576, 3.6, 2.1],
+  [320, 40960, 4.2, 1.58],
+  [460, 65536, 5, 1.26],
+  [650, 98304, 6, 1.07],
+  [880, 131072, 9, 1],
+  [1200, 131072, 13, 1],
+];
+function ramp(a: number, b: number, x: number) {
+  const t = Math.max(0, Math.min(1, (x - a) / (b - a)));
+  return t * t * (3 - 2 * t);
+}
+export function distant(span: number, _previous = false) {
+  return span <= levels[0][0];
+}
+
+// At shallow angles even a short pile has a distinct silhouette.
+export function coatLod(span: number, mesh = true, grazing = 0, lengthRatio = 1) {
+  // Bound the extra pixels so detail stays monotone even for very long coats.
+  const extra =
+    Math.min(span, 145) *
+    (1 - ramp(145, 650, span)) *
+    (0.48 * grazing * grazing + Math.min(0.7, Math.max(0, lengthRatio - 1) * 0.35));
+  const p = Math.max(mesh ? 28 : 96, span + extra);
+  let i = 1;
+  while (i < levels.length - 1 && p > levels[i][0]) ++i;
+  const a = levels[i - 1],
+    b = levels[i];
+  const t = Math.min(1, (p - a[0]) / (b[0] - a[0]));
+  const lerp = (j: number) => a[j] + (b[j] - a[j]) * t;
+  const guides = lerp(1),
+    segments = lerp(2);
+  return {
+    n: Math.ceil(guides / 4096) * 4096,
+    guides,
+    segments,
+    steps: Math.ceil(segments),
+    widthScale: lerp(3),
+    meshMix: mesh ? 1 - ramp(58, 155, p) : 0,
+    far: guides === 0,
+  };
+}
+
+// Find a common screen scale that fits the submitted block budget. Solving
+// against rounded costs prevents equal-size actors trading places at a cutoff.
+// No actor needs frame history, so reversing the camera retraces the same LOD.
+export function planCoats(
+  spans: readonly number[],
+  _previous: readonly boolean[] = [],
+  budget = 131072,
+) {
+  if (!Number.isSafeInteger(budget) || budget < 0) throw Error("Invalid crowd budget");
+  const widths = spans.map((s) => (s > 0 && Number.isFinite(s) ? s : 0));
+  function fits(scale: number) {
+    let used = 0;
+    for (const width of widths) {
+      used += coatLod(width * scale).n;
+      if (used > budget) return false;
+    }
+    return true;
+  }
+  let scale = 1;
+  if (!fits(1)) {
+    let upper = 1;
+    scale = 0;
+    for (let i = 0; i < 18; i++) {
+      const mid = (scale + upper) / 2;
+      if (fits(mid)) scale = mid;
+      else upper = mid;
+    }
+  }
+  return widths.map((span) => ({ ...coatLod(span * scale), span, visible: span > 0 }));
+}
+
+// Return fractional density. The shader tapers only the last child lane.
+export function amplification(span: number, limit = 8, motion = 0) {
+  const target = Math.min(limit, Math.max(1, (span / 860) ** 2));
+  return target - motion * Math.max(0, target - 2);
+}
+
+export interface FiberMaterial {
+  side: number;
+  length: number;
+  thickness: number;
+  density: number;
+  taper: number;
+  exposure: number;
+  shadow: number;
+  sheen: number;
+  rough: number;
+  trans: number;
+  variation: number;
+}
+export interface CoatData {
+  fiber: Float32Array; // twenty floats per root in mesh-local space
+  colors: Uint8Array; // 32 RGBA samples per shaft
+  order: Uint32Array; // progressive LOD draw order
+  material: FiberMaterial;
+}
+export interface Detail {
+  n?: number;
+  guides?: number;
+  segments?: number;
+  meshMix?: number;
+  densityCopies?: number;
+  visibleGuides?: number;
+  aggressive?: boolean;
+  far?: boolean;
+  visible?: boolean;
+  copies?: number;
+  steps?: number;
+  span?: number;
+  widthScale?: number;
+  solo?: number;
+  tip?: number;
+}
+type Vec = readonly number[];
+function dot(a: Vec, b: Vec) {
+  return a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+}
+function unit(a: Vec) {
+  const k = Math.hypot(...a) || 1;
+  return a.map((v) => v / k);
+}
+function cross(a: Vec, b: Vec) {
+  return [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+}
+function basis([x, y, z, w]: Vec) {
+  return [
+    [1 - 2 * (y * y + z * z), 2 * (x * y + w * z), 2 * (x * z - w * y)],
+    [2 * (x * y - w * z), 1 - 2 * (x * x + z * z), 2 * (y * z + w * x)],
+    [2 * (x * z + w * y), 2 * (y * z - w * x), 1 - 2 * (x * x + y * y)],
+  ];
+}
+
+// Both maps use the same light-space footprint. Each pair occupies 8 MiB.
+export const shadowSize = 1024;
+
+export function ribbonPipeline(
+  vertex: string,
+  fragment: string,
+  bindings: G.BindingType[],
+  additive = false,
+) {
+  return G.createPipeline({
+    shader: "fur://shaders/coat.wgsl",
+    vertex,
+    fragment,
+    bindings,
+    topology: "triangle-strip",
+    blend: additive ? "add" : "opaque",
+    depthCompare: "less-equal",
+    buffers: vertex.startsWith("shadow")
+      ? [
+          {
+            stride: 4,
+            stepMode: "instance",
+            attributes: [{ location: 0, offset: 0, format: "uint32" }],
+          },
+        ]
+      : [],
+  });
+}
+
+// The second strip range starts at vertex 32. Group all children of a guide
+// together for depth rejection and cache locality. Split at the engine's
+// per-draw vertex budget without changing the GPU instance index.
+export function coatDraws(
+  pipeline: G.Pipeline,
+  bindings: G.Binding[],
+  ids: G.Buffer,
+  n: number,
+  steps: number,
+  copies: number,
+): G.Draw[] {
+  if (
+    !Number.isInteger(copies) ||
+    copies < 1 ||
+    copies > 16 ||
+    !Number.isInteger(steps) ||
+    steps < 1 ||
+    steps > 15 ||
+    !Number.isInteger(n) ||
+    n < 0 ||
+    n * copies > 2097152
+  )
+    throw Error("Invalid fiber detail");
+  if (!n) return [];
+  const draws: G.Draw[] = [];
+  const streams = [...bindings.slice(0, 5), ids, ...bindings.slice(5)];
+  const childSteps = Math.min(steps, 5);
+  const vertices = n * 2 * (steps + 1 + (copies - 1) * (childSteps + 1));
+  if (vertices > 32 << 20) throw Error("Fiber pass exceeds vertex budget");
+  for (const children of [false, true]) {
+    const vertexCount = 2 * ((children ? childSteps : steps) + 1);
+    const total = children ? n * (copies - 1) : n;
+    const limit = Math.floor((16 << 20) / vertexCount);
+    for (let first = 0; first < total; first += limit)
+      draws.push({
+        pipeline,
+        bindings: streams,
+        firstVertex: children ? 32 : 0,
+        vertexCount,
+        firstInstance: first,
+        instanceCount: Math.min(total - first, limit),
+      });
+  }
+  return draws;
+}
+
+export function coatShadows(frame: G.Buffer, roots: G.Buffer, dye: G.Buffer, ids: G.Buffer) {
+  const light = ribbonPipeline("shadow", "depthOnly", ["uniform", "storage"]);
+  const accumulate = ribbonPipeline(
+    "shadowMass",
+    "accumulateMass",
+    ["uniform", "storage", "storage", "depth"],
+    true,
+  );
+  const size = { width: shadowSize, height: shadowSize };
+  const depth = G.createRenderTarget({ ...size, format: "depth32float" });
+  const opacity = G.createRenderTarget({ ...size, format: "rgba8unorm" });
+  const front = G.createRenderPass({ depth, update: "manual", draws: [] });
+  const layers = G.createRenderPass({ color: opacity, update: "manual", draws: [] });
+  let shape = "",
+    state = "",
+    enabled = true;
+  function visible(value: boolean) {
+    if (value === enabled) return;
+    front.setEnabled(value);
+    layers.setEnabled(value);
+    enabled = value;
+    if (!value) state = "";
+  }
+  function update(n: number, segments: number, key: string, active: boolean) {
+    visible(active);
+    if (!active) return;
+    const next = [n, segments].join();
+    if (shape !== next) {
+      const draw = { buffers: [ids], vertexCount: (segments + 1) * 2, instanceCount: n };
+      front.setDraws([{ ...draw, pipeline: light, bindings: [frame, roots] }]);
+      layers.setDraws([{ ...draw, pipeline: accumulate, bindings: [frame, roots, dye, depth] }]);
+      shape = next;
+    } else if (state !== key) {
+      front.invalidate();
+      layers.invalidate();
+    }
+    state = key;
+  }
+  function destroy() {
+    for (const r of [layers, front, opacity, depth, accumulate, light]) r.destroy();
+  }
+  return { depth, opacity, visible, update, destroy };
+}
+
+// GPU storage is owned by the importing game. An editor can populate it incrementally.
+export function allocateCoat(count: number, capacity = count) {
+  if (!Number.isSafeInteger(count) || count < 1) throw Error("Invalid strand count");
+  if (!Number.isSafeInteger(capacity) || capacity < count) throw Error("Invalid instance capacity");
+  const buffer = (size: number) => G.createBuffer({ size });
+  const roots = buffer(count * 80),
+    dye = buffer(count * 128),
+    ids = buffer(capacity * 4);
+  const frame = buffer(224),
+    transform = buffer(64);
+  const shadow = coatShadows(frame, roots, dye, ids);
+  const world = ribbonPipeline("worldStrand", "worldShade", [
+    "uniform",
+    "storage",
+    "storage",
+    "depth",
+    "texture",
+    "storage",
+    "uniform",
+  ]);
+  const main = G.createRenderPass({ draws: [] });
+  let lastShape = "",
+    lastPose = "",
+    lastFrame = "",
+    enabled = true;
+  function visible(value: boolean) {
+    if (value !== enabled) {
+      main.setEnabled(value);
+      if (!value) shadow.visible(false);
+      enabled = value;
+    }
+  }
+  function update(entity: Entity, m: FiberMaterial, options: Detail = {}, revision = 0) {
+    if (!entity.exists || options.visible === false) {
+      visible(false);
+      return;
+    }
+    const pose = entity.getComponent("core:world_transform");
+    const eye = Engine.getMainCamera()?.getComponent("core:world_transform");
+    if (
+      !pose ||
+      !eye ||
+      !entity.getComponent("core:entity")?.active ||
+      !entity.getComponent("core:mesh_renderer")
+    ) {
+      visible(false);
+      return;
+    }
+    visible(true);
+    const {
+      n = count,
+      visibleGuides = n,
+      copies = 1,
+      densityCopies = copies,
+      guides = n,
+      steps = 9,
+      segments: resolution = steps,
+      span = 1000,
+      widthScale = 1,
+      solo = 0,
+      tip = 1,
+    } = options;
+    if (visibleGuides > n || n > count || n < 1 || !Number.isInteger(n))
+      throw Error("Invalid guide prefix");
+    const axes = basis(pose.rotation);
+    const matrix = [
+      ...axes.flatMap((a, i) => [...a.map((x) => x * pose.scale[i]), 0]),
+      ...pose.position,
+      1,
+    ];
+    if (matrix.join() !== lastPose) {
+      transform.write(new Float32Array(matrix));
+      lastPose = matrix.join();
+    }
+    const view = unit(eye.position.map((v, i) => v - pose.position[i]));
+    const sun = Scene.query({ light: "core:directional_light" })[0]?.light;
+    const direction = sun?.direction ?? [0, -1, 0];
+    const key = unit(axes.map((a) => -dot(a, direction)));
+    const right = unit(cross(Math.abs(key[1]) > 0.999 ? [1, 0, 0] : [0, 1, 0], key));
+    const up = cross(key, right);
+    const length = m.length / (1000 * m.side),
+      width = 0.00106 * m.thickness * 0.01 * (25 / m.side) ** 0.44 * widthScale;
+    const segments = 4;
+    const u = [
+      1,
+      0,
+      0,
+      span,
+      0,
+      1,
+      0,
+      steps,
+      ...view,
+      solo,
+      ...right,
+      tip,
+      ...up,
+      length,
+      ...key,
+      m.density * 0.01,
+      1,
+      1,
+      1,
+      m.taper * 0.01,
+      0,
+      0,
+      0,
+      width,
+      0,
+      0,
+      0,
+      2 ** (m.exposure / 100),
+      1,
+      1,
+      0,
+      0,
+      0,
+      0,
+      0,
+      m.shadow * 0.01,
+      m.sheen * 0.01,
+      m.rough * 0.01,
+      m.trans * 0.01,
+      m.variation * 0.01,
+      shadowSize / 2,
+      segments,
+      copies,
+      densityCopies ** -0.32,
+      guides,
+      resolution,
+      densityCopies,
+      n,
+    ];
+    const state = u.join();
+    if (state !== lastFrame) {
+      frame.write(new Float32Array(u));
+      lastFrame = state;
+    }
+    const shape = [visibleGuides, steps, copies].join();
+    const shadowKey = [
+      ...key,
+      guides,
+      revision,
+      length,
+      width,
+      m.density,
+      m.taper,
+      solo,
+      tip,
+    ].join();
+    shadow.update(n, segments, shadowKey, m.shadow > 0);
+    if (shape !== lastShape) {
+      main.setDraws(
+        coatDraws(
+          world,
+          [frame, roots, dye, shadow.depth, shadow.opacity, transform],
+          ids,
+          visibleGuides,
+          steps,
+          copies,
+        ),
+      );
+      lastShape = shape;
+    }
+  }
+  function destroy() {
+    for (const resource of [main, shadow, world, frame, transform, roots, dye, ids])
+      resource.destroy();
+  }
+  return { roots, dye, ids, update, visible, destroy };
+}
+
+// Call update on ticks so the attachment follows the mesh hierarchy and the active camera.
+export function attachCoat(entity: Entity, data: CoatData) {
+  const count = data.order.length;
+  if (
+    data.fiber.length !== count * 20 ||
+    data.colors.length !== count * 128 ||
+    data.order.some((i) => i >= count)
+  )
+    throw Error("Inconsistent coat buffers");
+  const gpu = allocateCoat(count);
+  gpu.roots.write(data.fiber);
+  gpu.dye.write(data.colors);
+  gpu.ids.write(data.order);
+  const update = (detail?: Detail) => gpu.update(entity, data.material, detail);
+  update();
+  return { update, destroy: gpu.destroy };
+}
+
+export interface BakedCoat {
+  version: number;
+  surfaceWords?: number;
+  count: number;
+  material: FiberMaterial;
+}
+
+// The batch owns one map, irrespective of character count. Matrices are
+// column-major affine transforms with nonzero scales, in world space.
+export function distantBatch(surface: string | Uint32Array, capacity: number) {
+  if (!Number.isSafeInteger(capacity) || capacity < 1) throw Error("Invalid batch capacity");
+  const atlas = G.createBuffer({ size: 10880 * 4 });
+  function setSurface(source: string | Uint32Array) {
+    if (typeof source === "string") atlas.loadAsset(source);
+    else {
+      if (source.byteLength !== atlas.size) throw Error("Invalid surface map");
+      atlas.write(source);
+    }
+  }
+  try {
+    setSurface(surface);
+  } catch (error) {
+    atlas.destroy();
+    throw error;
+  }
+  const poses = G.createBuffer({ size: capacity * 64 });
+  const material = G.createBuffer({ size: 16 });
+  const pipeline = G.createPipeline({
+    shader: "fur://shaders/distant.wgsl",
+    blend: "alpha",
+    bindings: ["storage", "storage", "uniform"],
+    depthCompare: "less-equal",
+  });
+  const pass = G.createRenderPass({ draws: [] });
+  let count = 0,
+    exposure = NaN,
+    shadow = NaN,
+    mix = NaN,
+    enabled = true,
+    lastPose = "";
+  function visible(value: boolean) {
+    if (value !== enabled) pass.setEnabled(value);
+    enabled = value;
+  }
+  function update(matrices: Float32Array, m: FiberMaterial, changed = true, coverage = 1) {
+    const n = matrices.length / 16;
+    if (!Number.isInteger(n) || n > capacity) throw Error("Invalid pose data");
+    visible(n > 0);
+    if (!n) return;
+    if (changed || n !== count) poses.write(matrices);
+    if (m.exposure !== exposure || m.shadow !== shadow || coverage !== mix) {
+      exposure = m.exposure;
+      shadow = m.shadow;
+      mix = coverage;
+      material.write(new Float32Array([2 ** (exposure / 100), shadow * 0.01, mix, 0]));
+    }
+    if (n !== count) {
+      pass.setDraws([
+        { pipeline, bindings: [atlas, poses, material], vertexCount: 576, instanceCount: n },
+      ]);
+      count = n;
+    }
+  }
+  const single = new Float32Array(16);
+  function follow(entity: Entity, m: FiberMaterial, coverage = 1) {
+    const pose = entity.exists && entity.getComponent("core:world_transform");
+    if (
+      !pose ||
+      !entity.getComponent("core:entity")?.active ||
+      !entity.getComponent("core:mesh_renderer")
+    )
+      return visible(false);
+    const key = [...pose.position, ...pose.rotation, ...pose.scale].join();
+    if (key !== lastPose) {
+      const axes = basis(pose.rotation);
+      for (let i = 0; i < 3; i++)
+        for (let j = 0; j < 3; j++) single[4 * i + j] = axes[i][j] * pose.scale[i];
+      single.set(pose.position, 12);
+      single[15] = 1;
+    }
+    update(single, m, key !== lastPose, coverage);
+    lastPose = key;
+  }
+  function destroy() {
+    for (const r of [pass, pipeline, material, poses, atlas]) r.destroy();
+  }
+  return { setSurface, visible, follow, update, destroy };
+}
+
+// Binary files are game-owned assets. The client only needs this SDK and the baked streams.
+export function attachBakedCoat(entity: Entity, base: string, data: BakedCoat) {
+  if (data.version !== 1) throw Error("Unsupported coat version");
+  const gpu = allocateCoat(data.count);
+  let batch: ReturnType<typeof distantBatch> | undefined;
+  const update = (detail: Detail = {}) => {
+    if (detail.visible === false) {
+      batch?.visible(false);
+      return gpu.visible(false);
+    }
+    const canBake = data.surfaceWords === 10880 && !detail.solo && (detail.tip ?? 1) === 1;
+    const auto = detail.aggressive && detail.span !== undefined && detail.far === undefined;
+    let lod = detail;
+    if (auto) {
+      const pose = entity.exists && entity.getComponent("core:world_transform");
+      const camera = Engine.getMainCamera()?.getComponent("core:world_transform");
+      let grazing = 0;
+      if (pose && camera) {
+        const view = unit(camera.position.map((v, i) => v - pose.position[i]));
+        grazing = 1 - Math.abs(dot(view, basis(pose.rotation)[1]));
+      }
+      const choice = coatLod(
+        detail.span!,
+        canBake,
+        grazing,
+        data.material.length / (4 * data.material.side),
+      );
+      const n = Math.min(choice.n, detail.n ?? data.count, data.count);
+      const segments = Math.min(choice.segments, detail.steps ?? 9);
+      const densityCopies = amplification(detail.span!, detail.copies ?? 1);
+      lod = {
+        ...detail,
+        ...choice,
+        densityCopies,
+        copies: Math.ceil(densityCopies),
+        n,
+        guides: Math.min(n, choice.guides),
+        segments,
+        steps: Math.ceil(segments),
+        widthScale: Math.max(detail.widthScale ?? 1, choice.widthScale),
+      };
+    }
+    const far = canBake && lod.far;
+    const coverage = canBake ? (far ? 1 : (lod.meshMix ?? 0)) : 0;
+    if (coverage > 0) {
+      batch ??= distantBatch(base + ".surface.bin", 1);
+      batch.follow(entity, data.material, coverage);
+    } else batch?.visible(false);
+    if (far) gpu.visible(false);
+    else {
+      const n = Math.min(data.count, lod.n || (lod.far ? 4096 : data.count));
+      gpu.update(entity, data.material, { ...lod, n, guides: Math.min(n, lod.guides || n) });
+    }
+  };
+  try {
+    gpu.roots.loadAsset(base + ".roots.bin");
+    gpu.dye.loadAsset(base + ".dye.bin");
+    gpu.ids.loadAsset(base + ".order.bin");
+    update();
+    return {
+      update,
+      destroy() {
+        batch?.destroy();
+        gpu.destroy();
+      },
+    };
+  } catch (error) {
+    gpu.destroy();
+    throw error;
+  }
+}

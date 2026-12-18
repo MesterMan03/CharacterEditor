@@ -1,0 +1,11 @@
+[mod]
+id = "fur"
+name = "Fur Renderer"
+version = "0.1.0"
+sides = ["client"]
+
+[assets]
+root = "assets"
+
+[script]
+sdk = "scripts/sdk.ts"
