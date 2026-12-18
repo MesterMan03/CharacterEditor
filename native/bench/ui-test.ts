@@ -21,16 +21,17 @@ Engine.on("tick", () => {
     pressed: true,
     released: true,
   });
-  if (name === "Settings" && !i) p = click(947, 26);
+  if (name === "Groom" && !i) e.setTab(0);
+  if (name === "Settings" && !i) p = click(37, 615);
   if (name === "Enable" && !i) p = click(480, 327);
   if (name === "Done" && !i) p = click(765, 437);
   if (name === "Preview")
-    p = { x: 340 + i * 3, y: 352 + Math.sin(i / 15) * 42, inside: true, down: true, pressed: !i };
-  if (name === "Settled") p = { x: 536, y: 310, inside: true };
-  if (name === "Color" && !i) p = click(1073, 74);
-  if (name === "Light" && !i) p = click(1240, 74);
-  if (name === "Fibers" && !i) p = click(1160, 74);
-  if (name === "Fine" && !i) p = click(908, 89);
+    p = { x: 740 + i * 3, y: 352 + Math.sin(i / 15) * 42, inside: true, down: true, pressed: !i };
+  if (name === "Settled") p = { x: 936, y: 310, inside: true };
+  if (name === "Color" && !i) p = click(37, 205);
+  if (name === "Light" && !i) p = click(37, 323);
+  if (name === "Fibers" && !i) p = click(37, 264);
+  if (name === "Fine" && !i) p = click(1229, 83);
   if (name === "Export" && !i) {
     e.gpu.exportPng("swatches/graphics-test.png");
   }
