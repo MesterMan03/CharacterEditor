@@ -17,6 +17,7 @@ import {
 } from "./recipe.ts";
 import { initialize, makeRamp } from "./presets.ts";
 import { history } from "./history.ts";
+import { buildSheet, flat, square, type Sheet } from "./sheet.ts";
 
 // The embedded VM has no DOM structuredClone. Recipes contain only JSON data.
 const clone = <T>(value: T): T => JSON.parse(JSON.stringify(value));
@@ -47,11 +48,30 @@ export function createSwatch(id = 0, layout: TiledLayout) {
     groom: "Comb",
     dye: "Ramp",
     dragAngle: 22,
-    clip: 24,
+    clip: 96,
   };
   let preset: number, origF: Float32Array, origC: Uint8Array;
   const changes = history(layout, fiber, colors);
-  type Entry = ReturnType<typeof changes.finish>;
+  type Entry = ReturnType<typeof changes.finish> | { sheet: Sheet };
+  let surface = buildSheet(square());
+  let before: Sheet | undefined;
+  // One undo record for an entire slider drag or sculpt gesture. An edit
+  // replaces the shape and shares untouched displacement records.
+  function shape(patch: Partial<Sheet>) {
+    const s = surface.shape;
+    if ((Object.keys(patch) as (keyof Sheet)[]).every((k) => patch[k] === s[k])) return;
+    before ??= s;
+    surface = buildSheet({ ...s, ...patch }, surface);
+  }
+  function finishShape(cancel = false) {
+    if (!before) return;
+    if (cancel) surface = buildSheet(before, surface);
+    else if (JSON.stringify(surface.shape) !== JSON.stringify(before)) {
+      log.push({ sheet: before });
+      redo.length = 0;
+    }
+    before = undefined;
+  }
   const log: Entry[] = [],
     redo: Entry[] = [];
   let current: { paint: ReturnType<typeof prep>; u: number; v: number } | null = null;
@@ -70,7 +90,18 @@ export function createSwatch(id = 0, layout: TiledLayout) {
     if (!kind || (fill && kind !== "dye")) throw RangeError("Invalid brush tool");
     if (tool === "Band" && palette.bandA >= palette.bandB) throw RangeError("Invalid band");
     const { groom, dye, ...options } = palette;
-    return { tool, kind, brush: { ...brush }, ...clone(options), fill, points: [] };
+    // Guide lengths use 25 as the reference value in the preset stream.
+    options.clip = (options.clip * 25) / scene.lengthMm;
+    const physical = tool === "Roots" || tool === "Tips" || tool === "Band";
+    return {
+      tool,
+      kind,
+      brush: { ...brush },
+      ...clone(options),
+      fill,
+      points: [],
+      ...(physical ? { mmPerUnit: scene.lengthMm / 25 } : {}),
+    };
   }
   let cached: { key: string; index: ReturnType<typeof projectedIndex> } | undefined;
   function pick(projection: Projection, coat: number) {
@@ -83,21 +114,26 @@ export function createSwatch(id = 0, layout: TiledLayout) {
       shade = rgb(op.pigment),
       lut = makeRamp(op.ramp),
       indices: [number, number][] = [];
-    for (let j = 0; j < slots; j++) {
-      const u = (j / (slots - 1)) * 100,
-        edge = (u: number, k: number) => (op.fade ? smooth((u - k) / op.fade + 0.5) : +(u >= k));
-      let w =
-        t === "Band"
-          ? edge(u, op.bandA) * (op.bandB === 100 ? 1 : 1 - edge(u, op.bandB))
-          : t === "Tips"
-            ? edge(u, op.bandA)
-            : t === "Roots"
-              ? 1 - edge(u, op.bandB)
-              : 1;
-      if (w > 0) indices.push([j * 4, w]);
-      if (t !== "Ramp") lut.set(shade, j * 4);
-    }
-    if (!indices.length && t === "Band")
+    // The dye texture has 32 samples per hair. For a physical mask the
+    // position of each sample in mm depends on the length of this guide.
+    if (op.mmPerUnit) {
+      for (let j = 0; j < slots; j++) lut.set(shade, j * 4);
+    } else
+      for (let j = 0; j < slots; j++) {
+        const u = (j / (slots - 1)) * 100,
+          edge = (u: number, k: number) => (op.fade ? smooth((u - k) / op.fade + 0.5) : +(u >= k));
+        let w =
+          t === "Band"
+            ? edge(u, op.bandA) * (op.bandB === 100 ? 1 : 1 - edge(u, op.bandB))
+            : t === "Tips"
+              ? edge(u, op.bandA)
+              : t === "Roots"
+                ? 1 - edge(u, op.bandB)
+                : 1;
+        if (w > 0) indices.push([j * 4, w]);
+        if (t !== "Ramp") lut.set(shade, j * 4);
+      }
+    if (!op.mmPerUnit && !indices.length && t === "Band")
       indices.push([Math.round(0.005 * (op.bandA + op.bandB) * (slots - 1)) * 4, 1]);
     return { op, lut, indices, index: op.projection ? pick(op.projection, op.coat) : null };
   }
@@ -122,6 +158,31 @@ export function createSwatch(id = 0, layout: TiledLayout) {
         off = t === "Restore" ? base : 0;
       if (w > 0.9999 && (t === "Ramp" || t === "Solid" || t === "Restore" || t === "Speckle")) {
         colors.set(from.subarray(off, off + slots * 4), base);
+        return;
+      }
+      if (r.mmPerUnit) {
+        const length = f[n + 2] * r.mmPerUnit;
+        const pitch = length / (slots - 1);
+        const edge = (d: number) => (r.fade ? smooth(0.5 + d / r.fade) : +(d >= 0));
+        let painted = false;
+        for (let j = 0; j < slots; j++) {
+          const pos = j * pitch;
+          const blend =
+            w *
+            (t === "Roots" ? 1 : edge(pos - r.bandA)) *
+            (t === "Tips" ? 1 : 1 - edge(pos - r.bandB));
+          if (!blend) continue;
+          painted = true;
+          const at = base + j * 4;
+          for (let c = 0; c < 3; c++)
+            colors[at + c] = Math.round(mix(colors[at + c], from[c], blend));
+        }
+        // A band narrower than a dye texel still touches the nearest texel.
+        if (!painted && t === "Band" && length >= r.bandA && pitch > 0) {
+          const at =
+            base + 4 * Math.min(slots - 1, Math.round(((r.bandA + r.bandB) * 0.5) / pitch));
+          for (let c = 0; c < 3; c++) colors[at + c] = Math.round(mix(colors[at + c], from[c], w));
+        }
         return;
       }
       for (let h = 0; h < o.indices.length; ++h) {
@@ -184,16 +245,17 @@ export function createSwatch(id = 0, layout: TiledLayout) {
     }
     if (o.index) {
       const index = o.index;
-      const ax = index.r[0] * dx + index.u[0] * dz,
-        az = index.r[2] * dx + index.u[2] * dz;
-      const norm = Math.hypot(ax, az) || 1;
+      const flatDirection = r.projection!.sheet ? null : index.local(0, dx, dz);
       for (const [cx, cy, sx, sz] of index.centers(x, z, b)) {
         const [u, v] = index.plane(cx, cy, r.projection!.height);
         index.visit(cx, cy, R, (i, q) => {
           const w = st * smooth((1 - Math.sqrt(q) / R) / Math.max(0.001, 1 - b.hard * 0.01));
           if (w <= 0) return;
           layout.markRoot(r.kind, fiber[i * stride], fiber[i * stride + 1]);
-          hit(o, i, w, u, v, (ax * sx) / norm, (az * sz) / norm);
+          const [ax, az] = flatDirection ?? index.local(i, dx, dz);
+          // Across a closed seam the material coordinates 0 and 1 coincide.
+          const center = r.projection!.sheet?.closed ? u + Math.round(fiber[i * stride] - u) : u;
+          hit(o, i, w, center, v, ax * sx, az * sz);
         });
       }
       return;
@@ -260,6 +322,7 @@ export function createSwatch(id = 0, layout: TiledLayout) {
     origC = colors.slice();
     changes.clear();
     log.length = redo.length = 0;
+    before = undefined;
     current = null;
     Object.assign(scene, defaults(), {
       back: ["#533222", "#242329", "#a49b90", "#483126", "#224c4d", "#a39285"][preset],
@@ -267,15 +330,23 @@ export function createSwatch(id = 0, layout: TiledLayout) {
     changed();
   }
   function travel(from: Entry[], to: Entry[]) {
+    finishShape();
     if (current || !from.length) return;
     const entry = from.pop()!;
+    if ("sheet" in entry) {
+      to.push({ sheet: surface.shape });
+      surface = buildSheet(entry.sheet, surface);
+      return;
+    }
     changes.swap(entry);
     to.push(entry);
     changed(entry.op.kind);
   }
+  // biome-ignore lint/correctness/useYield: The first next() applies the entire undo atomically.
   function* undoSteps() {
     travel(log, redo);
   }
+  // biome-ignore lint/correctness/useYield: Redo has the same lazy single-step contract as undo.
   function* redoSteps() {
     travel(redo, log);
   }
@@ -289,8 +360,9 @@ export function createSwatch(id = 0, layout: TiledLayout) {
     let dist = Infinity,
       index = -1;
     if (projection) {
-      pick(projection, coat).visit(x, z, 0.05, (i, d) => {
-        if (d < dist && fiber[i * stride + 13] * projection.density >= fiber[i * stride + 14]) {
+      const picker = pick(projection, coat);
+      picker.visit(x, z, 0.05, (i, d) => {
+        if (d < dist && picker.active(i)) {
           dist = d;
           index = i;
         }
@@ -300,7 +372,9 @@ export function createSwatch(id = 0, layout: TiledLayout) {
         const j = i * stride;
         if (
           (coat && fiber[j + 3] !== coat - 1) ||
-          fiber[j + 13] * scene.density * 0.01 < fiber[j + 14]
+          Math.min(1, fiber[j + 13] * (scene.guides / count)) *
+            surface.areaAt(fiber[j], fiber[j + 1]) <=
+            fiber[j + 14]
         )
           continue;
         const d = (x - fiber[j]) ** 2 + (z - fiber[j + 1]) ** 2;
@@ -311,7 +385,9 @@ export function createSwatch(id = 0, layout: TiledLayout) {
       }
 
     if (index < 0 || dist > 0.0025) return null;
-    const offset = (index * slots + Math.round((bandA / 100) * 31)) * 4;
+    const mm = (fiber[index * stride + 2] * scene.lengthMm) / 25;
+    const offset =
+      (index * slots + Math.round(Math.min(1, bandA / Math.max(0.00001, mm)) * (slots - 1))) * 4;
 
     return hex(colors.slice(offset, offset + 3));
   }
@@ -370,20 +446,50 @@ export function createSwatch(id = 0, layout: TiledLayout) {
   }
   function save(): Recipe {
     if (current) throw Error("End the active stroke before saving");
+    // Share a sculpted surface across all the brush strokes that used it.
+    // No shape undo records or unused intermediate drags go into the file.
+    const brushSheets: Sheet[] = [];
+    const ids = new Map<Sheet, number>([[surface.shape, 0]]);
+    const strokes: Stroke[] = [];
+    for (const entry of log) {
+      if (!("op" in entry)) continue;
+      const { op } = entry;
+      if (!op.projection?.sheet) {
+        strokes.push(op);
+        continue;
+      }
+      const { sheet, ...projection } = op.projection;
+      let sheetIndex = ids.get(sheet);
+      if (sheetIndex === undefined) {
+        sheetIndex = brushSheets.push(sheet);
+        ids.set(sheet, sheetIndex);
+      }
+      strokes.push({ ...op, projection: { ...projection, sheetIndex } });
+    }
     return clone<Recipe>({
       format: "whatever-fur-swatch",
-      version: 1,
+      version: 2,
       preset,
       scene,
       camera,
       brush,
       palette,
-      strokes: log.map((entry) => entry.op),
+      ...(!flat(surface.shape) ? { sheet: surface.shape } : {}),
+      ...(brushSheets.length ? { brushSheets } : {}),
+      strokes,
     });
   }
   function* loadSteps(data: unknown) {
     const p = clone(validate(data));
     reset(p.preset);
+    surface = buildSheet(p.sheet ?? square());
+    for (const { projection } of p.strokes) {
+      if (projection?.sheetIndex === undefined) continue;
+      projection.sheet = projection.sheetIndex
+        ? p.brushSheets![projection.sheetIndex - 1]
+        : surface.shape;
+      delete projection.sheetIndex;
+    }
     yield 0;
     function restore<T extends object>(target: T, source: T) {
       for (const k of Object.keys(target) as (keyof T)[]) target[k] = source[k];
@@ -411,6 +517,11 @@ export function createSwatch(id = 0, layout: TiledLayout) {
     get dyeRevision() {
       return dyeRevision;
     },
+    get surface() {
+      return surface;
+    },
+    shape,
+    finishShape,
     get strokeCount() {
       return log.length;
     },

@@ -3,7 +3,9 @@ import type { TiledLayout } from "./layout.ts";
 import { createCapture } from "./capture.ts";
 import { bakeSurface } from "./bakeSurface.ts";
 import { rgb } from "../math.ts";
-import { allocateCoat, distantBatch } from "@mods/fur";
+import { columns, flat, packSheet, packedCapacity, rows } from "../model/sheet.ts";
+import { surfaceOrder, populationCapacity } from "./population.ts";
+import { allocateCoat, distantBatch, surfaceDetail } from "@mods/fur";
 import { studio } from "./studio.ts";
 import { makeView } from "./view.ts";
 
@@ -11,6 +13,10 @@ import { detail, amplification } from "./lod.ts";
 
 export interface Options {
   screenWidth?: number;
+  left?: number;
+  display?: number;
+  bandAt?: number;
+  free?: boolean;
   fit?: number;
   width: number;
   height: number;
@@ -32,7 +38,10 @@ export interface Options {
 }
 
 export function createRenderer(lab: Swatch, layout: TiledLayout) {
-  const gpu = allocateCoat(layout.order.length);
+  const gpu = allocateCoat(layout.order.length, populationCapacity, 0, packedCapacity);
+  let anchorSource: Swatch["surface"] | undefined,
+    anchorPreset = -1,
+    population = 0;
   let batch: ReturnType<typeof distantBatch> | undefined;
   let surfaceKey = "";
   const poses = new Float32Array(400 * 16);
@@ -41,12 +50,11 @@ export function createRenderer(lab: Swatch, layout: TiledLayout) {
     const state = [
       lab.groomRevision,
       lab.dyeRevision,
-      m.length,
-      m.side,
-      m.thickness,
-      m.taper,
+      m.lengthMm,
+      m.diameterUm,
+      m.tipUm,
       m.variation,
-      m.density,
+      m.guides,
       m.back,
     ].join();
     if (!batch || state !== surfaceKey) {
@@ -79,14 +87,20 @@ export function createRenderer(lab: Swatch, layout: TiledLayout) {
     previousDye = -1;
   let last: Options, view: ReturnType<typeof makeView>;
   function sync() {
+    if (last.display) return;
     if (view.meshMix && !last.crowd) batch!.follow(scene!.coat, lab.scene, view.meshMix);
     if (view.far) return;
+    if (!view.n) {
+      gpu.visible(false);
+      return;
+    }
     if (scene && !last.crowd)
       gpu.update(
         scene.coat,
         lab.scene,
         {
           n: view.n,
+          block: view.block,
           guides: view.guides,
           segments: view.segments,
           densityCopies: view.densityCopies,
@@ -96,7 +110,7 @@ export function createRenderer(lab: Swatch, layout: TiledLayout) {
           span: view.K * (last.scale ?? 1),
           widthScale: view.widthScale,
           solo: view.isolate ? lab.palette.coat : 0,
-          tip: view.inspect * 0.01,
+          inspectMm: view.inspect,
         },
         lab.groomRevision,
       );
@@ -110,7 +124,7 @@ export function createRenderer(lab: Swatch, layout: TiledLayout) {
       fit = 1,
       quality = 1,
       isolate = false,
-      inspect = 100,
+      inspect = 0,
       scale = 1,
       crowd = 0,
       reference = false,
@@ -125,13 +139,32 @@ export function createRenderer(lab: Swatch, layout: TiledLayout) {
       : tiles
         ? { ...lab.camera, zoom: 1.04, x: 0, y: 0 }
         : lab.camera;
-    view = makeView(camera, W, H, { quality, inspect, isolate, scale, shared: tiles, screenWidth });
+    const deformed = !flat(lab.surface.shape);
+    view = makeView(camera, W, H, {
+      quality,
+      inspect,
+      isolate,
+      scale,
+      shared: tiles,
+      screenWidth,
+      left: tiles && !meshGrid ? 0 : options.left,
+      free: !tiles && (options.free || deformed),
+    });
+    scene?.sync(view, screenWidth, fit, tiles, meshGrid, options.display, options.bandAt);
+    if (options.display) {
+      gpu.visible(false);
+      capture?.hide();
+      batch?.visible(false);
+      view.instances = view.visibleGuides = 0;
+      return view;
+    }
     const span = view.K * (scene ? scale : view.width / view.W);
-    const mesh = !!scene && !!options.aggressive && !isolate && inspect === 100 && !options.editing;
+    const mesh =
+      !deformed && !!scene && !!options.aggressive && !isolate && inspect === 0 && !options.editing;
     if (!reference && !tiles) {
       const m = lab.scene;
       const reduction = options.previewMix ?? +preview;
-      Object.assign(view, detail(view, quality, span, mesh, m.length / (4 * m.side), reduction));
+      Object.assign(view, detail(view, quality, span, mesh, m.lengthMm / 100, reduction));
       if (quality === 2) {
         const motion = options.motion ?? Number(!!options.moving);
         view.densityCopies =
@@ -149,7 +182,6 @@ export function createRenderer(lab: Swatch, layout: TiledLayout) {
         far: meshGrid,
         meshMix: +meshGrid,
       });
-    scene?.sync(view, screenWidth, fit, tiles, meshGrid);
     if (view.meshMix) drawMesh(crowd, options.time ?? 0);
     else batch?.visible(false);
     if (view.far) {
@@ -159,23 +191,51 @@ export function createRenderer(lab: Swatch, layout: TiledLayout) {
       view.visibleGuides = 0;
       return view;
     }
-    const close = !tiles && !reference && view.K > Math.min(W, H);
-    const ids = layout.drawOrder(
-      view.n,
-      camera.yaw,
-      close ? view : undefined,
-      lab,
-      screenWidth,
-      view.guides < view.n,
-    );
-    view.visibleGuides = layout.visible;
+    const rebind = anchorSource !== lab.surface || anchorPreset !== lab.preset;
+    if (deformed) {
+      if (rebind) {
+        const ids = surfaceOrder(lab.surface, lab.fiber, layout.order);
+        population = ids.length;
+        if (population) gpu.ids.write(ids);
+      }
+      Object.assign(view, surfaceDetail(population, layout.order.length, view));
+      view.visibleGuides = view.n;
+    } else {
+      const close = !tiles && !reference && view.K > Math.min(W, H);
+      const ids = layout.drawOrder(
+        view.n,
+        camera.yaw,
+        close ? view : undefined,
+        lab,
+        screenWidth,
+        view.guides < view.n,
+        rebind,
+      );
+      view.visibleGuides = layout.visible;
+      if (ids) gpu.ids.write(ids);
+    }
     view.instances = view.visibleGuides * view.copies;
-    if (ids) gpu.ids.write(ids);
     if (lab.groomRevision !== previousGroom || lab.dyeRevision !== previousDye) {
       layout.flush(lab, gpu.roots, gpu.dye);
       previousGroom = lab.groomRevision;
       previousDye = lab.dyeRevision;
     }
+    if (rebind) {
+      const surface = lab.surface;
+      if (deformed)
+        gpu.setSurface(
+          packSheet(surface),
+          columns,
+          rows,
+          surface.shape.closed,
+          surface.reach,
+          true,
+        );
+      else gpu.setSurface();
+      anchorSource = surface;
+      anchorPreset = lab.preset;
+    }
+    gpu.prepareSurface(lab.scene, lab.groomRevision);
     if (scene && !tiles) {
       capture?.hide();
       sync();

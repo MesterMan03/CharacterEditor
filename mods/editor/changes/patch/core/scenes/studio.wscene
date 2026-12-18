@@ -12,13 +12,13 @@
     {
       "path": "/entities/-",
       "new": {
-        "name": "Studio floor",
+        "name": "Studio backdrop",
         "script_id": "floor",
         "components": {
           "core:transform": {
             "position": [
               0,
-              -0.014,
+              0,
               0
             ],
             "rotation": [
@@ -28,14 +28,14 @@
               1
             ],
             "scale": [
-              36,
               1,
-              36
+              1,
+              1
             ]
           },
           "core:mesh_renderer": {
-            "mesh": "core://meshes/swatch.obj",
-            "shader": "core://shaders/floor.wgsl"
+            "mesh": "core://meshes/studio.json",
+            "shader": "core://shaders/backdrop.wgsl"
           }
         }
       }

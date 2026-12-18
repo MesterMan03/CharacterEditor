@@ -13,7 +13,7 @@ export type Hit = {
   visual: boolean;
 };
 export type Gesture =
-  | { control: Action; visual: boolean; mode?: never }
+  | { control: Action; visual: boolean; mode?: never; initialZoom?: number }
   | {
       mode: number;
       x: number;

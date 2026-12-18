@@ -15,6 +15,9 @@ const cases = [
   ["close", 0, 46, 6, -48, 42, 2],
   ["guides", 0, 46, 6, -48, 42, 2],
   ["sparse", 0, 19, 2.5, 145, 23, 1],
+  // Same physical crop, short pile and lighting on areas differing by 100x.
+  ["density-30", 5, 90, 5, -48, 42, 2],
+  ["density-300", 5, 90, 5, -48, 42, 2],
 ] as const;
 let tick = 0,
   index = 0,
@@ -31,8 +34,25 @@ Engine.on("tick", () => {
   const [name, preset, tilt, zoom, az, alt, quality] = cases[index];
   lab.reset(preset);
   Object.assign(lab.camera, { yaw: 23, tilt, zoom, x: 0, y: 0 });
-  Object.assign(lab.scene, { az, alt, density: name === "sparse" ? 14 : 95 });
-  gpu.refresh({ width: 1100, height: 760, quality, maxCopies: name === "guides" ? 1 : 16 });
+  Object.assign(lab.scene, {
+    az,
+    alt,
+    guides: Math.round(131072 * (name === "sparse" ? 0.14 : 0.95)),
+  });
+  const densityTest = name.startsWith("density-");
+  if (densityTest) {
+    const size = name === "density-30" ? 30 : 300;
+    lab.shape({ width: size, length: size });
+    lab.finishShape();
+    Object.assign(lab.scene, { guides: 65000, lengthMm: 18, back: "#211b19" });
+  }
+  gpu.refresh({
+    width: densityTest ? 1500 : 1100,
+    height: densityTest ? 1036 : 760,
+    quality,
+    maxCopies: name === "guides" || densityTest ? 1 : 16,
+    free: densityTest,
+  });
   gpu.exportPng(name + ".png");
   waiting = true;
 });

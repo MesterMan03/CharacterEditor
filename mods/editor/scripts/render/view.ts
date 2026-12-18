@@ -1,4 +1,5 @@
 import type { Camera } from "../model/recipe.ts";
+import { dot, type Surface } from "../model/sheet.ts";
 import { axes } from "../math.ts";
 import { count } from "../model/recipe.ts";
 export const levels = [
@@ -6,6 +7,34 @@ export const levels = [
   { name: "Studio", n: 98304, steps: 8, widthScale: 1.07 },
   { name: "Fine", n: count, steps: 13, widthScale: 1 },
 ];
+
+const sheetScale = (width: number, height: number) => Math.min(width * 0.68, height * 0.76);
+
+// Allow for perspective and the off-centre view caused by the left inspector.
+// The closest possible camera is 8 units away. At greater distances the
+// perspective correction shrinks, so this bound still fits the whole sheet.
+export function fitSheet(
+  surface: Surface,
+  camera: Camera,
+  width: number,
+  left: number,
+  padding = 0,
+) {
+  const { r, u, v } = axes(camera.yaw, camera.tilt);
+  const scale = sheetScale(width, 640);
+  let k = scale * 4;
+  for (const p of surface.vertices) {
+    const depth = (Math.abs(dot(p, v)) + padding) / 8;
+    const x = width * 0.405 * (1 - depth) - left * 0.5 * depth;
+    const y = 234 * (1 - depth) - 5.6 * depth;
+    k = Math.min(
+      k,
+      x / Math.max(0.001, Math.abs(dot(p, r)) + padding),
+      y / Math.max(0.001, Math.abs(dot(p, u)) + padding),
+    );
+  }
+  return Math.max(0.01, k / scale);
+}
 
 // W and H are logical dimensions. width and height are physical target pixels.
 export function makeView(
@@ -17,8 +46,10 @@ export function makeView(
     scale = 1,
     shared = false,
     isolate = false,
-    inspect = 100,
+    inspect = 0,
     screenWidth = clientWidth,
+    left = 0,
+    free = false,
   } = {},
 ) {
   const W = Math.max(2, clientWidth),
@@ -28,14 +59,16 @@ export function makeView(
   const d = Math.abs(B.r[0]) + Math.abs(B.r[2]),
     h = Math.abs(B.u[0]) + Math.abs(B.u[2]);
   const K =
-    Math.min((W * 0.84) / d, (H - (H < 500 ? 102 : 148)) / (h + 0.25 * B.u[1])) * camera.zoom;
-  const CX = W * 0.5 + camera.x * W,
-    CY = H * 0.49 + K * 0.068 * B.u[1] + camera.y * H;
+    (free
+      ? sheetScale(W, H)
+      : Math.min((W * 0.84) / d, (H - (H < 500 ? 102 : 148)) / (h + 0.25 * B.u[1]))) * camera.zoom;
+  const CX = left + W * 0.5 + camera.x * W,
+    CY = H * 0.49 + (free ? 0 : K * 0.068 * B.u[1]) + camera.y * H;
   // Keep the 4x color, depth and resolve textures inside the mod's 128 MiB
-  // allocation alongside the 27 MiB coat and two 8 MiB shadow sets.
+  // allocation alongside the 32 MiB guide/order streams, surface and shadows.
   const res = Math.min(
     shared ? 1 : scale * (quality === 2 ? 1.34 : 1),
-    Math.sqrt(2320000 / (W * H)),
+    Math.sqrt(1980000 / (W * H)),
     4096 / Math.max(W, H),
   );
   const width = Math.max(2, Math.round(W * res)),
@@ -70,7 +103,7 @@ export function makeView(
       return [(x - CX) / K, (CY - y) / K];
     },
     projection(lengthScale: number, density: number) {
-      const tip = inspect * 0.01;
+      const tip = 1;
       return {
         yaw: camera.yaw,
         tilt: camera.tilt,
@@ -78,13 +111,15 @@ export function makeView(
         oy: (CY - midY) / K,
         distance,
         tip,
+        ...(inspect ? { inspectMm: inspect } : {}),
         lengthScale,
         density,
-        height: Math.min(0.3, 20 * lengthScale) * tip * (1 - B.v[1]),
+        height: Math.min(inspect ? inspect * 0.001 : 0.3, 20 * lengthScale) * tip * (1 - B.v[1]),
       };
     },
     W,
     H,
+    left,
     B,
     K,
     CX,
@@ -93,6 +128,7 @@ export function makeView(
     height,
     n,
     instances: n,
+    block: 4096,
     visibleGuides: n,
     copies: 1,
     far: false,

@@ -43,8 +43,7 @@ export function tiledLayout() {
         const { K, B, H, CX, CY, distance } = view;
         const x = ((t % side) + 0.5) / side - 0.5,
           z = (Math.floor(t / side) + 0.5) / side - 0.5;
-        const radius =
-          0.70711 / side + 0.009 + (1.06 * reach[t] * lab.scene.length) / (1000 * lab.scene.side);
+        const radius = 0.70711 / side + 0.009 + (1.06 * reach[t] * lab.scene.lengthMm) / 25000;
         const px = CX + K * (B.r[0] * x + B.r[2] * z),
           py = CY - K * (B.u[0] * x + B.u[2] * z);
         // Bound both the perspective world view and orthographic PNG.
@@ -65,7 +64,7 @@ export function tiledLayout() {
   function refine(view: View, lab: Swatch, screen: number) {
     const { B, K, H, CX, CY, distance } = view;
     const f = lab.fiber;
-    const scale = lab.scene.length / (1000 * lab.scene.side);
+    const scale = lab.scene.lengthMm / 25000;
     let kept = 0;
     for (let i = 0; i < visible; ++i) {
       const packed = sorted[i],
@@ -94,8 +93,9 @@ export function tiledLayout() {
     lab?: Swatch,
     screen = view?.W ?? 0,
     fractional = false,
+    force = false,
   ) {
-    if (previousFractional !== fractional) rebuilt = true;
+    if (force || previousFractional !== fractional) rebuilt = true;
     previousFractional = fractional;
     visibility(view, lab, screen);
     const clip =
@@ -109,8 +109,7 @@ export function tiledLayout() {
             ...view.B.v,
             yaw,
             lab.groomRevision,
-            lab.scene.length,
-            lab.scene.side,
+            lab.scene.lengthMm,
           ].join()
         : "";
     if (clip !== previousClip) rebuilt = true;
@@ -191,7 +190,7 @@ export function tiledLayout() {
     }
   }
   function write(bit: number, dest: Graphics.Buffer, src: Float32Array | Uint8Array, step: number) {
-    for (let i = 0; i < changes.length;) {
+    for (let i = 0; i < changes.length; ) {
       if (!(changes[i] & bit)) {
         ++i;
         continue;

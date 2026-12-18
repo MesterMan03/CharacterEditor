@@ -4,6 +4,7 @@ import { launch } from "../../mods/editor/scripts/app.ts";
 const { editor } = launch();
 let tick = 0;
 Engine.on("init", () => {
+  editor.setTab(0);
   Window.setSize(1920, 1057);
   Engine.setFpsCap(null);
   Engine.setVsync(false);

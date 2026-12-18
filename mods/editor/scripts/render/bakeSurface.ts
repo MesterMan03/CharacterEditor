@@ -3,12 +3,11 @@
 export const surfaceWords = (4096 + 1024 + 256 + 64) * 2;
 
 interface Material {
-  density: number;
-  length: number;
-  side: number;
-  thickness: number;
+  guides: number;
+  lengthMm: number;
+  diameterUm: number;
+  tipUm: number;
   variation: number;
-  taper: number;
 }
 
 export function bakeSurface(
@@ -24,16 +23,16 @@ export function bakeSurface(
   // would otherwise disappear when averaging dozens of hairs in each texel.
   const sample = new Uint32Array(4096);
   let seed = 17137;
-  const scale = m.length / (1000 * m.side);
+  const scale = m.lengthMm / 25000;
   // Sample the part of the coat visible from above. Taller shafts have more
   // influence. Deposit in the direction of the groom so parts stay visible.
   for (let k = 0, d = 0; k < roots.length; k += 20, d += 128) {
-    if (roots[k + 14] > roots[k + 13] * m.density * 0.01) continue;
+    if (roots[k + 14] > roots[k + 13] * (m.guides / (roots.length / 20))) continue;
     const dx = roots[k + 4],
       dz = roots[k + 5];
     const len = roots[k + 2] * scale;
     const height = len / Math.sqrt(1 + dx * dx + dz * dz);
-    const weight = height * roots[k + 15] * (1 - 0.32 * m.taper * 0.01);
+    const weight = height * roots[k + 15] * (1 - 0.32 * (1 - m.tipUm / m.diameterUm));
     const shade = Math.max(0.04, 1 + 1.9 * roots[k + 12] * m.variation * 0.01);
     for (let j = 0; j < 3; j++) {
       const t = 0.46 + 0.23 * j;
@@ -60,7 +59,7 @@ export function bakeSurface(
   for (let i = 0, p = 0; i < accum.length; i += 7, p += 8) {
     const w = accum[i],
       inv = 1 / Math.max(w, 1e-8);
-    const coverage = 1 - Math.exp(-w * 0.016 * m.thickness);
+    const coverage = 1 - Math.exp((-w * 0.016 * m.diameterUm) / 10.6);
     for (let c = 0; c < 3; c++) {
       const mean = accum[i + c + 1] * inv;
       const detail = colors[sample[p >> 3] + c] ?? 0;

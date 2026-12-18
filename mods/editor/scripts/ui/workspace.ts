@@ -1,190 +1,315 @@
 import type { Widgets } from "./widgets.ts";
 import type { Painter } from "./paint.ts";
 import type { Editor } from "../editor/Editor.ts";
-import { ink, mute, mint, accent, edge, bar, measure } from "./paint.ts";
+import { ink, mute, accent, bar, measure, paper } from "./paint.ts";
 import { projection } from "../model/projected.ts";
-import { modes, qualities } from "../editor/Editor.ts";
+import { modes, qualities, tabs } from "../editor/Editor.ts";
 import { widgets } from "./widgets.ts";
 import { inspector } from "./inspector.ts";
-
 import { dialog } from "./dialogs.ts";
+import { icon } from "./icons.ts";
+import { anatomy } from "./anatomy.ts";
 
-function brand(w: Widgets) {
-  const { text } = w;
-  text("CE", 18, 26, 17, accent, true);
-  text("Character Editor", 52, 26, 18, ink, true);
+function mark(w: Widgets, x: number) {
+  // Folded ribbon, echoed by the editable sheet.
+  w.paths(
+    x - 20,
+    13,
+    40,
+    32,
+    [
+      [
+        [0.07, 0.8],
+        [0.45, 0.18],
+        [0.61, 0.18],
+        [0.23, 0.8],
+        [0.07, 0.8],
+      ],
+      [
+        [0.42, 0.8],
+        [0.8, 0.18],
+        [0.94, 0.18],
+        [0.56, 0.8],
+        [0.42, 0.8],
+      ],
+    ],
+    ink,
+    2.7,
+  );
+  w.line(x - 14, 37, x - 1, 20, ink, 2.7);
+  w.line(x, 37, x + 14, 20, accent, 2.8);
 }
 
 export function drawUI(a: Editor, paint: Painter) {
   const w = widgets(a, paint);
-  const { box, button, line, ring, text, bounds } = w;
-  const width = a.width,
-    W = a.stage,
-    p = a.pointer,
-    lab = a.model;
+  const { box, button, ring, text, gradient, hit } = w;
+  const { width, pointer: p, model: lab, view: v } = a;
+  const cx = a.left + a.stage / 2,
+    compact = width < 990;
   w.start(width, a.scale, a.fit);
   if (a.hiddenUI) {
-    button(width - 102, 12, 90, 30, "Show UI  H", () => a.toggleUI());
+    button(width - 111, 13, 94, 32, "Show UI  H", () => a.toggleUI());
     w.finish();
     return;
   }
-  box(0, 0, width, 52, bar);
-  box(0, 51, width, 1, edge);
-  brand(w);
-  const compact = width < 900;
-  const px = compact ? 210 : 235,
-    pw = compact ? 120 : 171;
-  if (!compact) box(218, 13, 1, 26, edge);
-  button(
-    px,
-    10,
-    pw,
-    32,
-    (_x, y, c) => {
-      let name = a.name;
-      while (measure(name, 13, true) > pw - 48) name = name.slice(0, -1);
-      text(name + (name !== a.name ? "…" : ""), px + 12, y, 13, c, true);
-      line(px + pw - 21, y - 2, px + pw - 17, y + 2, mute);
-      line(px + pw - 17, y + 2, px + pw - 13, y - 2, mute);
-    },
-    () => a.modal("Coat preset"),
-  );
-  for (let i = 0; i < 2; i++) {
-    button(
-      px + pw + 9 + i * 36,
-      10,
-      32,
-      32,
-      i ? "Redo" : "Undo",
-      i ? (lab.redoCount ? () => a.redo() : null) : lab.strokeCount ? () => a.undo() : null,
-      "plain",
-      10,
-    );
+  const rail = a.panelX - 19,
+    mx = rail / 2;
+  let tip: { x: number; y: number; s: string } | undefined;
+  function tool(
+    x: number,
+    y: number,
+    name: string,
+    title: string,
+    run: (() => void) | null,
+    sz = 21,
+  ) {
+    const hot = !!run && hit(x - 17, y - 17, 34, 34, run);
+    if (hot) {
+      box(x - 16, y - 16, 32, 32, "#9285ae", 7, 0, 0.34);
+      tip = { x, y: y + 40, s: title };
+    }
+    icon(w, name, x, y, sz, !run ? "#767282" : hot ? accent : ink);
   }
-  if (width > 1010)
-    text(
-      lab.strokeCount + (lab.strokeCount === 1 ? " stroke" : " strokes"),
-      px + pw + 88,
-      26,
-      12,
-      mute,
-    );
-  const saveW = compact ? 63 : 119;
-  button(
-    width - saveW - 16,
-    10,
-    saveW,
-    32,
-    compact ? "Save" : "Save swatch",
-    () => a.files("Save swatch"),
-    "solid",
-    13,
-  );
-  button(width - saveW - 91, 10, 67, 32, "Open", () => a.files("Open"), "", 13);
-  if (width > 660)
-    button(width - saveW - 157, 10, 58, 32, "PNG", a.crowd ? null : () => a.files("Export PNG"));
-  button(width - saveW - 251, 10, 86, 32, "Settings", () => a.modal("Settings"), "plain", 13);
-  if (width > 1000)
-    button(width - saveW - 293, 10, 36, 32, "?", () => a.modal("Shortcuts"), "plain", 15);
+  // The viewport runs under the edge of the inspector. Its fade is retained
+  // by the engine along with the rest of the widgets.
+  gradient(0, 0, a.panel, 720, "#18171f", "#1c1b25", 0.99, 0.91);
+  gradient(a.panel, 0, Math.min(120, a.stage * 0.18), 720, "#1c1b25", "#1c1b25", 0.91, 0);
+  gradient(0, 0, rail, 720, "#0d0c13", "#18171f", 0.37, 0.22);
+  box(rail - 1, 69, 1, 573, ink, 0, 0, 0.08);
+  mark(w, mx);
+  text("Character Editor", rail + 1, 28, 23, ink, true);
+  const selected = a.tab;
+  const sections: [number, string][] = [
+    [4, "anatomy"],
+    [0, "groom"],
+    [1, "brush"],
+    [2, "layers"],
+    [3, "sun"],
+  ];
+  for (const [i, [tab, name]] of sections.entries()) {
+    const y = 87 + i * 59,
+      on = tab === selected;
+    const hot = hit(mx - 24, y - 25, 48, 50, () => a.setTab(tab));
+    if (on) {
+      box(mx - 26, y - 26, 52, 52, accent, 11, 0, 0.055);
+      gradient(mx - 24, y - 24, 48, 48, "#b29bdd", "#737085", 0.63, 0.35, 9);
+      box(mx - 24, y - 24, 48, 48, "#efe5ff", 9, 1, 0.36);
+      box(mx - 24, y - 20, 2.5, 40, "#cfadff", 1.5);
+      gradient(mx - 23, y - 19, 16, 38, "#ceb0ff", "#c9a9fb", 0.24, 0, 6);
+    } else if (hot) box(mx - 24, y - 24, 48, 48, "#9b90b2", 9, 0, 0.24);
+    icon(w, name, mx, y, 29, on || hot ? ink : mute, on ? 1.85 : 1.6);
+    if (hot && !on) tip = { x: rail + 49, y, s: tabs[tab] };
+  }
+  text(tabs[selected], a.panelX, 84, 24, ink, true);
+  if (!a.anatomy && selected !== 3) {
+    const bx = a.panel - 162;
+    const over = hit(bx, 68, 140, 32, () => a.modal("Coat preset"));
+    box(bx, 68, 140, 32, "#878095", 6, 0, over ? 0.36 : 0.18);
+    let label = a.name;
+    while (measure(label, 12) > 99) label = label.slice(0, -1);
+    text(label + (label !== a.name ? "\u2026" : ""), bx + 12, 84, 12.5);
+    icon(w, "down", bx + 123, 84, 15, mute);
+  }
+  tool(mx, 615, "settings", "Settings", () => a.modal("Settings"), 24);
+  if (a.anatomy) anatomy(a, w);
+  else inspector(a, w);
 
-  const v = a.view;
-  bounds(52, 692);
-  if (a.editable && !a.mode && p.inside && p.x < W && p.y > 52 && p.y < 692 && !a.dialog) {
-    const [u, z] = v.screen(p.x, p.y - 52),
-      r = (v.K * lab.brush.size) / 100;
-    for (const [cx, cy, sx, sz] of projection(a.projection).centers(u, z, lab.brush)) {
-      const x = v.CX + cx * v.K,
-        y = v.CY - cy * v.K + 52;
-      ring(x, y, r + 1.5, r + 1.5, bar, 2.8);
-      ring(x, y, r, r, sx === 1 && sz === 1 ? ink : mint, 1.3);
-      ring(x, y, 1.7, 1.7, ink);
+  // Lightweight command strip, kept outside the hit area of the inspector.
+  const tw = compact ? 311 : 435,
+    tx = width - tw - 16;
+  box(tx, 10, tw, 39, "#12111b", 9, 0, 0.59);
+  tool(tx + 23, 29, "undo", "Undo   Ctrl Z", lab.strokeCount ? () => a.undo() : null);
+  tool(tx + 61, 29, "redo", "Redo   Ctrl Y", lab.redoCount ? () => a.redo() : null);
+  box(tx + 84, 19, 1, 21, ink, 0, 0, 0.17);
+  function command(
+    dx: number,
+    sz: number,
+    symbol: string,
+    label: string,
+    run: (() => void) | null,
+  ) {
+    const x = tx + dx;
+    const hot = !!run && hit(x, 11, sz, 37, run);
+    if (hot) box(x, 14, sz, 31, "#9687ac", 5, 0, 0.26);
+    icon(w, symbol, x + 16, 29, 20, !run ? "#7a7885" : hot ? accent : ink);
+    text(label, x + 31, 29, 12.5, run ? ink : mute);
+  }
+  command(91, 76, "open", "Open", () => a.files("Open"));
+  command(170, 72, "save", "Save", () => a.files("Save project"));
+  if (!compact) command(246, 71, "camera", "PNG", a.crowd ? null : () => a.files("Export PNG"));
+  else tool(tx + 263, 29, "camera", "Export PNG", a.crowd ? null : () => a.files("Export PNG"));
+  if (compact) tool(tx + 294, 29, "sun", "Lighting", () => a.setTab(3), 18);
+  else {
+    box(tx + 320, 19, 1, 21, ink, 0, 0, 0.17);
+    command(327, 104, "sun", "Lighting", () => a.setTab(3));
+  }
+
+  if (a.showingMesh) {
+    const len = 180,
+      x = width - len - 17;
+    box(x, 64, len, 35, bar, 9, 0, 0.66);
+    for (const [i, name] of ["Clay", "Grid", "Fur"].entries()) {
+      const mode = [1, 2, 0][i];
+      button(
+        x + 4 + 58 * i,
+        68,
+        56,
+        27,
+        name,
+        () => {
+          a.setMeshView(mode);
+          if (!mode && a.section > 0) {
+            if (a.anatomy) a.setSection(0);
+            else a.section = 0;
+          }
+        },
+        a.meshView === mode ? "on" : "plain",
+      );
+    }
+  } else {
+    const x = a.left + 14,
+      small = a.stage < 525;
+    const bw = small ? 50 : 61;
+    box(x, 65, bw * 4 + 8, 35, bar, 8, 0, 0.66);
+    for (const [i, m] of modes.entries()) {
+      button(
+        x + 4 + i * bw,
+        69,
+        bw - 1,
+        27,
+        m,
+        i === 0 && a.crowd
+          ? null
+          : () => {
+              if (i === 3) a.setTab(3);
+              else if (i === 0 && a.tab > 1) a.setTab(0);
+              a.mode = i;
+            },
+        a.mode === i ? "on" : "plain",
+        12,
+      );
+    }
+    const qx = small ? x : width - 205,
+      qy = small ? 106 : 65;
+    box(qx, qy, 188, 35, bar, 8, 0, 0.66);
+    for (const [i, q] of qualities.entries()) {
+      button(
+        qx + 4 + 60 * i,
+        qy + 4,
+        59,
+        27,
+        q,
+        () => (a.quality = i),
+        a.quality === i ? "on" : "plain",
+        12,
+      );
     }
   }
-  bounds(52, 692);
-  const compactStage = W < 535,
-    bw = compactStage ? 48 : 64;
-  box(16, 68, bw * 4 + 10, 38, bar, 9, 0, 0.95);
-  modes.forEach((m, i) => {
-    const choose = () => {
-      if (i === 3) a.setTab(3);
-      else if (i === 0 && a.tab > 1) a.setTab(0);
-      a.mode = i;
-    };
-    button(
-      21 + i * bw,
-      72,
-      bw - 1,
-      30,
-      m,
-      i === 0 && a.crowd ? null : choose,
-      a.mode === i ? "on" : "plain",
-      compactStage ? 11 : 12,
-    );
-  });
-  const qx = compactStage ? 16 : W - 212,
-    qy = compactStage ? 113 : 68;
-  box(qx, qy, 196, 38, bar, 9, 0, 0.95);
-  qualities.forEach((q, i) =>
-    button(
-      qx + 5 + 62 * i,
-      qy + 4,
-      61,
-      30,
-      q,
-      () => (a.quality = i),
-      a.quality === i ? "on" : "plain",
-    ),
-  );
-  const cx = W / 2,
-    by = 638;
   if (!a.crowd) {
-    box(cx - 171, by, 342, 38, bar, 10, 0, 0.95);
-    (
+    const y = 640;
+    const s = lab.surface.shape;
+    // A perfectly edge-on unbent sheet would disappear.
+    const endTilt = !s.closed && s.bend < 24 ? 12 : 0;
+    box(cx - 163, y - 18, 326, 36, bar, 10, 0, 0.66);
+    for (const [i, [label, yaw, tilt]] of (
       [
         ["Top", 0, 90],
-        ["Side", 67, 9],
+        ["End", 0, endTilt],
         ["Reset view", 23, 43],
       ] as const
-    ).forEach(([s, yaw, tilt], i) => {
+    ).entries()) {
       button(
-        cx - 166 + i * 55,
-        by + 4,
-        i === 2 ? 83 : 53,
-        30,
-        s,
-        () => a.camera(yaw, tilt),
+        cx - 159 + i * 52,
+        y - 14,
+        i === 2 ? 82 : 51,
+        28,
+        label,
+        () => {
+          a.camera(yaw, tilt);
+          if (i !== 2 && (a.showingMesh || a.deformed)) a.frameMesh();
+        },
         "plain",
+        12,
       );
-    });
-    box(cx + 36, by + 8, 1, 22, edge);
-    button(cx + 43, by + 4, 30, 30, "−", () => a.zoom(0.8), "plain", 16);
-    text(Math.round(lab.camera.zoom * 100) + "%", cx + 103, by + 19, 12, ink, true, 0.5);
-    button(cx + 134, by + 4, 30, 30, "+", () => a.zoom(1.25), "plain", 16);
+    }
+    box(cx + 34, y - 10, 1, 20, ink, 0, 0, 0.18);
+    button(cx + 41, y - 14, 28, 28, "\u2212", () => a.zoom(0.8), "plain", 17);
+    text(lab.camera.zoom.toFixed(2) + "x", cx + 94, y, 12, ink, false, 0.5);
+    button(cx + 126, y - 14, 28, 28, "+", () => a.zoom(1.25), "plain", 17);
+  }
+  if (
+    (a.sculpting || (a.editable && !a.mode)) &&
+    p.inside &&
+    p.x >= a.left &&
+    p.y > 52 &&
+    p.y < 676 &&
+    !a.dialog &&
+    !a.hits.some((h) => p.x >= h.x && p.x < h.x + h.w && p.y >= h.y && p.y < h.y + h.h)
+  ) {
+    const [u, z] = v.screen(p.x, p.y - 52);
+    const brush = a.sculpting ? a.sculpt : lab.brush;
+    const r = (v.K * brush.size) / 100;
+    const centers = a.sculpting
+      ? [[u, z, 1, 1]]
+      : projection(a.projection).centers(u, z, lab.brush);
+    for (const [x, y, sx, sy] of centers) {
+      const px = v.CX + x * v.K,
+        py = v.CY - y * v.K + 52;
+      ring(px, py, r + 1.5, r + 1.5, bar, 2.8);
+      ring(px, py, r, r, sx === 1 && sy === 1 ? ink : accent, 1.4);
+      ring(px, py, 1.8, 1.8, ink);
+    }
+  }
+  // Key hints are real mouse targets as well.
+  const key = (x: number, k: string, label: string, len: number, action: () => void) => {
+    const hot = hit(x - 6, 675, len, 36, action);
+    box(x, 682, 23, 20, hot ? accent : mute, 4, 1, 0.92);
+    text(k, x + 11.5, 692, 11, ink, true, 0.5);
+    text(label, x + 31, 692, 12, hot ? ink : mute);
+  };
+  key(23, "H", "Hide UI", 94, () => a.toggleUI());
+  key(122, "F", "Frame", 93, () => a.frameMesh());
+  if (a.anatomy) key(219, "R", "Reset mesh", 124, () => a.resetShape());
+  else button(213, 678, 120, 28, "Shortcuts", () => a.modal("Shortcuts"), "plain");
+  if (!a.crowd) {
+    const action =
+      a.anatomy && a.section === 1
+        ? "Section"
+        : a.sculpting
+          ? a.sculpt.tool
+          : a.editable && !a.mode
+            ? "Brush"
+            : a.mode === 3
+              ? "Light"
+              : a.mode === 2
+                ? "Pan"
+                : "Rotate";
+    const label =
+      (a.anatomy && a.section > 0) || (a.editable && !a.mode)
+        ? "Right drag \u00b7 rotate"
+        : "Scroll \u00b7 zoom";
+    const x = width - 357;
+    icon(w, "mouse", x, 692, 18, ink, 1.3);
+    text(action, x + 15, 692, 12, mute);
+    icon(w, "mouse", x + 100, 692, 18, ink, 1.3);
+    text(label, x + 115, 692, 12, mute);
+    icon(w, "pan", width - 108, 692, 16, ink, 1.3);
+    text("Shift \u00b7 pan", width - 93, 692, 12, mute);
   }
   if (a.notice || a.job) {
-    const s = a.job ? a.job.message + "…" : a.notice;
-    const size = Math.min(13, ((W - 48) / measure(s, 13)) * 13);
-    const nw = measure(s, size) + 28;
-    box(cx - nw / 2, 122, nw, 33, bar, 8);
-    text(s, cx, 138, size, mint, false, 0.5);
+    const s = a.job ? a.job.message + "\u2026" : a.notice;
+    const size = Math.min(13, ((a.stage - 52) / measure(s, 13)) * 13);
+    const len = measure(s, size) + 36;
+    box(cx - len / 2, 114, len, 35, bar, 8, 0, 0.92);
+    text(s, cx, 131, size, accent, false, 0.5);
   }
-  bounds();
-  box(0, 692, W, 28, bar);
-  const state = a.crowd ? String(a.crowd ** 2) + "x" : a.preview ? "Preview" : qualities[a.quality];
-  ring(19, 706, 3, 3, a.preview ? accent : mint);
-  text(state, 30, 706, 11.7, a.preview ? accent : mint, true);
-  button(90, 694, 80, 24, "Hide UI  H", () => a.toggleUI(), "plain", 11.5);
-  if (W > 760) text("Scroll to zoom    ·    Shift + scroll to resize brush", 188, 706, 11.5, mute);
-  text(
-    v.far ? "Baked mesh" : v.meshMix ? "Mesh + fibers" : v.instances + " fibers   /   " + v.copies + "x",
-    W - 16,
-    706,
-    11.6,
-    mute,
-    false,
-    1,
-  );
-  inspector(a, w);
+  if (tip && !a.dialog && !a.active) {
+    const len = measure(tip.s, 12) + 22,
+      left = Math.max(4, Math.min(width - len - 4, tip.x - len / 2));
+    box(left, tip.y - 14, len, 28, paper, 6);
+    box(left, tip.y - 14, len, 28, ink, 6, 1, 0.16);
+    text(tip.s, left + len / 2, tip.y, 12, ink, false, 0.5);
+  }
   if (a.dialog) dialog(a, w);
   w.finish();
 }

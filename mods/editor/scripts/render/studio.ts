@@ -1,4 +1,4 @@
-import { Engine, Scene } from "@whatever-engine/api";
+import { BuiltInComponents, Engine, Scene } from "@whatever-engine/api";
 import type { Swatch } from "../model/swatch.ts";
 import { axes, rad, rgb } from "../math.ts";
 import type { View } from "./view.ts";
@@ -16,11 +16,38 @@ export function studio(lab: Swatch) {
     rim = scene.get("rim"),
     fill = scene.get("fill");
   Engine.setMainCamera(camera);
+  let source: Swatch["surface"] | undefined;
   let lastCamera = "",
     lastLights = "",
     lastColors = "",
     hidden = false;
-  function sync(v: View, width: number, fit: number, crowd: boolean, meshGrid = false) {
+  function sync(
+    v: View,
+    width: number,
+    fit: number,
+    crowd: boolean,
+    meshGrid = false,
+    display = 0,
+    bandAt = -1,
+  ) {
+    if (!crowd && source !== lab.surface) {
+      const { vertices, indices } = lab.surface;
+      coat.setComponent(
+        new BuiltInComponents.MeshRenderer({
+          shader: "editor://shaders/sheet.wgsl",
+          geometry: {
+            vertices: vertices.map((v, k) => {
+              const copy = v.slice() as typeof v;
+              copy[4] += 2 * lab.surface.detail[k];
+              return copy;
+            }),
+            indices,
+            doubleSided: true,
+          },
+        }),
+      );
+      source = lab.surface;
+    }
     if (crowd !== hidden) {
       coat.setEnabled(!crowd);
       floor.setEnabled(!crowd);
@@ -63,9 +90,15 @@ export function studio(lab: Swatch) {
       });
       lastLights = lights;
     }
-    if (lastColors !== s.back + s.bg) {
-      camera.getComponent("core:camera")!.postParams = [...linear(s.back), 1, ...linear(s.bg), 1];
-      lastColors = s.back + s.bg;
+    const colorKey = s.back + s.bg + display + "/" + bandAt;
+    if (lastColors !== colorKey) {
+      camera.getComponent("core:camera")!.postParams = [
+        ...linear(display ? "#b2a8d1" : s.back),
+        display,
+        ...linear(s.bg === "#343c44" ? "#494658" : s.bg),
+        bandAt,
+      ];
+      lastColors = colorKey;
     }
   }
   return { coat, sync };

@@ -3,8 +3,8 @@ import type { Editor } from "../editor/Editor.ts";
 import { gtools, ctools, layerNames, ramp1, limits } from "../model/recipe.ts";
 import { makeRamp } from "../model/presets.ts";
 import { hex, clamp, rad } from "../math.ts";
-import { ink, mute, mint, accent, control, edge, bar, paper } from "./paint.ts";
-import { tools, tabs, lights } from "../editor/Editor.ts";
+import { ink, mute, mint, accent, control, edge, bar } from "./paint.ts";
+import { tools, lights } from "../editor/Editor.ts";
 
 export const swatches = [
   "#241e26",
@@ -22,32 +22,19 @@ export const swatches = [
 export function inspector(a: Editor, w: Widgets) {
   const { text, box, ring, line, button, check, slider, grid, color, wrap, bounds, hit } = w;
   const { brush: b, palette: p, scene: s, camera } = a.model;
-  const x = a.stage + 18,
-    width = a.panel - 36,
+  const x = a.panelX,
+    width = a.panel - x - 22,
     right = x + width,
     tab = a.tab;
-  let y = 110 - a.scroll;
-  box(a.stage, 52, a.panel, 668, paper);
-  box(a.stage, 52, 1, 668, edge);
-  const tw = a.panel / 4;
-  for (let i = 0; i < 4; i++) {
-    const left = a.stage + i * tw,
-      on = i === tab;
-    const hover = hit(left, 52, tw, 43, () => a.setTab(i));
-    if (hover) box(left + 1, 53, tw - 2, 41, control, 4);
-    text(tabs[i], left + tw / 2, 73, 13, on ? accent : hover ? ink : mute, true, 0.5);
-    if (on) box(left + 11, 92, tw - 22, 2.5, accent, 1);
-  }
-  box(a.stage, 95, a.panel, 1, edge);
-  bounds(96, 720);
+  let y = 128 - a.scroll;
+  box(x, 109, width, 1, ink, 0, 0, 0.13);
+  bounds(111, 658);
   function heading(title: string, subtitle = "") {
-    if (y > 110 - a.scroll) {
-      box(x, y + 5, width, 1, edge);
-      y += 17;
-    }
-    text(title, x, y + 8, 13.3, ink, true);
-    if (subtitle) text(subtitle, right, y + 8, 11, mute, false, 1);
-    y += 27;
+    if (y > 128 - a.scroll) y += 12;
+    w.gradient(x, y, width, 31, "#79718d", "#625c73", 0.31, 0.1, 5);
+    text(title, x + 11, y + 15, 13.3, ink);
+    if (subtitle) text(subtitle, right - 11, y + 15, 11.5, mute, false, 1);
+    y += 39;
   }
   function hint(str: string) {
     y = wrap(str, x, y + 9, width, 11.7, mute) + 2;
@@ -135,7 +122,24 @@ export function inspector(a: Editor, w: Widgets) {
     );
     y += 30;
     picker(stop, 1, "Color");
-    if (!fixed) range(stop, 0, "Position", stops[i - 1][0] + 1, stops[i + 1][0] - 1);
+    if (!fixed) {
+      // A ramp is a reusable gradient. Give the stop a physical readout
+      // for a strand of the reference pile length.
+      slider(
+        x,
+        y,
+        width,
+        "At pile length",
+        stop[0],
+        stops[i - 1][0] + 1,
+        stops[i + 1][0] - 1,
+        (n) => (stop[0] = n),
+        "",
+        false,
+        (stop[0] * s.lengthMm * 0.01).toFixed(1) + " mm",
+      );
+      y += 29;
+    }
     const bw = (width - 10) / 3;
     button(
       x,
@@ -192,7 +196,7 @@ export function inspector(a: Editor, w: Widgets) {
     );
     hint(tab ? ctools[p.dye] : gtools[p.groom]);
     if (!tab) {
-      if (["Cut", "Grow"].includes(a.tool)) range(p, "clip", "Target cut", 1, 120, " mm");
+      if (["Cut", "Grow"].includes(a.tool)) range(p, "clip", "Target cut", 1, 450, " mm");
       if (a.tool === "Whorl") range(p, "dragAngle", "Spin", -80, 80, "");
     } else {
       if (p.dye === "Ramp") ramp();
@@ -212,18 +216,18 @@ export function inspector(a: Editor, w: Widgets) {
             "bandA",
             p.dye === "Sample" ? "Sample at" : "From",
             0,
-            p.dye === "Band" ? 99 : 100,
-            "%",
+            p.dye === "Band" ? 449 : 450,
+            " mm",
             false,
             (n) => {
               if (p.dye === "Band") p.bandB = Math.max(p.bandB, n + 1);
             },
           );
         if (["Roots", "Band"].includes(p.dye))
-          range(p, "bandB", "Until", 1, 100, "%", false, (n) => {
+          range(p, "bandB", "Until", 1, 450, " mm", false, (n) => {
             if (p.dye === "Band") p.bandA = Math.min(p.bandA, n - 1);
           });
-        if (["Roots", "Tips", "Band"].includes(p.dye)) range(p, "fade", "Edge fade", 0, 40);
+        if (["Roots", "Tips", "Band"].includes(p.dye)) range(p, "fade", "Edge fade", 0, 180, " mm");
         if (p.dye === "Speckle") range(p, "pepper", "Fraction", 1, 100);
       }
       if (p.dye !== "Sample") {
@@ -247,7 +251,7 @@ export function inspector(a: Editor, w: Widgets) {
     }
     if (!tab || p.dye !== "Sample") {
       heading("Brush", "Visible fibers");
-      range(b, "size", "Radius", 1, 45);
+      range(b, "size", "Radius", 1, 45, " cm");
       range(b, "strength", "Strength", 1, 100);
       range(b, "hard", "Hardness", 0, 100);
       check(x, y, 86, "Mirror X", b.mirrorX, (v) => (b.mirrorX = v));
@@ -256,15 +260,59 @@ export function inspector(a: Editor, w: Widgets) {
       y += 28;
     }
     heading("Inspect fibers");
-    range(a, "inspect", "Show to tip", 2, 100, "%", true);
+    slider(
+      x,
+      y,
+      width,
+      "Visible length",
+      a.inspect || 451,
+      1,
+      451,
+      (n) => (a.inspect = n === 451 ? 0 : n),
+      " mm",
+      true,
+      a.inspect ? null : "Full",
+    );
+    y += 29;
     hint("Hide the ends to check dye bands. Changes here leave the full fibers intact.");
   } else if (tab === 2) {
-    heading("Swatch", "1 × 1 unit");
-    scene("side", "Side length", " cm");
-    scene("length", "Pile length");
-    scene("density", "Density");
-    scene("thickness", "Width");
-    scene("taper", "Taper");
+    heading("Coat", "Base dimensions");
+    scene("lengthMm", "Pile length", " mm");
+    scene("guides", "Density", "");
+    const area = a.model.surface.area;
+    text("Fibers / m\u00b2", x, y + 10, 11.7, mute);
+    text(
+      area.toFixed(3) + " m\u00b2  \u00b7  " + Math.round(area * s.guides) + " target",
+      right,
+      y + 10,
+      11.7,
+      mint,
+      false,
+      1,
+    );
+    y += 28;
+    range(
+      s,
+      "diameterUm",
+      "Root diameter",
+      ...limits.diameterUm,
+      " \u00b5m",
+      true,
+      (v) => (s.tipUm = Math.min(s.tipUm, v)),
+    );
+    range(
+      s,
+      "tipUm",
+      "Tip diameter",
+      0,
+      Math.round(s.diameterUm),
+      " \u00b5m",
+      true,
+      (v) => (s.tipUm = Math.min(s.diameterUm, v)),
+    );
+    hint(
+      "Density sets fibers per square metre. Grooming, distance and fine fluff affect the visible count.",
+    );
     scene("variation", "Tone jitter");
     picker(s, "back", "Backing");
     heading("Fiber response");
@@ -276,32 +324,36 @@ export function inspector(a: Editor, w: Widgets) {
       a.setDetail(a.aggressive, 2 ** i),
     );
     heading("Distance LOD");
-    y += grid(x, y, width, 28, ["Strands", "Aggressive"], 2, +a.aggressive, (i) =>
-      a.setDetail(i === 1, a.maxCopies),
-    );
-    if (a.aggressive) hint("Strands thin gradually over a baked coat. Guard hairs fade last.");
-    heading("Performance", "Distance preview");
-    y += grid(
-      x,
-      y,
-      width,
-      28,
-      ["Single", "100", "400"],
-      3,
-      [0, 10, 20].indexOf(a.crowd),
-      (i) => (a.crowd = [0, 10, 20][i]),
-    );
-    hint(
-      a.crowd
-        ? "Shared coat preview. Switch to Single to paint individual fibers."
-        : "Preview one shared coat on multiple distant surfaces.",
-    );
+    if (!a.deformed) {
+      y += grid(x, y, width, 28, ["Strands", "Aggressive"], 2, +a.aggressive, (i) =>
+        a.setDetail(i === 1, a.maxCopies),
+      );
+      if (a.aggressive) hint("Strands thin gradually over a baked coat. Guard hairs fade last.");
+      heading("Performance", "Distance preview");
+      y += grid(
+        x,
+        y,
+        width,
+        28,
+        ["Single", "100", "400"],
+        3,
+        [0, 10, 20].indexOf(a.crowd),
+        (i) => (a.crowd = [0, 10, 20][i]),
+      );
+      hint(
+        a.crowd
+          ? "Shared coat preview. Switch to Single to paint individual fibers."
+          : "Preview one shared coat on multiple distant surfaces.",
+      );
+    } else {
+      hint("This mesh keeps its shape at a distance. Strand detail adjusts as you zoom.");
+    }
     const v = a.view;
     text(
       v.far
         ? "Baked color + normals"
         : v.visibleGuides +
-            " roots   ·   " +
+            " samples   ·   " +
             v.steps +
             " segments   ·   " +
             v.width +
@@ -374,33 +426,35 @@ export function inspector(a: Editor, w: Widgets) {
     heading("Studio");
     scene("fill", "Fill");
     scene("rim", "Edge light");
-    scene("shadow", "Shadows");
-    scene("exposure", "Exposure");
+    if (!a.display) {
+      scene("shadow", "Shadows");
+      scene("exposure", "Exposure");
+    }
     picker(s, "bg", "Backdrop");
   }
-  if (tab >= 2 && (a.inspect < 100 || a.isolate)) {
+  if (!a.display && tab >= 2 && (a.inspect > 0 || a.isolate)) {
     button(x, y, width, 28, "Show full coat", () => {
       a.isolate = false;
-      a.inspect = 100;
+      a.inspect = 0;
     });
     y += 32;
   }
   bounds();
-  a.maxScroll = Math.max(0, y + a.scroll + 14 - 720);
+  a.maxScroll = Math.max(0, y + a.scroll + 14 - 658);
   if (a.scroll > a.maxScroll) {
     a.scroll = a.maxScroll;
     a.reflow = true;
   }
   if (a.maxScroll) {
-    const h = (604 * 604) / (604 + a.maxScroll);
-    box(a.width - 6, 106 + (a.scroll / a.maxScroll) * (604 - h), 3, h, "#52646c", 2);
+    const h = (528 * 528) / (528 + a.maxScroll);
+    box(a.panel - 9, 120 + (a.scroll / a.maxScroll) * (528 - h), 3, h, accent, 2, 0, 0.36);
     const max = a.maxScroll;
     hit(
-      a.width - 11,
-      100,
-      11,
-      614,
-      (_, my) => (a.scroll = clamp((my - 106 - h / 2) / (604 - h)) * max),
+      a.panel - 16,
+      111,
+      16,
+      547,
+      (_, my) => (a.scroll = clamp((my - 120 - h / 2) / (528 - h)) * max),
       true,
     );
   }

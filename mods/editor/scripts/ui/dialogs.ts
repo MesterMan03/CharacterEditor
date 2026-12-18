@@ -16,7 +16,7 @@ export function dialog(a: Editor, w: Widgets) {
     Open: 410,
     Shortcuts: 365,
     "Discard edits?": 186,
-    "Save swatch": 211,
+    "Save project": 211,
     "Export PNG": 211,
   }[kind];
   const width = 400,
@@ -27,7 +27,7 @@ export function dialog(a: Editor, w: Widgets) {
   hit(x, y, width, h, () => {});
   box(x, y, width, h, paper, 13);
   box(x, y, width, h, edge, 13, 1);
-  text(kind, x + 22, y + 30, 17, ink, true);
+  text(kind === "Open" ? "Open project" : kind, x + 22, y + 30, 17, ink, true);
   button(x + 351, y + 15, 30, 30, "×", () => a.close(), "plain", 20);
   if (kind === "Settings") {
     box(x + 22, y + 56, 356, 1, edge);
@@ -98,15 +98,15 @@ export function dialog(a: Editor, w: Widgets) {
     button(x + 254, y + 252, 124, 36, "Apply color", valid ? () => a.applyColor() : null, "solid");
   } else if (kind === "Open") {
     const files = d.names.slice(d.page * 7, d.page * 7 + 7);
-    if (!files.length) text("No saved swatches yet", x + 22, y + 91, 14, mute);
-    files.forEach((s, i) =>
-      button(x + 22, y + 60 + i * 36, 356, 31, s.slice(0, 45), () => a.open(s)),
-    );
+    if (!files.length) text("No saved projects yet", x + 22, y + 91, 14, mute);
+    for (const [i, s] of files.entries()) {
+      button(x + 22, y + 60 + i * 36, 356, 31, s.slice(0, 45), () => a.open(s));
+    }
     if (d.names.length > 7) {
       button(x + 22, y + 319, 42, 24, "<", d.page ? () => d.page-- : null);
       button(x + 72, y + 319, 42, 24, ">", d.page * 7 + 7 < d.names.length ? () => d.page++ : null);
     }
-    text("Import v1 JSON by copying it into", x + 22, y + 361, 12, mute);
+    text("Copy project or swatch JSON files into", x + 22, y + 361, 12, mute);
     text(
       "%LOCALAPPDATA% / Whatever / character_editor / editor / swatches",
       x + 22,
@@ -116,7 +116,7 @@ export function dialog(a: Editor, w: Widgets) {
     );
   } else if (kind === "Discard edits?") {
     wrap(
-      "This replaces the open swatch. Save a copy first to keep your current work.",
+      "This will replace your current edits. Save a copy first to keep your work.",
       x + 22,
       y + 68,
       346,
@@ -139,7 +139,7 @@ export function dialog(a: Editor, w: Widgets) {
       box(x + 22, ty + 16, 356, 1, edge);
     });
     wrap(
-      "Paint roots in Top view for precise markings. For smoother camera motion, enable reduced editing quality in Settings.",
+      "F frames the mesh. H hides the controls. In Anatomy, R restores the square and Esc cancels a drag.",
       x + 22,
       y + 279,
       352,
@@ -151,7 +151,11 @@ export function dialog(a: Editor, w: Widgets) {
     text(d.ext, x + 366, y + 74, 12, mute, false, 1);
     const replace = d.confirm === d.value.trim() + d.ext;
     text(
-      replace ? "That file exists. Replace it?" : "Type a name and press Enter to save.",
+      replace
+        ? "That file exists. Replace it?"
+        : kind === "Export PNG"
+          ? "Save the view without the controls."
+          : "Save your mesh and coat together. Press Enter to save.",
       x + 22,
       y + 119,
       12,

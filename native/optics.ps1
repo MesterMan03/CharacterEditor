@@ -18,5 +18,5 @@ Get-Content (Join-Path $dir 'stderr.txt') -Tail 10
 $p.Refresh()
 if ($p.ExitCode -or (Select-String -Path (Join-Path $dir '*.txt') -Pattern 'ERROR|panicked' -Quiet)) {throw 'Optics test failed'}
 $files = Get-ChildItem -LiteralPath $storage -Recurse -Filter '*.png'
-if ($files.Count -ne 7) {throw 'Expected seven coat exports'}
+if ($files.Count -ne 9) {throw 'Expected nine coat exports'}
 $files | Select-Object Name,Length

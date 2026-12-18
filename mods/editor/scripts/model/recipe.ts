@@ -1,3 +1,4 @@
+import { type Sheet, validateSheet } from "./sheet.ts";
 import { PI } from "../math.ts";
 export const count = 131072,
   stride = 20,
@@ -5,12 +6,12 @@ export const count = 131072,
   grid = 48,
   layerNames = ["All", "Underfur", "Awn", "Guard"];
 export const defaults = () => ({
-  side: 25,
-  length: 100,
-  thickness: 79,
-  density: 95,
+  lengthMm: 100,
+  diameterUm: 837.4,
+  tipUm: 10.6 * 79 * (1 - 0.84),
+  // Target base fibers per square metre. V2 stored this for a unit tile.
+  guides: Math.round(count * 0.95),
   variation: 68,
-  taper: 84,
   rough: 60,
   sheen: 54,
   trans: 34,
@@ -82,12 +83,11 @@ export function touchCost(o: Stroke) {
       );
 }
 export const limits = {
-  side: [10, 100],
-  length: [5, 180],
-  thickness: [15, 220],
-  density: [0, 100],
+  lengthMm: [1, 450],
+  diameterUm: [10, 4000],
+  tipUm: [0, 4000],
+  guides: [0, count],
   variation: [0, 150],
-  taper: [0, 100],
   rough: [0, 100],
   sheen: [0, 150],
   trans: [0, 150],
@@ -100,14 +100,52 @@ export const limits = {
   shadow: [0, 100],
 } satisfies Record<string, [number, number]>;
 export function validate(data: unknown): Recipe {
-  const obj = data as Recipe;
+  let obj = data as Recipe;
+  // Import the old swatch calibration once. Existing strokes already carry
+  // their original normalized cut length and projection.
+  if ((data as { version?: number })?.version === 1) {
+    const old = data as {
+      scene: { side: number; length: number; thickness: number; density: number; taper: number };
+    };
+    const { side, length, thickness, density, taper, ...other } = old.scene;
+    if (
+      ![
+        [side, 10, 100],
+        [length, 5, 180],
+        [thickness, 15, 220],
+        [density, 0, 100],
+        [taper, 0, 100],
+      ].every(([n, min, max]) => Number.isFinite(n) && n >= min && n <= max)
+    )
+      throw Error("Invalid legacy dimensions");
+    const diameterUm = 10.6 * thickness * (25 / side) ** 0.44;
+    obj = {
+      ...obj,
+      version: 2,
+      scene: {
+        ...defaults(),
+        ...other,
+        lengthMm: (25 * length) / side,
+        diameterUm,
+        tipUm: diameterUm * (1 - taper * 0.01),
+        guides: Math.round(count * density * 0.01),
+      },
+      palette: {
+        ...obj.palette,
+        clip: (obj.palette.clip * length) / side,
+        bandA: (obj.palette.bandA * length) / (4 * side),
+        bandB: (obj.palette.bandB * length) / (4 * side),
+        fade: (obj.palette.fade * length) / (4 * side),
+      },
+    };
+  }
   const assert = (x: unknown) => {
       if (!x) throw Error("Unsupported or damaged swatch");
     },
     num = (v: number, l: number, h: number) => assert(Number.isFinite(v) && v >= l && v <= h),
     color = (s: unknown) => assert(typeof s === "string" && /^#[a-fA-F0-9]{6}$/.test(s)),
     checkBrush = (b: Brush) => {
-      num(b.size, 1, 45);
+      num(b.size, 0.5, 45);
       num(b.strength, 1, 100);
       num(b.hard, 0, 100);
       for (let t of ["pressure", "mirrorX", "mirrorY"] as const) assert(typeof b[t] === "boolean");
@@ -115,11 +153,11 @@ export function validate(data: unknown): Recipe {
   function options(r: Pigment) {
     num(r.coat, 0, 3);
     assert(Number.isInteger(r.coat));
-    num(r.bandA, 0, 100);
-    num(r.bandB, 1, 100);
-    num(r.fade, 0, 40);
+    num(r.bandA, 0, 450);
+    num(r.bandB, 0.01, 450);
+    num(r.fade, 0, 180);
     num(r.pepper, 1, 100);
-    num(r.clip, 1, 120);
+    num(r.clip, 0.001, 54000);
     num(r.dragAngle, -80, 80);
     color(r.pigment);
     assert(
@@ -137,13 +175,19 @@ export function validate(data: unknown): Recipe {
       prev = p[0];
     }
   }
-  assert(obj.format === "whatever-fur-swatch" && obj.version === 1 && Number.isInteger(obj.preset));
+  assert(obj.format === "whatever-fur-swatch" && obj.version === 2 && Number.isInteger(obj.preset));
   num(obj.preset, 0, presets.length - 1);
   for (let [k, range] of Object.entries(limits)) num(obj.scene[k as keyof typeof limits], ...range);
   for (let k of ["back", "tint", "bg"] as const) color(obj.scene[k]);
+  assert(obj.scene.tipUm <= obj.scene.diameterUm && Number.isInteger(obj.scene.guides));
   const c = obj.camera;
   num(c.yaw, 0, 360);
-  num(c.tilt, 5, 90);
+  num(c.tilt, -90, 90);
+  if (obj.sheet !== undefined) validateSheet(obj.sheet);
+  if (obj.brushSheets !== undefined) {
+    assert(Array.isArray(obj.brushSheets));
+    for (const shape of obj.brushSheets) validateSheet(shape);
+  }
   num(c.zoom, 0.01, 7);
   num(c.x, -3, 3);
   num(c.y, -3, 3);
@@ -168,17 +212,29 @@ export function validate(data: unknown): Recipe {
       const p = o.projection;
       assert(p && !o.fill);
       num(p.yaw, 0, 360);
-      num(p.tilt, 5, 90);
+      num(p.tilt, -90, 90);
+      if (p.sheet !== undefined) validateSheet(p.sheet);
+      if (p.sheetIndex !== undefined) {
+        assert(p.sheet === undefined && Number.isSafeInteger(p.sheetIndex));
+        num(p.sheetIndex, 0, obj.brushSheets?.length ?? 0);
+      }
       num(p.ox, -5000, 5000);
       num(p.oy, -5000, 5000);
       num(p.distance, 2, 400);
       num(p.tip, 0, 1);
+      if (p.inspectMm !== undefined) num(p.inspectMm, 0, 500);
       num(p.lengthScale, 0, 0.02);
       num(p.density, 0, 1);
+      if (p.areaDensity !== undefined) assert(typeof p.areaDensity === "boolean");
       num(p.height, 0, 2);
     }
     checkBrush(o.brush);
     options(o);
+    if (o.mmPerUnit !== undefined) {
+      assert(["Band", "Tips", "Roots"].includes(o.tool));
+      num(o.mmPerUnit, 0.04, 18);
+    }
+    if (o.tool === "Band") assert(o.bandB > o.bandA);
     assert(Array.isArray(o.points) && o.points.length >= 1 && (!o.fill || o.points.length === 1));
     for (let p of o.points) {
       assert(Array.isArray(p) && p.length === 5);
@@ -196,6 +252,7 @@ export function parseRecipe(text: string) {
 export type RampStop = [position: number, color: string, hard: boolean];
 export type Camera = { yaw: number; tilt: number; zoom: number; x: number; y: number };
 export type Brush = {
+  /** Brush radius in centimetres. */
   size: number;
   strength: number;
   hard: number;
@@ -218,17 +275,25 @@ export type Palette = Pigment & { groom: keyof typeof gtools; dye: keyof typeof 
 export type Tool = Palette["groom" | "dye"];
 export type Point = [x: number, z: number, dx: number, dz: number, pressure: number];
 export type Projection = {
+  sheet?: Sheet;
+  areaDensity?: boolean;
+  // File representation only. Zero is the final shape, higher values index
+  // earlier shapes needed to reproduce strokes made before reshaping.
+  sheetIndex?: number;
   yaw: number;
   tilt: number;
   ox: number;
   oy: number;
   distance: number;
   tip: number;
+  inspectMm?: number;
   lengthScale: number;
   density: number;
   height: number;
 };
 export type Stroke = Pigment & {
+  // Absent in legacy dye strokes, whose masks use normalized coordinates.
+  mmPerUnit?: number;
   projection?: Projection;
   kind: "groom" | "dye";
   tool: Tool;
@@ -238,7 +303,9 @@ export type Stroke = Pigment & {
 };
 export interface Recipe {
   format: "whatever-fur-swatch";
-  version: 1;
+  version: 2;
+  sheet?: Sheet;
+  brushSheets?: Sheet[];
   preset: number;
   scene: ReturnType<typeof defaults>;
   camera: Camera;
