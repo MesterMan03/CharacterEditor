@@ -43,13 +43,14 @@ export function widgets(a: Editor, paint: Painter) {
     const hover = enabled && hit(x, y, w, h, run);
     const on = style === "on",
       solid = style === "solid";
-    const bg = solid ? (hover ? "#ffc499" : accent) : on ? "#533d32" : hover ? "#35444c" : control;
-    if (style !== "plain" || hover) box(x, y, w, h, bg, 6);
-    if (on) box(x, y, w, h, "#bc805d", 6, 1);
+    const bg = solid ? (hover ? "#eadfff" : accent) : on ? "#736195" : hover ? "#635a78" : control;
+    if (style !== "plain" || hover)
+      box(x, y, w, h, bg, 6, 0, solid ? 1 : on ? 0.54 : hover ? 0.68 : 0.72);
+    if (on) box(x, y, w, h, accent, 6, 1, 0.58);
     const color = !enabled
-      ? "#64757e"
+      ? "#85808f"
       : solid
-        ? "#221c19"
+        ? "#261933"
         : on
           ? accent
           : style === "plain" && !hover
@@ -70,7 +71,7 @@ export function widgets(a: Editor, paint: Painter) {
     gap = 5,
   ) {
     const bw = (w - gap * (cols - 1)) / cols;
-    labels.forEach((s, i) =>
+    for (const [i, s] of labels.entries()) {
       button(
         x + (i % cols) * (bw + gap),
         y + Math.floor(i / cols) * (h + gap),
@@ -80,8 +81,8 @@ export function widgets(a: Editor, paint: Painter) {
         () => change(i),
         i === selected ? "on" : "",
         12,
-      ),
-    );
+      );
+    }
     return Math.ceil(labels.length / cols) * (h + gap);
   }
   function slider(
@@ -110,9 +111,10 @@ export function widgets(a: Editor, paint: Painter) {
       true,
       visual,
     );
-    box(ox, y + 12, len, 4, "#414e55", 2);
-    box(ox, y + 12, len * f, 4, accent, 2);
-    ring(ox + len * f, y + 14, hot ? 6 : 5, hot ? 6 : 5, hot ? ink : accent);
+    box(ox, y + 12.5, len, 3, "#666171", 1.5, 0, 0.72);
+    paint.gradient(ox, y + 12.5, len * f, 3, "#9069e3", accent, 0.82, 1, 1.5);
+    ring(ox + len * f, y + 14, hot ? 10 : 8, 8, accent, 0, hot ? 0.18 : 0.08);
+    ring(ox + len * f, y + 14, hot ? 6.5 : 5.5, 5, hot ? ink : accent);
     text(label ?? Math.round(n) + unit, x + w, y + 14, 12, mute, false, 1);
   }
   function check(
@@ -124,7 +126,7 @@ export function widgets(a: Editor, paint: Painter) {
     change: (v: boolean) => void,
   ) {
     const hot = hit(x, y, w, 24, () => change(!on));
-    box(x, y + 5, 14, 14, on ? mint : hot ? ink : "#66767c", 4, on ? 0 : 1);
+    box(x, y + 5, 14, 14, on ? mint : hot ? ink : "#878296", 4, on ? 0 : 1);
     if (on) {
       line(x + 3, y + 12, x + 6, y + 15, bar);
       line(x + 6, y + 15, x + 11, y + 9, bar);

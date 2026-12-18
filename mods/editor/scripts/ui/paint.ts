@@ -1,14 +1,14 @@
 import { Scene, BuiltInComponents as C, type Entity } from "@whatever-engine/api";
 import { rgb } from "../math.ts";
 
-export const ink = "#f3f5f6",
-  mute = "#9caeb7",
-  accent = "#ffb27b",
-  mint = "#91daca",
-  paper = "#192126",
-  bar = "#131a1e",
-  control = "#253036",
-  edge = "#354248";
+export const ink = "#f9f8fe",
+  mute = "#c1becd",
+  accent = "#d8c4ff",
+  mint = "#cfc0ff",
+  paper = "#25232f",
+  bar = "#181721",
+  control = "#373542",
+  edge = "#565263";
 
 type RGBA = [number, number, number, number];
 const colors = new Map<string, RGBA>();
@@ -96,7 +96,7 @@ export function paint() {
     w: number,
     h: number,
     c: string,
-    _radius = 0,
+    radius = 0,
     stroke = 0,
     alpha = 1,
   ) {
@@ -106,14 +106,45 @@ export function paint() {
       w,
       h,
       stroke
-        ? { border: tint(c, alpha), borderWidth: stroke * fit }
-        : { background: tint(c, alpha) },
+        ? { cornerRadius: radius * fit, border: tint(c, alpha), borderWidth: stroke * fit }
+        : { cornerRadius: radius * fit, background: tint(c, alpha) },
     );
   }
-  function ring(x: number, y: number, r: number, _ry: number, c: string, stroke = 0) {
+  function gradient(
+    x: number,
+    y: number,
+    w: number,
+    h: number,
+    left: string,
+    right: string,
+    alpha = 1,
+    end = 1,
+    radius = 0,
+  ) {
+    draw(x, y, w, h, {
+      cornerRadius: radius * fit,
+      background: tint(left, alpha),
+      backgroundEnd: tint(right, end),
+    });
+  }
+  function paths(
+    x: number,
+    y: number,
+    w: number,
+    h: number,
+    lines: [number, number][][],
+    c: string,
+    t = 1.55,
+    alpha = 1,
+  ) {
+    draw(x, y, w, h, { paths: lines, strokeWidth: t * fit, color: tint(c, alpha) });
+  }
+  function ring(x: number, y: number, r: number, _ry: number, c: string, stroke = 0, alpha = 1) {
     draw(x - r, y - r, 2 * r, 2 * r, {
       circle: true,
-      ...(stroke ? { border: tint(c), borderWidth: stroke * fit } : { background: tint(c) }),
+      ...(stroke
+        ? { border: tint(c, alpha), borderWidth: stroke * fit }
+        : { background: tint(c, alpha) }),
     });
   }
   function line(x: number, y: number, x2: number, y2: number, c: string, t = 1.6) {
@@ -123,8 +154,24 @@ export function paint() {
       box(Math.min(x, x2) - t / 2, Math.min(y, y2) - t / 2, Math.abs(dx) + t, Math.abs(dy) + t, c);
       return;
     }
-    const n = Math.ceil(Math.hypot(dx, dy) / Math.max(1, t));
-    for (let i = 0; i <= n; i++) ring(x + (dx * i) / n, y + (dy * i) / n, t * 0.61, t * 0.61, c);
+    const px = Math.min(x, x2) - t,
+      py = Math.min(y, y2) - t;
+    const w = Math.abs(dx) + 2 * t,
+      h = Math.abs(dy) + 2 * t;
+    paths(
+      px,
+      py,
+      w,
+      h,
+      [
+        [
+          [(x - px) / w, (y - py) / h],
+          [(x2 - px) / w, (y2 - py) / h],
+        ],
+      ],
+      c,
+      t,
+    );
   }
   function text(
     str: string,
@@ -137,12 +184,13 @@ export function paint() {
   ) {
     str = String(str);
     const w = Math.ceil(measure(str, size, bold) * 1.28 + 8);
-    draw(x - w * align, y - size * 0.61, w, size * 1.42, {
+    draw(x - w * align, y - size * 0.625, w, size * 1.48, {
       text: str,
+      font: bold ? "editor://fonts/Inter-Bold.ttf" : "editor://fonts/Inter-Regular.ttf",
       fontSize: size * fit,
       color: tint(color),
       align: align === 1 ? "right" : align === 0.5 ? "center" : "left",
-      letterSpacing: bold ? 0.15 * fit : 0,
+      letterSpacing: size >= 20 ? -0.48 * fit : 0,
     });
   }
   function finish() {
@@ -154,6 +202,6 @@ export function paint() {
         pool[i].key = "";
       }
   }
-  return { start, clip, text, box, line, ring, finish };
+  return { start, clip, text, box, line, ring, gradient, paths, finish };
 }
 export type Painter = ReturnType<typeof paint>;
