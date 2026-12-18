@@ -1,0 +1,12 @@
+[assets]
+root = "assets"
+
+[mod]
+description = "Editable strand material workbench"
+id = "core"
+name = "Character Editor"
+sides = ["client"]
+version = "0.1.0"
+
+[script]
+client = "scripts/client.ts"

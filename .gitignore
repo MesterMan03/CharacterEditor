@@ -1,0 +1,21 @@
+# Whatever SDK, project builds and local benchmark runs
+.whatever/
+builds/
+.bench/
+
+# Browser bundles, exported fixtures and tooling caches
+/fur-lab/dist/
+node_modules/
+*.tsbuildinfo
+__pycache__/
+*.pyc
+.venv/
+
+# Machine-specific files
+.env
+.env.*
+!.env.example
+*.log
+Thumbs.db
+Desktop.ini
+.DS_Store

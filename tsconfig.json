@@ -1,0 +1,19 @@
+{
+  "extends": "./.whatever/tsconfig.sdk.json",
+  "compilerOptions": {
+    "allowImportingTsExtensions": true,
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "noEmit": true,
+    "resolveJsonModule": true,
+    "skipLibCheck": true,
+    "strict": true,
+    "target": "ESNext",
+    "noUnusedLocals": true,
+    "noUnusedParameters": true
+  },
+  "include": [
+    "mods/core/scripts/**/*.ts",
+    "native/bench/**/*.ts"
+  ]
+}

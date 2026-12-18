@@ -1,0 +1,47 @@
+import { Engine } from "@whatever-engine/api";
+import { workbench } from "../../mods/core/scripts/app.ts";
+import { uiCases } from "./ui-suite.ts";
+
+const { frame, editor: e } = workbench();
+let next = 0,
+  i = 0;
+Engine.on("tick", () => {
+  const { name, frames, warmup, height } = uiCases[next];
+  let p: import("../../mods/core/scripts/editor/controls.ts").Pointer = {
+      x: 200,
+      y: 40,
+      inside: false,
+    },
+    keys = new Set<string>();
+  const click = (x: number, y: number) => ({
+    x,
+    y,
+    inside: true,
+    down: false,
+    pressed: true,
+    released: true,
+  });
+  if (name === "Settings" && !i) p = click(947, 26);
+  if (name === "Enable" && !i) p = click(480, 327);
+  if (name === "Done" && !i) p = click(765, 437);
+  if (name === "Preview")
+    p = { x: 340 + i * 3, y: 352 + Math.sin(i / 15) * 42, inside: true, down: true, pressed: !i };
+  if (name === "Settled") p = { x: 536, y: 310, inside: true };
+  if (name === "Color" && !i) p = click(1073, 74);
+  if (name === "Light" && !i) p = click(1240, 74);
+  if (name === "Fibers" && !i) p = click(1160, 74);
+  if (name === "Fine" && !i) p = click(908, 89);
+  if (name === "Export" && !i) {
+    e.gpu.exportPng("swatches/graphics-test.png");
+  }
+  frame(1 / 120, 1280, height / 720, p, keys, 1);
+  if (name === "Preview" && !e.preview) throw Error("Editing did not enter preview");
+  // The release tick carries the last brush motion. 20 more ticks at 120 Hz cross 160 ms.
+  const shouldPreview = i < 20;
+  if (name === "Settled" && e.preview !== shouldPreview) throw Error("Incorrect preview timeout");
+  if (name === "Groom" && e.adaptive) throw Error("Unexpected default quality reduction");
+  if (++i === frames + warmup) {
+    next++;
+    i = 0;
+  }
+});

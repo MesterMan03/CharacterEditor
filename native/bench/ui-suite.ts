@@ -1,0 +1,21 @@
+export const uiCases = [
+  "Groom",
+  "Settings",
+  "Enable",
+  "Done",
+  "Preview",
+  "Settled",
+  "Color",
+  "Light",
+  "Fibers",
+  "Fine",
+  "Export",
+  "Large",
+  "Small",
+].map((name) => ({
+  name,
+  width: name === "Large" ? 3840 : name === "Small" ? 1280 : 1600,
+  height: name === "Large" ? 2160 : name === "Small" ? 720 : 900,
+  warmup: name === "Preview" ? 6 : name === "Settled" ? 19 : 0,
+  frames: name === "Preview" ? 60 : name === "Settled" ? 6 : 3,
+}));

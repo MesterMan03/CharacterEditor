@@ -1,0 +1,177 @@
+{
+  "renderer": "ANGLE (NVIDIA, NVIDIA GeForce GTX 1660 Ti (0x00002182) Direct3D11 vs_5_0 ps_5_0, D3D11)",
+  "browser": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/159.0.0.0 Safari/537.36 Edg/159.0.0.0",
+  "width": 1024,
+  "height": 800,
+  "dpr": 1,
+  "samples": 4,
+  "warmup": 6,
+  "measured": 60,
+  "checks": {
+    "Red fox Draft": {
+      "pixels": 819200,
+      "changed": 0,
+      "maxDelta": 0
+    },
+    "Red fox Studio": {
+      "pixels": 819200,
+      "changed": 0,
+      "maxDelta": 0
+    },
+    "Red fox Fine": {
+      "pixels": 1470784,
+      "changed": 0,
+      "maxDelta": 0
+    },
+    "Silver fox": {
+      "pixels": 819200,
+      "changed": 0,
+      "maxDelta": 0
+    },
+    "Arctic white": {
+      "pixels": 819200,
+      "changed": 0,
+      "maxDelta": 0
+    },
+    "Striped tabby": {
+      "pixels": 819200,
+      "changed": 0,
+      "maxDelta": 0
+    },
+    "Faux plush": {
+      "pixels": 819200,
+      "changed": 0,
+      "maxDelta": 0
+    },
+    "Undyed pile": {
+      "pixels": 819200,
+      "changed": 0,
+      "maxDelta": 0
+    },
+    "Moonrise": {
+      "pixels": 819200,
+      "changed": 0,
+      "maxDelta": 0
+    },
+    "Moonrise side, partial guard": {
+      "pixels": 819200,
+      "changed": 0,
+      "maxDelta": 0
+    },
+    "Plush top": {
+      "pixels": 819200,
+      "changed": 0,
+      "maxDelta": 0
+    },
+    "Plush curl": {
+      "pixels": 819200,
+      "changed": 0,
+      "maxDelta": 0
+    },
+    "Plush band": {
+      "pixels": 819200,
+      "changed": 0,
+      "maxDelta": 0
+    }
+  },
+  "timings": {
+    "Draft orbit": {
+      "original": {
+        "medianMs": 2.75,
+        "p95Ms": 4
+      },
+      "extracted": {
+        "medianMs": 2.75,
+        "p95Ms": 3.5
+      }
+    },
+    "Studio orbit": {
+      "original": {
+        "medianMs": 5.1,
+        "p95Ms": 6.5
+      },
+      "extracted": {
+        "medianMs": 4.9,
+        "p95Ms": 6.1
+      }
+    },
+    "Fine orbit": {
+      "original": {
+        "medianMs": 10.2,
+        "p95Ms": 12.1
+      },
+      "extracted": {
+        "medianMs": 10,
+        "p95Ms": 12.2
+      }
+    },
+    "Studio light": {
+      "original": {
+        "medianMs": 6.3,
+        "p95Ms": 7.1
+      },
+      "extracted": {
+        "medianMs": 5.95,
+        "p95Ms": 6.8
+      }
+    },
+    "Studio groom": {
+      "original": {
+        "medianMs": 9,
+        "p95Ms": 10.3
+      },
+      "extracted": {
+        "medianMs": 8.7,
+        "p95Ms": 10.7
+      }
+    },
+    "Studio dye": {
+      "original": {
+        "medianMs": 14.25,
+        "p95Ms": 15.6
+      },
+      "extracted": {
+        "medianMs": 14.35,
+        "p95Ms": 15.5
+      }
+    }
+  },
+  "counts": {
+    "initial": {
+      "strands": 2,
+      "surfaces": 2,
+      "roots": 1,
+      "dye": 1
+    },
+    "orbit": {
+      "strands": 1,
+      "surfaces": 2,
+      "roots": 0,
+      "dye": 0
+    },
+    "power": {
+      "strands": 1,
+      "surfaces": 2,
+      "roots": 0,
+      "dye": 0
+    },
+    "light": {
+      "strands": 2,
+      "surfaces": 2,
+      "roots": 0,
+      "dye": 0
+    },
+    "dye": {
+      "strands": 1,
+      "surfaces": 2,
+      "roots": 0,
+      "dye": 1
+    },
+    "groom": {
+      "strands": 2,
+      "surfaces": 2,
+      "roots": 1,
+      "dye": 0
+    }
+  }
+}

@@ -1,0 +1,5 @@
+[game]
+id = "character_editor"
+name = "Character Editor"
+default_mode = "client"
+tick_rate = 120

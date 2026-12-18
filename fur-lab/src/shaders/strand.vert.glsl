@@ -1,0 +1,51 @@
+#version 300 es
+precision highp float;
+layout(location=5) in float strandIndex;
+layout(location=0) in vec4 root;
+layout(location=1) in vec4 groom;
+layout(location=2) in vec4 lockData;
+layout(location=3) in vec4 material;
+layout(location=4) in vec4 rng;
+uniform vec3 right, up, eye;
+uniform vec2 size, center;
+uniform float span, scaleLen, width, density, taper, steps;
+uniform float solo,tipLimit;
+out vec3 pos;
+out vec3 tangent;
+out float t;
+flat out int id;
+flat out float varyTone;
+out float lateral;
+const float PI=3.14159265;
+void main(){
+ id=gl_InstanceID;varyTone=material.x;
+ if((solo>0.5 && abs(solo-1.-root.w)>.1)||material.z>min(1.,material.y*density)){gl_Position=vec4(3,3,3,1);return;}
+ t=tipLimit*float(int(strandIndex)/2)/steps;
+ lateral=float(int(strandIndex)%2)*2.-1.;
+ vec2 slope=groom.xy;
+ float m=length(slope);
+ float len=root.z*scaleLen;
+ float angle=atan(m);
+ vec2 dir=slope/max(m,.0001);
+ vec2 side=vec2(-dir.y,dir.x);
+ float seed=lockData.w;
+ float f=3.14159*(1.15+rng.w*.85);
+ float a=seed+f*t,b=seed*3.+t*13.;
+ float w1=groom.z*.212,w2=groom.w*.076;
+ vec2 drift=w1*(vec2(sin(a),cos(a))-vec2(sin(seed),cos(seed)))+w2*t*vec2(cos(b),sin(b));
+ vec2 dd=w1*f*vec2(cos(a),-sin(a))+w2*(vec2(cos(b),sin(b))+t*13.*vec2(-sin(b),cos(b)));
+ float bend=sin(angle),h=cos(angle);
+ float bow=.36*bend;
+ vec2 delta=lockData.yz*lockData.x*min(1.,len*9.);
+ vec2 xz=root.xy+len*(dir*bend*t*(.69+.31*t)+drift)+delta*t*t;
+ float height=len*t*(h+bow*(1.-t));
+ vec2 dp=len*(dir*bend*(.69+.62*t)+dd)+delta*(2.*t);
+ tangent=normalize(vec3(dp.x,len*(h+bow*(1.-2.*t)),dp.y));
+ pos=vec3(xz.x,height,xz.y);
+ vec2 pv=vec2(dot(pos,right),dot(pos,up));
+ vec2 tg=vec2(dot(tangent,right),dot(tangent,up));
+ float thick=max(.62,width*material.w*(1.-taper*pow(t,2.1))*span);
+ vec2 offset=vec2(-tg.y,tg.x)/max(.0001,length(tg))*lateral*.5*thick;
+ vec2 xy=((pv*span+offset+center)/size)*2.-1.;
+ gl_Position=vec4(xy,-.57*dot(pos,eye),1.);
+}

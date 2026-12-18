@@ -1,0 +1,237 @@
+import { PI } from "../math.ts";
+export const count = 131072,
+  stride = 20,
+  slots = 32,
+  grid = 48,
+  layerNames = ["All", "Underfur", "Awn", "Guard"];
+export const defaults = () => ({
+  side: 25,
+  length: 100,
+  thickness: 79,
+  density: 95,
+  variation: 68,
+  taper: 84,
+  rough: 60,
+  sheen: 54,
+  trans: 34,
+  back: "#4a3830",
+  az: -48,
+  alt: 42,
+  power: 117,
+  fill: 38,
+  rim: 50,
+  exposure: 0,
+  tint: "#fff1d9",
+  bg: "#343c44",
+  shadow: 66,
+});
+export const ramp1: RampStop[] = [
+  [0, "#50342d", false],
+  [36, "#c96428", false],
+  [70, "#f5a450", false],
+  [80, "#3b2927", true],
+  [96, "#ffefcb", true],
+  [100, "#fff5dc", false],
+];
+export const presets = [
+  "Red fox",
+  "Silver fox",
+  "Arctic white",
+  "Striped tabby",
+  "Faux plush",
+  "Undyed pile",
+];
+export const gtools = {
+  Comb: "Drag to lay fibers in the direction of your stroke. Repeated passes deepen the part.",
+  Lift: "Stand the pile up. This keeps the cut length and relaxes its lean.",
+  Flatten: "Press the pile down in the direction you drag. Use Lift to bring it back.",
+  Part: "Drag a line to brush fibers away from both sides of the stroke.",
+  Whorl: "Turn the pile around the brush center. Adjust the spin below to reverse the swirl.",
+  Pinch: "Pull the tips together at the center of the brush.",
+  Clump: "Bind nearby fibers into small locks, while keeping their roots in place.",
+  Separate: "Release the small locks produced by Clump.",
+  Curl: "Add a wave along the shaft. Inspect the shape from the side.",
+  Frizz: "Increase random bending and break up the surface.",
+  Smooth: "Relax curls, stray hairs and clumps. Direction and cut length stay intact.",
+  Cut: "Shorten hairs toward a length in millimeters. Shorter hairs stay as they are.",
+  Grow: "Extend hairs toward a length in millimeters. Longer hairs stay as they are.",
+  Thin: "Remove a stable subset of roots. Density does not flicker when the camera moves.",
+  Thicken: "Restore or increase the number of active roots in the stroke.",
+  Reset: "Restore the preset’s original grooming in this patch. Dye stays intact.",
+};
+export const ctools = {
+  Ramp: "Apply an editable root-to-tip color profile. A hard stop makes an abrupt change at its position.",
+  Solid: "Dye the whole fiber with one color. Fiber variation remains adjustable in Fibers.",
+  Roots: "Tint only the lower shaft. Part the fur to inspect the roots.",
+  Tips: "Tint the ends without changing the roots. Set the boundary below.",
+  Band: "Paint a ring on each shaft between two positions, with optional soft edges.",
+  Speckle: "Dye a stable, random fraction of individual hairs within your stroke.",
+  Sample:
+    "Tap the backing to pick the nearest active root in this layer at the selected shaft position.",
+  Restore: "Remove local dye and return to the original preset colors. Grooming stays intact.",
+};
+export const maxWork = 72000000;
+export function touchCost(o: Stroke) {
+  return o.fill
+    ? count
+    : Math.ceil(
+        count *
+          PI *
+          (o.brush.size / 100) ** 2 *
+          (o.brush.mirrorX ? 2 : 1) *
+          (o.brush.mirrorY ? 2 : 1),
+      );
+}
+export function cost(o: Stroke) {
+  return touchCost(o) * o.points.length;
+}
+export function work(ops: Stroke[]) {
+  return ops.reduce((a, o) => a + cost(o), 0);
+}
+export function pointCount(ops: Stroke[]) {
+  return ops.reduce((a, o) => a + o.points.length, 0);
+}
+export const limits = {
+  side: [10, 100],
+  length: [5, 180],
+  thickness: [15, 220],
+  density: [0, 100],
+  variation: [0, 150],
+  taper: [0, 100],
+  rough: [0, 100],
+  sheen: [0, 150],
+  trans: [0, 150],
+  az: [-180, 180],
+  alt: [2, 90],
+  power: [0, 300],
+  fill: [0, 180],
+  rim: [0, 200],
+  exposure: [-300, 300],
+  shadow: [0, 100],
+} satisfies Record<string, [number, number]>;
+export function validate(data: unknown): Recipe {
+  const obj = data as Recipe;
+  const assert = (x: unknown) => {
+      if (!x) throw Error("Unsupported or damaged swatch");
+    },
+    num = (v: number, l: number, h: number) => assert(Number.isFinite(v) && v >= l && v <= h),
+    color = (s: unknown) => assert(typeof s === "string" && /^#[a-fA-F0-9]{6}$/.test(s)),
+    checkBrush = (b: Brush) => {
+      num(b.size, 1, 45);
+      num(b.strength, 1, 100);
+      num(b.hard, 0, 100);
+      for (let t of ["pressure", "mirrorX", "mirrorY"] as const) assert(typeof b[t] === "boolean");
+    };
+  function options(r: Pigment) {
+    num(r.coat, 0, 3);
+    assert(Number.isInteger(r.coat));
+    num(r.bandA, 0, 100);
+    num(r.bandB, 1, 100);
+    num(r.fade, 0, 40);
+    num(r.pepper, 1, 100);
+    num(r.clip, 1, 120);
+    num(r.dragAngle, -80, 80);
+    color(r.pigment);
+    assert(
+      Array.isArray(r.ramp) &&
+        r.ramp.length >= 2 &&
+        r.ramp.length <= 10 &&
+        r.ramp[0][0] === 0 &&
+        r.ramp.at(-1)![0] === 100,
+    );
+    let prev = -1;
+    for (let p of r.ramp) {
+      assert(Array.isArray(p) && p.length === 3 && typeof p[2] === "boolean");
+      num(p[0], prev + 1, 100);
+      color(p[1]);
+      prev = p[0];
+    }
+  }
+  assert(obj.format === "whatever-fur-swatch" && obj.version === 1 && Number.isInteger(obj.preset));
+  num(obj.preset, 0, presets.length - 1);
+  for (let [k, range] of Object.entries(limits)) num(obj.scene[k as keyof typeof limits], ...range);
+  for (let k of ["back", "tint", "bg"] as const) color(obj.scene[k]);
+  const c = obj.camera;
+  num(c.yaw, 0, 360);
+  num(c.tilt, 5, 90);
+  num(c.zoom, 0.35, 7);
+  num(c.x, -3, 3);
+  num(c.y, -3, 3);
+  checkBrush(obj.brush);
+  options(obj.palette);
+  assert(
+    typeof obj.palette.groom === "string" &&
+      typeof obj.palette.dye === "string" &&
+      Object.hasOwn(gtools, obj.palette.groom) &&
+      Object.hasOwn(ctools, obj.palette.dye),
+  );
+  assert(Array.isArray(obj.strokes) && obj.strokes.length <= 2000);
+  for (let o of obj.strokes) {
+    assert(
+      ["groom", "dye"].includes(o.kind) &&
+        typeof o.tool === "string" &&
+        Object.hasOwn(o.kind === "dye" ? ctools : gtools, o.tool) &&
+        o.tool !== "Sample",
+    );
+    assert(typeof o.fill === "boolean" && (!o.fill || o.kind === "dye"));
+    checkBrush(o.brush);
+    options(o);
+    assert(
+      Array.isArray(o.points) && o.points.length >= 1 && o.points.length <= (o.fill ? 1 : 2500),
+    );
+    for (let p of o.points) {
+      assert(Array.isArray(p) && p.length === 5);
+      for (let m = 0; m < 4; m++) num(p[m], -1, 1);
+      num(p[4], 0, 1);
+    }
+  }
+  assert(work(obj.strokes) <= maxWork && pointCount(obj.strokes) <= 50000);
+  return obj;
+}
+
+export function parseRecipe(text: string) {
+  if (new TextEncoder().encode(text).byteLength > 12582912) throw Error("File too large");
+  return validate(JSON.parse(text));
+}
+
+export type RampStop = [position: number, color: string, hard: boolean];
+export type Camera = { yaw: number; tilt: number; zoom: number; x: number; y: number };
+export type Brush = {
+  size: number;
+  strength: number;
+  hard: number;
+  mirrorX: boolean;
+  mirrorY: boolean;
+  pressure: boolean;
+};
+export type Pigment = {
+  pigment: string;
+  ramp: RampStop[];
+  bandA: number;
+  bandB: number;
+  fade: number;
+  pepper: number;
+  coat: number;
+  dragAngle: number;
+  clip: number;
+};
+export type Palette = Pigment & { groom: keyof typeof gtools; dye: keyof typeof ctools };
+export type Tool = Palette["groom" | "dye"];
+export type Point = [x: number, z: number, dx: number, dz: number, pressure: number];
+export type Stroke = Pigment & {
+  kind: "groom" | "dye";
+  tool: Tool;
+  brush: Brush;
+  fill: boolean;
+  points: Point[];
+};
+export interface Recipe {
+  format: "whatever-fur-swatch";
+  version: 1;
+  preset: number;
+  scene: ReturnType<typeof defaults>;
+  camera: Camera;
+  brush: Brush;
+  palette: Palette;
+  strokes: Stroke[];
+}

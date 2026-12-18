@@ -1,0 +1,153 @@
+{
+  "Red fox": {
+    "groom": "46c5bfd93eb61c8c759d58ede2135691bd2a8dabe3e41a2fd00cc6da93f6c36a",
+    "dye": "fe1e4e41fde25bc07cab661ff55d48760d91eee27463e221baae67ec838081e2"
+  },
+  "Silver fox": {
+    "groom": "0b9da03423856111e5a131fa03d2d6ac2732f0299e6c7a926cda896bcf4039be",
+    "dye": "02dd7ba0e5d905e06c756984f526abfda5122844c2641d2ebfa2a78e2d1e42cd"
+  },
+  "Arctic white": {
+    "groom": "0877b8736ac9655f3ad31e3ec2bb38dcf6dca261660bf846e5dbb8a39c8ec04f",
+    "dye": "a87fff3bf6b5ee134819909cebb6d9c0a7ce3479e74a43fb86d31f368e6da8f3"
+  },
+  "Striped tabby": {
+    "groom": "80812f049ef7164e2e1dec780624e99c904652172ab30dc9829f343cc60ffe88",
+    "dye": "829955ea47c303e18ab89cddd7ee1ba6bf1dd001a668b04e0a681553562e66c6"
+  },
+  "Faux plush": {
+    "groom": "fa3e1cad2709e25762f51ad62f85018821b31d1e67d523796f25d4a63d06ee7a",
+    "dye": "06bd26f4b2091a9adf03aa81b90108fbb2995ab2aaf1739bd155abb6ea49bdf9"
+  },
+  "Undyed pile": {
+    "groom": "ecdb04feee402ae7db7dd21db3f650b802f7fdaa49df7324c72ea109973fca92",
+    "dye": "a87fff3bf6b5ee134819909cebb6d9c0a7ce3479e74a43fb86d31f368e6da8f3"
+  },
+  "Comb": {
+    "groom": "58baf23f63c603f77949a243c4316cd9c74fa48a5615997157cfb0e181d126d9",
+    "dye": "fe1e4e41fde25bc07cab661ff55d48760d91eee27463e221baae67ec838081e2"
+  },
+  "Lift": {
+    "groom": "407cd007ca553081b550e4b1db1cd35d12e42cd8fa63d61ca356974a9b3d2fb4",
+    "dye": "fe1e4e41fde25bc07cab661ff55d48760d91eee27463e221baae67ec838081e2"
+  },
+  "Flatten": {
+    "groom": "a1c249a870c66ba6c400a2acf7ff498fc6e36edf184b4a04ae6b46cf850fbc0e",
+    "dye": "fe1e4e41fde25bc07cab661ff55d48760d91eee27463e221baae67ec838081e2"
+  },
+  "Part": {
+    "groom": "a5467f7bbdc2b19e7b010c2d1bdcb5816e74c14689d516e065909bc78448f942",
+    "dye": "fe1e4e41fde25bc07cab661ff55d48760d91eee27463e221baae67ec838081e2"
+  },
+  "Whorl": {
+    "groom": "72449a527393d3d48704df779678805da66e1e60cbd367940c233b72623f444d",
+    "dye": "fe1e4e41fde25bc07cab661ff55d48760d91eee27463e221baae67ec838081e2"
+  },
+  "Pinch": {
+    "groom": "1efb7defc01c4feb61556bb7b388ce07886d2d3d3e2fd0722ddebb028795c97a",
+    "dye": "fe1e4e41fde25bc07cab661ff55d48760d91eee27463e221baae67ec838081e2"
+  },
+  "Clump": {
+    "groom": "9f7de6a7b854ea8a37bc711c9605640c3549a6e5fb1b2135525f5259b29383ce",
+    "dye": "fe1e4e41fde25bc07cab661ff55d48760d91eee27463e221baae67ec838081e2"
+  },
+  "Separate": {
+    "groom": "080fb3e602d2e4fbb78549942b30b0a61da607c26891e1d857c1c233bee88b6b",
+    "dye": "fe1e4e41fde25bc07cab661ff55d48760d91eee27463e221baae67ec838081e2"
+  },
+  "Curl": {
+    "groom": "4249762fcff1850ca0a92aa5182d1b1ffc81e2f0f04729d552c7e68d0c263ccd",
+    "dye": "fe1e4e41fde25bc07cab661ff55d48760d91eee27463e221baae67ec838081e2"
+  },
+  "Frizz": {
+    "groom": "387918788020d70e30cfff0bcb4a3e73f2c2de2277a6e2d799f73a0c8d05ddcd",
+    "dye": "fe1e4e41fde25bc07cab661ff55d48760d91eee27463e221baae67ec838081e2"
+  },
+  "Smooth": {
+    "groom": "4bef409fd3e7043848bfc7773effbfd1c6749a8b85b3b39e0e9c41ef7a271919",
+    "dye": "fe1e4e41fde25bc07cab661ff55d48760d91eee27463e221baae67ec838081e2"
+  },
+  "Cut": {
+    "groom": "7b8c0e115879fd64d4adba01dc8e69ce023b3feaab3df95188b0730fc4c47e3f",
+    "dye": "fe1e4e41fde25bc07cab661ff55d48760d91eee27463e221baae67ec838081e2"
+  },
+  "Grow": {
+    "groom": "7eb5f2179e3b2c81dcb22db6ff3ab8864689e2a237419bb191a3ad066253536a",
+    "dye": "fe1e4e41fde25bc07cab661ff55d48760d91eee27463e221baae67ec838081e2"
+  },
+  "Thin": {
+    "groom": "1cca8921dee0cf5e740bf7f169e719b43df5b5f504bddc7df96ce5626b79878d",
+    "dye": "fe1e4e41fde25bc07cab661ff55d48760d91eee27463e221baae67ec838081e2"
+  },
+  "Thicken": {
+    "groom": "deee7dea3179e628fe65a3851a22d4265e6897eac847ee7d1b19738672a4e359",
+    "dye": "fe1e4e41fde25bc07cab661ff55d48760d91eee27463e221baae67ec838081e2"
+  },
+  "Reset": {
+    "groom": "54555e6cbb6594369718d7c0b219043d42d0eae8962f0ba55c34f5348f104de5",
+    "dye": "fe1e4e41fde25bc07cab661ff55d48760d91eee27463e221baae67ec838081e2"
+  },
+  "sample": "#e68131",
+  "Ramp": {
+    "groom": "54555e6cbb6594369718d7c0b219043d42d0eae8962f0ba55c34f5348f104de5",
+    "dye": "ce310daf0d7c8801615aea006218caaa3c74a6564821600cfdca7093b1fbe565"
+  },
+  "Solid": {
+    "groom": "54555e6cbb6594369718d7c0b219043d42d0eae8962f0ba55c34f5348f104de5",
+    "dye": "6e53f57eef24eb5a4a11a9a6b0ae37b26f114e0a8bd3788dafca2887eb25f345"
+  },
+  "Roots": {
+    "groom": "54555e6cbb6594369718d7c0b219043d42d0eae8962f0ba55c34f5348f104de5",
+    "dye": "2c8ad3d9f61c3fa85bac63a8c2f138235b20f8a7645dc61f0d20621df7fefe16"
+  },
+  "Tips": {
+    "groom": "54555e6cbb6594369718d7c0b219043d42d0eae8962f0ba55c34f5348f104de5",
+    "dye": "a994237ee609542a6901926a7c4c068be955417973bfa020567809b754d0914b"
+  },
+  "Band": {
+    "groom": "54555e6cbb6594369718d7c0b219043d42d0eae8962f0ba55c34f5348f104de5",
+    "dye": "d02588cd30b3d1948b4d5ab0272e9f6569c5e20370336d9474ec43d6ec4cd25f"
+  },
+  "Speckle": {
+    "groom": "54555e6cbb6594369718d7c0b219043d42d0eae8962f0ba55c34f5348f104de5",
+    "dye": "573e21b1df3cef6f84389a4934f55be3e61808124360b7726c2f7d2cf865a721"
+  },
+  "Restore": {
+    "groom": "54555e6cbb6594369718d7c0b219043d42d0eae8962f0ba55c34f5348f104de5",
+    "dye": "407d655864978a8068a58e4acce3d78f5ead2e2180d597f9c564d76d5798cc94"
+  },
+  "fill": {
+    "groom": "54555e6cbb6594369718d7c0b219043d42d0eae8962f0ba55c34f5348f104de5",
+    "dye": "68827c20a262ab64ccc9aeee600f619169b95ca4a965de3aa45c6f95c538c70e"
+  },
+  "undo": {
+    "groom": "54555e6cbb6594369718d7c0b219043d42d0eae8962f0ba55c34f5348f104de5",
+    "dye": "407d655864978a8068a58e4acce3d78f5ead2e2180d597f9c564d76d5798cc94"
+  },
+  "redo": {
+    "groom": "54555e6cbb6594369718d7c0b219043d42d0eae8962f0ba55c34f5348f104de5",
+    "dye": "68827c20a262ab64ccc9aeee600f619169b95ca4a965de3aa45c6f95c538c70e"
+  },
+  "branch": {
+    "groom": "54555e6cbb6594369718d7c0b219043d42d0eae8962f0ba55c34f5348f104de5",
+    "dye": "dcecd799d5ae4e9e066f12e63a31096bbbdc6f339dfe1e82350740d4df204355"
+  },
+  "reload": {
+    "groom": "54555e6cbb6594369718d7c0b219043d42d0eae8962f0ba55c34f5348f104de5",
+    "dye": "dcecd799d5ae4e9e066f12e63a31096bbbdc6f339dfe1e82350740d4df204355"
+  },
+  "Moonrise": {
+    "groom": "2ec3cb9efcc524e2a4ef9929fd4d477e06285f9af55e327cd0e19ac8bf54dcda",
+    "dye": "ddb0cff843d1b7a5f8a63343f1e13bbc054129784006598b21fd73c98c0b6a91"
+  },
+  "Moonrise undo 9": {
+    "groom": "ecdb04feee402ae7db7dd21db3f650b802f7fdaa49df7324c72ea109973fca92",
+    "dye": "ed5cfe84eec61b8137aa6a2c349678cd74781740b26a51c48b34b9299619803d"
+  },
+  "Moonrise redo 9": {
+    "groom": "2ec3cb9efcc524e2a4ef9929fd4d477e06285f9af55e327cd0e19ac8bf54dcda",
+    "dye": "ddb0cff843d1b7a5f8a63343f1e13bbc054129784006598b21fd73c98c0b6a91"
+  },
+  "CPU -42": "cc8a96ac91f38704561f89c411c487bda8acab0d27d9f34d22e22265dcd8fc92",
+  "CPU 135": "5b6a2fbc7f92525cc88288b3e7ffd638e0c4be53c4c0607dc57df543969c66ab"
+}

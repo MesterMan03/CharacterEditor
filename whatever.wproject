@@ -1,0 +1,9 @@
+version = 1
+name = "Character Editor"
+id = "character_editor"
+mods = ["mods/core"]
+
+[build]
+company = "Mester"
+version = "0.1.0"
+script_vm = "jsc-trusted"
