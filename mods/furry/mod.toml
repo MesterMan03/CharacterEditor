@@ -1,0 +1,12 @@
+[mod]
+id = "furry"
+name = "Furry Studio Collection"
+description = "Body profiles and accessories for Furry characters"
+version = "0.1.0"
+sides = ["client"]
+
+[script]
+client = "scripts/client.ts"
+
+[dependencies]
+fur = "^0.1.0"

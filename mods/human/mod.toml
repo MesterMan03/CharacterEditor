@@ -1,0 +1,12 @@
+[mod]
+id = "human"
+name = "Human Studio Collection"
+description = "Body profiles and accessories for Human characters"
+version = "0.1.0"
+sides = ["client"]
+
+[script]
+client = "scripts/client.ts"
+
+[dependencies]
+fur = "^0.1.0"
