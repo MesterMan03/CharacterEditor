@@ -21,7 +21,13 @@ import {
 import { tiledLayout } from "../mods/editor/scripts/render/layout.ts";
 import { bakeSurface, surfaceWords } from "../mods/editor/scripts/render/bakeSurface.ts";
 import { mock } from "bun:test";
-mock.module("@whatever-engine/api", () => ({ Graphics: {}, Scene: {}, Engine: {} }));
+mock.module("@whatever-engine/api", () => ({
+  Graphics: {},
+  Scene: {},
+  Engine: {},
+  Message: { onNotification: () => () => {} },
+  Mods: { all: () => [] },
+}));
 const sdk = await import("../mods/fur/scripts/sdk.ts");
 mock.module("@mods/fur", () => sdk);
 const { detail, amplification } = await import("../mods/editor/scripts/render/lod.ts");
@@ -61,7 +67,11 @@ function compare(label: string) {
       if (dyes[i * slots + k] !== dyed[j * slots + k])
         throw Error(label + " root " + i + " dye " + k);
   }
-  assert.deepEqual(mod.save(), parseRecipe(JSON.stringify(web.save())), label);
+  // The old web lab has no stamp or tuft controls.
+  const saved = mod.save();
+  for (const field of ["pattern", "angle", "spacing", "tuftLength", "spread"] as const)
+    delete saved.palette[field];
+  assert.deepEqual(saved, parseRecipe(JSON.stringify(web.save())), label);
 }
 function drain(it: Iterator<unknown>) {
   while (!it.next().done) {}
@@ -79,7 +89,10 @@ for (const coat of [web, mod]) {
   Object.assign(coat.brush, { mirrorX: true, mirrorY: true, size: 7 });
   Object.assign(coat.palette, { pigment: "#49a104", coat: 2 });
 }
-for (const name of [...Object.keys(gtools), ...Object.keys(ctools)] as Tool[]) {
+for (const name of [
+  ...Object.keys(gtools).filter((name) => name !== "Tuft"),
+  ...Object.keys(ctools),
+] as Tool[]) {
   if (name === "Sample") {
     // At the root the legacy and metric sample positions agree.
     const old = mod.palette.bandA;

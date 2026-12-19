@@ -1,0 +1,131 @@
+import assert from "node:assert/strict";
+import { collections, installCollections } from "./library.ts";
+import { installPack } from "../mods/editor/scripts/character/library.ts";
+import {
+  families,
+  bodyTypes,
+  textures,
+  newBody,
+  validateBody,
+  setStance,
+  catalog,
+} from "../mods/editor/scripts/character/catalog.ts";
+import { randomBody } from "../mods/editor/scripts/character/random.ts";
+import { buildSheet, square, type Surface } from "../mods/editor/scripts/model/sheet.ts";
+import { parseRecipe } from "../mods/editor/scripts/model/recipe.ts";
+import { createSwatch } from "../mods/editor/scripts/model/swatch.ts";
+import { tiledLayout } from "../mods/editor/scripts/render/layout.ts";
+import { stampMask, outlines } from "../mods/editor/scripts/character/pattern.ts";
+import { characterGeometry, pileGeometry } from "../mods/editor/scripts/character/appearance.ts";
+import { packPile } from "../mods/editor/scripts/character/geometry.ts";
+
+function manifold(s: Surface) {
+  const pending = new Set<number>(),
+    used = new Set<number>();
+  for (let j = 0; j < s.indices.length; j += 3) {
+    for (let k = 0; k < 3; k++) {
+      const a = s.indices[j + k],
+        b = s.indices[j + ((k + 1) % 3)];
+      assert(a !== b && s.vertices[a].every(Number.isFinite));
+      const id = a * 65536 + b;
+      assert(!used.has(id), "duplicate directed edge");
+      used.add(id);
+      if (!pending.delete(b * 65536 + a)) pending.add(id);
+    }
+  }
+  assert.equal(pending.size, 0, "open edge");
+  assert.equal(s.vertices.length - s.indices.length / 6, 2);
+}
+assert.equal(families.length, 0);
+installCollections();
+assert.equal(families.length, 3);
+const heads = catalog.head.length;
+assert.throws(() =>
+  installPack("broken", {
+    ...collections.furry,
+    components: [{ ...collections.furry.components[0], guideMap: ["!"] }],
+  }),
+);
+assert.equal(catalog.head.length, heads);
+for (const f of families) {
+  for (let seed = 1; seed <= 32; seed++) {
+    const b = randomBody(f, seed);
+    validateBody(b);
+    assert.deepEqual(b, randomBody(f, seed));
+    if (seed <= 2) manifold(buildSheet({ ...square(), body: b }));
+  }
+}
+for (const stance of ["digitigrade", "plantigrade"] as const) {
+  const b = setStance(newBody("furry:furry"), stance);
+  validateBody(b);
+  manifold(buildSheet({ ...square(), body: b, levels: { 122: 3, 391: 4, 816: 3 } }));
+}
+const mask = textures.get("fursuit:heart")!;
+assert(outlines(mask).length > 0);
+const read = stampMask(mask, 0);
+assert(read(0, 0) > 0.7 && read(-0.98, 0.97) === 0);
+const model = createSwatch(5, tiledLayout());
+const family = "fursuit:fursuit";
+for (const example of bodyTypes.get(family)!.examples!) {
+  model.character(newBody(family, example));
+  manifold(model.surface);
+  const mesh = characterGeometry(model);
+  assert(mesh.vertices.length > 25000 && mesh.vertices.every((v) => v.every(Number.isFinite)));
+  assert(mesh.indices.every((i) => i >= 0 && i < mesh.vertices.length));
+  assert(packPile(pileGeometry(model))!.area > 0);
+  const proj = {
+    yaw: 0,
+    tilt: 0,
+    distance: 3.5,
+    ox: 0,
+    oy: 0,
+    height: 0,
+    lengthScale: 0.001,
+    density: 1,
+    tip: 1,
+    areaDensity: true,
+    sheet: model.surface.shape,
+  };
+  model.palette.pattern = "fursuit:heart";
+  model.palette.pigment = "#1199ee";
+  model.beginStroke("Solid", 0.05, 0.36, 1, proj);
+  model.endStroke();
+  assert(
+    model.painted.some((v) => !!(v & 2)),
+    "Pattern missed the chest",
+  );
+  const before = model.fiber.slice();
+  model.beginStroke("Tuft", -0.09, 0.34, 1, proj);
+  for (const _ of model.dragSteps(-0.146, 0.397)) {
+  }
+  model.endStroke();
+  assert(
+    model.painted.some((v) => !!(v & 1)),
+    "Tuft missed the chest",
+  );
+  for (const _ of model.undoSteps()) {
+  }
+  assert.deepEqual(model.fiber, before);
+  for (const _ of model.redoSteps()) {
+  }
+  const old = JSON.stringify(model.save());
+  model.fill("Solid");
+  const colored = JSON.stringify(model.save());
+  assert.notEqual(colored, old);
+  for (const _ of model.undoSteps()) {
+  }
+  assert.equal(JSON.stringify(model.save()), old);
+  for (const _ of model.redoSteps()) {
+  }
+  assert.equal(JSON.stringify(model.save()), colored);
+  const other = createSwatch(5, tiledLayout());
+  for (const _ of other.loadSteps(parseRecipe(colored))) {
+  }
+  assert.deepEqual(other.colors, model.colors);
+  assert.deepEqual(other.fiber, model.fiber);
+  assert.equal(other.strokeCount, 0);
+  console.log(example.name, mesh.vertices.length, "vertices", mesh.indices.length / 3, "triangles");
+}
+console.log(
+  "PASS collections, deterministic randomizer, both stances, welded topology, mask, pile, history and character files",
+);
