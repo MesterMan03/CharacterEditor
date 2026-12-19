@@ -18,7 +18,7 @@ struct Surface { @builtin(position) clip: vec4f, @location(0) p: vec3f }
     var c = lights.ambient * lights.intensity;
     for(var i=0u;i<lights.suns;i++){
         let l = lights.sun[i];
-        c += l.color * l.intensity * max(0.,dot(n,-l.direction));
+        c += l.color * l.intensity * max(0.,dot(n,l.direction));
     }
     for(var i=0u;i<lights.lamps;i++){
         let l = lights.lamp[i];

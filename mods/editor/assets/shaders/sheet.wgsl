@@ -33,7 +33,7 @@ struct Surface {
     var gloss=vec3f(0.);
     for(var i=0u;i<lights.suns;i++){
         let sun=lights.sun[i];
-        let l=-sun.direction;
+        let l=sun.direction;
         let diffuse=saturate(dot(n,l)*0.75+0.25);
         lit+=sun.color*sun.intensity*diffuse;
         let shine=saturate(dot(n,normalize(l+v)));

@@ -48,9 +48,9 @@
         "components": {
           "core:directional_light": {
             "direction": [
-              0.552,
-              -0.669,
-              -0.497
+              -0.552,
+              0.669,
+              0.497
             ],
             "color": [
               1,
@@ -71,8 +71,8 @@
           "core:directional_light": {
             "direction": [
               0,
-              -0.43,
-              0.9
+              0.43,
+              -0.9
             ],
             "color": [
               0.74,

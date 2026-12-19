@@ -1,0 +1,357 @@
+import type { Surface, Vec } from "../model/sheet.ts";
+import { baseOf, profile, type Profile } from "./catalog.ts";
+import { builder, blank, place, plush, matte, tint, velvet, type DetailMesh } from "./geometry.ts";
+
+// Displacement of a small neighborhood around the end cap. This keeps
+// articulated-looking toe pads in the same place through a local remesh.
+function joint(s: Surface, o: Vec, r: number): Vec {
+  const p: Vec = [...o];
+  if (!Object.keys(s.shape.offsets).length) return p;
+  const sum = [0, 0, 0];
+  let total = 0;
+  for (let i = 0; i < s.vertices.length; i++) {
+    const q = s.body!.rest[i];
+    const d = ((q[0] - o[0]) ** 2 + (q[1] - o[1]) ** 2 + (q[2] - o[2]) ** 2) / (r * r);
+    if (d >= 1) continue;
+    const w = (1 - d) ** 2;
+    total += w;
+    for (let c = 0; c < 3; c++) sum[c] += (s.vertices[i][c] - q[c]) * w;
+  }
+  for (let c = 0; c < 3; c++) p[c] += sum[c] / (total || 1);
+  return p;
+}
+
+// Work in a proportioned local last. This leaves the entire thumb and the
+// pads free to extend outside the editable palm without adding open edges
+// to its sculpt cage. Both pieces follow their own socket and dimensions.
+function mitten(
+  mesh: DetailMesh,
+  anchor: Vec,
+  side: number,
+  hand: Profile,
+  ink: string,
+  tip: string,
+) {
+  const trim = hand.paw!;
+  const g = builder(
+    mesh,
+    place(
+      anchor,
+      [(side * hand.width) / 1320, 0, 0],
+      [0, hand.length / 1580, 0],
+      [0, 0, hand.depth / 1180],
+    ),
+    side < 0,
+  );
+  const curl = trim.curl ?? 1,
+    mm = Math.min(hand.pile * 0.48, 7);
+  const claw = trim.clawMm * 0.1;
+  // The digits turn in toward the palm. The outside finger is shorter and
+  // the thumb curves past the palm on the opposite side of the seam.
+  for (const [x, y, z, r, shift] of [
+    [1.1, -1.9, -3.68, 1.91, -0.98],
+    [3.54, -2.8, -1.17, 2.04, -0.34],
+    [3.28, -1.69, 1.36, 1.78, 0.22],
+  ]) {
+    const u = x + shift * curl;
+    g.pile(mm);
+    g.sweep(
+      [
+        [x - 4.7, 12, z - 0.28, 0.78],
+        [x - 1.54, 8.86, z + 0.07, r * 1.27, r * 1.26],
+        [x + 0.24, 4.75, z + 0.17, r * 1.18, r * 1.1],
+        [x + 0.246, 1.59, z, r, r * 0.976],
+        [u, y + 0.99, z - 0.08, r * 0.823],
+        [u - 0.55, y + 0.16, z - 0.19, r * 0.345],
+        [u - 0.687, y, z - 0.191, 0],
+      ],
+      (t, dx, dz) =>
+        tint(t + dz * 0.11 > 0.416 ? tip : ink, 0.627 + 0.343 * Math.max(dx, dz) + 0.22 * t),
+      plush,
+      13,
+      18,
+    );
+    if (claw) {
+      g.pile(0);
+      g.sweep(
+        [
+          [u + 0.44, y + 1.45, z, 0.752],
+          [u + 0.025, y + 0.31, z - 0.01, 0.768],
+          [u - 0.566, y + 0.1 - claw * 0.417, z - 0.04, 0.454],
+          [u - 1.19, y + 0.68 - claw, z - 0.116, 0],
+        ],
+        trim.claw,
+        velvet,
+        9,
+        9,
+      );
+    }
+  }
+  g.pile(mm);
+  g.sweep(
+    [
+      [-5.67, 13.56, -0.27, 0.1],
+      [-4.47, 11.27, 2.32, 2.61, 2.51],
+      [-2.67, 8.27, 4.76, 2.77, 2.16],
+      [-2.47, 5.61, 5.91, 2.25, 2.04],
+      [-2.08, 3.16, 6.75, 1.85, 1.71],
+      [-1.57, 1.77, 7.34, 0],
+    ],
+    (t, _dx, dz) => tint(t > 0.26 ? tip : ink, 0.588 + 0.144 * dz + 0.126 * t),
+    plush,
+    13,
+    15,
+  );
+  if (claw) {
+    g.pile(0);
+    g.sweep(
+      [
+        [-1.76, 3.51, 7.06, 0.918],
+        [-1.98, 1.95, 7.45, 0.687],
+        [-2.12, 1.91 - 0.51 * claw, 7.67, 0.413],
+        [-2.39, 2.36 - claw, 7.87, 0],
+      ],
+      trim.claw,
+      velvet,
+      9,
+      9,
+    );
+  }
+  g.finish();
+}
+function slipper(
+  mesh: DetailMesh,
+  anchor: Vec,
+  side: number,
+  foot: Profile,
+  ink: string,
+  tip: string,
+  pads: string,
+) {
+  const g = builder(
+    mesh,
+    place(
+      anchor,
+      [(side * foot.width) / 2050, 0, 0],
+      [0, foot.depth / 1700, 0],
+      [0, 0, foot.length / 3300],
+    ),
+    side < 0,
+  );
+  const trim = foot.paw!,
+    claw = trim.clawMm * 0.1;
+  const nap = Math.min(foot.pile * 0.91, 13);
+  const sole = tint(ink, 0.66);
+  g.pile(0);
+  g.ellipsoid([0.31, 0.777, 1.31], [7.51, 0.373, 12.29], sole, matte, 23, 7);
+  // A continuous arch covers the roots of the splayed toes.
+  g.pile(nap, [0, -1, 1.31]);
+  g.ellipsoid(
+    [0.42, 6.47, 5.37],
+    [8.88, 5.73, 6.61],
+    (t) => tint(ink, 0.32 + t * 0.493),
+    plush,
+    24,
+    12,
+  );
+  for (const [x, z, r, yaw, h] of [
+    [-6.914, 10.74, 3.093, -0.29, 4.47],
+    [-1.49, 13.78, 3.11, -0.12, 4.86],
+    [3.47, 13.35, 2.85, 0.08, 4.55],
+    [7.62, 10.58, 2.66, 0.26, 3.95],
+  ]) {
+    g.pile(nap, [yaw, -0.826, 1.07]);
+    const d = 4.65 + 0.92 * (r - 2.73);
+    g.ellipsoid(
+      [x, h + 0.69, z],
+      [r, h, d],
+      (t, u, w) => tint(w < -0.24 ? ink : tip, 0.244 + 0.393 * t + 0.17 * w + 0.109 * (1 - u * u)),
+      plush,
+      15,
+      12,
+      (u, v, w) => [u * (1 + 0.044 * v) + yaw * w, v - 0.167 * w + 0.061 * v * v, w - 0.19 * v],
+    );
+    g.pile(0);
+    g.ellipsoid([x, 0.74, z], [r * 0.796, 0.32, d * 0.735], pads, velvet, 11, 6);
+    if (!claw) continue;
+    const base = z + d * 0.487;
+    const width = r * 0.495,
+      drop = Math.min(1, claw * 0.324);
+    const angle = yaw * claw;
+    g.sweep(
+      [
+        [x, 3.86, base - 0.411, width * 0.77],
+        [x + yaw, 3.35, base + 0.742, width, width * 0.96],
+        [x + yaw * 1.64, 2.41, base + 0.57 * claw, width * 0.788, width * 0.736],
+        [x + angle * 0.793, 1.13, base + 0.884 * claw, width * 0.45, width * 0.38],
+        [x + angle, 1.11 - drop, base + claw, 0],
+      ],
+      (t) => tint(trim.claw, 0.481 + 0.562 * t),
+      velvet,
+      11,
+      12,
+      [0, 1, 0],
+    );
+  }
+  g.finish();
+}
+
+export function paws(s: Surface) {
+  const mesh = blank();
+  const b = s.shape.body!,
+    socket = s.body!.cage.sockets;
+  const human = baseOf(b.family) === "Human",
+    suit = baseOf(b.family) === "Fursuit";
+  const [coat, bib, points, , pads] = b.colors;
+  const ink =
+    human || b.marking === 6 || b.marking === 8
+      ? coat
+      : b.marking === 1 || b.marking === 4
+        ? bib
+        : points;
+  const material = human ? matte : plush;
+  const toe = tint(ink, 0.961);
+  for (const side of [1, -1] as const) {
+    const index = side === 1 ? 0 : 1;
+    const hand = profile(b, "hand", side),
+      foot = profile(b, "foot", side);
+    const anchor = joint(s, socket.hands[index], hand.width * 0.006);
+    if (hand.paw) {
+      const tip = hand.paw.contrast;
+      mitten(mesh, anchor, side, hand, ink, tip === undefined ? ink : b.colors[tip]);
+    } else {
+      const g = builder(
+        mesh,
+        place(
+          anchor,
+          [side * hand.width * 0.01, 0, 0],
+          [0, hand.length * 0.01, 0],
+          [0, 0, hand.depth * 0.01],
+        ),
+        side < 0,
+      );
+      const count = human ? 4 : 3;
+      const size = human ? 0.122 : suit ? 0.182 : 0.171;
+      const end = b.marking === 7 ? bib : ink;
+      for (let i = 0; i < count; i++) {
+        const u = (i / (count - 1)) * 2 - 1;
+        const x = u * (human ? 0.338 : 0.306),
+          y = 0.035 * u + 0.058 * u * u;
+        const cy = human ? -0.287 : -0.187;
+        g.pile(human ? 0 : 5);
+        g.sweep(
+          [
+            [x * 0.69, 0.415, 0.11, 0.056],
+            [x * 0.927, 0.231 + y, 0.141, size, 0.245],
+            [x, 0.092 + y, 0.208, size * 1.051, 0.254],
+            [x * 0.94, cy * 0.473 + y, 0.18, size, 0.239],
+            [x * 0.834, cy * 0.857 + y, 0.091, size * 0.722, 0.155],
+            [x * 0.781, cy + y, 0.034, 0],
+          ],
+          (t) => (t > 0.54 ? end : tint(ink, 0.921)),
+          material,
+          10,
+          13,
+        );
+        if (!human) {
+          g.pile(0);
+          g.ellipsoid(
+            [x * 0.86, cy * 0.493 + y, -0.026],
+            [size * 0.627, 0.078, 0.075],
+            pads,
+            velvet,
+            9,
+            7,
+          );
+          if (!suit)
+            g.sweep(
+              [
+                [x * 0.92, cy * 0.66 + y, 0.229, 0.031],
+                [x * 0.911, cy + y, 0.206, 0.044],
+                [x * 0.857, cy - 0.069 + y, 0.139, 0],
+              ],
+              "#392833",
+              velvet,
+              8,
+              7,
+            );
+        }
+      }
+      g.pile(human ? 0 : 6);
+      g.sweep(
+        [
+          [-0.197, 0.729, -0.011, 0.048],
+          [-0.387, 0.563, 0.117, size, 0.269],
+          [-0.515, 0.402, 0.204, size * 0.886, 0.192],
+          [-0.534, 0.281, 0.267, size * 0.666, 0.127],
+          [-0.497, 0.218, 0.268, 0],
+        ],
+        (t) => (t > 0.664 ? end : ink),
+        material,
+        11,
+        14,
+      );
+      if (!human) {
+        g.pile(0);
+        g.ellipsoid(
+          [-0.056, 0.389, -0.415],
+          [0.239, 0.168, 0.107],
+          pads,
+          velvet,
+          14,
+          9,
+          (x, y, z) => [x * (1 - 0.163 * y), y - 0.242 * x * x, z],
+        );
+      }
+      g.finish();
+    }
+    if (human && !foot.paw) continue;
+    const sole = joint(s, socket.feet[index], 0.01 * foot.width);
+    if (foot.paw) {
+      const tip = foot.paw.contrast;
+      slipper(mesh, sole, side, foot, ink, tip === undefined ? ink : b.colors[tip], pads);
+      continue;
+    }
+    const toes = builder(
+      mesh,
+      place(
+        sole,
+        [side * foot.width * 0.01, 0, 0],
+        [0, foot.depth * 0.01, 0],
+        [0, 0, foot.length * 0.01],
+      ),
+      side < 0,
+    );
+    for (const u of [-1, 0, 1]) {
+      const x = 0.309 * u,
+        z = 0.527 - 0.063 * u * u;
+      toes.pile(Math.min(8, foot.pile), [u * 0.14, -0.295, 1]);
+      toes.ellipsoid(
+        [x, 0.231, z],
+        [0.216, 0.253, 0.211],
+        (t, lat) => tint(toe, 0.746 + 0.283 * t + 0.1 * (1 - Math.abs(lat))),
+        plush,
+        15,
+        10,
+        (x, y, z) => [x, Math.max(-0.912, y - 0.087 * z), z],
+      );
+      toes.pile(0);
+      toes.ellipsoid([x, 0.019, z], [0.14, 0.025, 0.112], pads, velvet, 10, 6);
+      if (!suit)
+        toes.sweep(
+          [
+            [x, 0.242, z + 0.167, 0.059],
+            [x, 0.212, z + 0.21, 0.057],
+            [x, 0.161, z + 0.254, 0],
+          ],
+          "#433239",
+          velvet,
+          8,
+          8,
+          [0, 1, 0],
+        );
+    }
+    toes.finish();
+  }
+  return mesh;
+}

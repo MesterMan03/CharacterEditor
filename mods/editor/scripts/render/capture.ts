@@ -1,5 +1,5 @@
 // Offscreen sheet for PNG files, tiled previews and reference benchmarks only.
-import { indexCapacity, vertexCapacity } from "../model/sheet.ts";
+import { characterGeometry } from "../character/appearance.ts";
 import type { Swatch } from "../model/swatch.ts";
 import { Graphics as G } from "@whatever-engine/api";
 import { type allocateCoat, coatDraws, coatShadows, ribbonPipeline, shadowSize } from "@mods/fur";
@@ -28,10 +28,10 @@ function sheet() {
   return new Float32Array(vertices);
 }
 
-export function createCapture(lab: Swatch, gpu: ReturnType<typeof allocateCoat>) {
+export function createCapture(lab: Swatch, gpu: ReturnType<typeof allocateCoat>, coverage = false) {
   const { roots, dye, ids, anchors } = gpu;
   const buffer = (size: number, data?: G.Data) => G.createBuffer({ size, data });
-  const frame = buffer(15 * 16),
+  const frame = buffer(20 * 16),
     stage = buffer(48);
   const mesh = sheet(),
     fabric = buffer(mesh.byteLength, mesh);
@@ -52,15 +52,16 @@ export function createCapture(lab: Swatch, gpu: ReturnType<typeof allocateCoat>)
   });
   const floor = meshDraw("floorShade", 36, 6),
     base = meshDraw("backing", 0, 36);
-  const photoFrame = buffer(112);
-  const positions = buffer(vertexCapacity * 32);
-  const indices = buffer(indexCapacity * 4);
-  const object: G.Draw = {
+  const photoFrame = buffer(208);
+  const meshDepth = G.createRenderTarget({ width: 1024, height: 1024, format: "depth32float" });
+  const positions = buffer((24576 + 2 * 65536) * 32);
+  const indices = buffer(3 * 393216 * 4);
+  const makeObject = (shader: string, shadow = false, solid = false): G.Draw => ({
     pipeline: G.createPipeline({
-      shader: "editor://shaders/sheet.wgsl",
-      vertex: "printSheet",
-      fragment: "printShade",
-      bindings: ["uniform"],
+      shader,
+      vertex: shadow ? "printShadow" : "printSheet",
+      fragment: shadow ? "depthOnly" : "printShade",
+      bindings: solid ? ["uniform", "depth"] : ["uniform"],
       depthCompare: "less-equal",
       cull: "none",
       buffers: [
@@ -74,10 +75,15 @@ export function createCapture(lab: Swatch, gpu: ReturnType<typeof allocateCoat>)
         },
       ],
     }),
-    bindings: [photoFrame],
+    bindings: solid ? [photoFrame, meshDepth] : [photoFrame],
     buffers: [positions],
     indices: { buffer: indices, count: 0, format: "uint32" },
-  };
+  });
+  const plain = makeObject("editor://shaders/sheet.wgsl");
+  const character = makeObject("fur://shaders/character.wgsl", false, true);
+  const caster = makeObject("fur://shaders/character.wgsl", true);
+  const depthPass = G.createRenderPass({ depth: meshDepth, draws: [], update: "manual" });
+  let depthKey = "";
   let photoSource: Swatch["surface"] | undefined;
   const shadow = coatShadows(frame, roots, anchors, dye, ids);
   const coat = ribbonPipeline("strand", "shade", [
@@ -88,6 +94,7 @@ export function createCapture(lab: Swatch, gpu: ReturnType<typeof allocateCoat>)
     "depth",
     "texture",
     "storage",
+    "depth",
   ]);
   const display = G.createPipeline({
     shader: "editor://shaders/present.wgsl",
@@ -126,20 +133,25 @@ export function createCapture(lab: Swatch, gpu: ReturnType<typeof allocateCoat>)
     );
     const u = mainUniforms(lab, view);
     const printed = !tiles && (capturing || !!gpu.sheet[0]);
-    const shapeChanged = printed && photoSource !== lab.surface;
+    const body = lab.surface.body;
+    const object = body ? character : plain;
+    const shapeChanged =
+      printed && (photoSource !== lab.surface || (!!body && lab.dyeRevision !== previousDye));
     const changed =
       lab.groomRevision !== previousGroom || lab.dyeRevision !== previousDye || shapeChanged;
     if (printed) {
       if (shapeChanged) {
-        const { vertices, indices: triangles } = lab.surface;
+        const { vertices, indices: triangles } = body ? characterGeometry(lab) : lab.surface;
         const stream = new Float32Array(vertices.length * 8);
         for (let i = 0; i < vertices.length; i++) {
           stream.set(vertices[i], i * 8);
-          stream[8 * i + 4] += 2 * lab.surface.detail[i];
+          if (!body) stream[8 * i + 4] += 2 * lab.surface.detail[i];
         }
         positions.write(stream);
         indices.write(new Uint32Array(triangles));
         object.indices = { buffer: indices, count: triangles.length, format: "uint32" };
+        if (body) caster.indices = object.indices;
+        depthPass.setDraws(body ? [caster] : []);
         photoSource = lab.surface;
       }
       const depthScale = mode ? 1 / Math.max(1, lab.surface.reach + 0.22) : gpu.sheet[1];
@@ -159,13 +171,33 @@ export function createCapture(lab: Swatch, gpu: ReturnType<typeof allocateCoat>)
           u.rim,
           ...(mode ? [0.45, 0.4, 0.65] : u.back.map((c) => c ** 2.2)),
           mode,
+          Math.sqrt(u.shadow),
+          u.exposure,
+          0,
+          0,
+          ...u.point,
+          ...u.spots,
         ]),
       );
     }
 
+    const nextDepth = [+!!body, ...u.key, gpu.sheet[1]].join();
+    if (printed && nextDepth !== depthKey) depthPass.invalidate();
+    depthKey = nextDepth;
     previousGroom = lab.groomRevision;
     previousDye = lab.dyeRevision;
-    const shape = [n, visibleGuides, copies, steps, shadowSteps, +tiles, +printed, mode].join();
+    const shape = [
+      n,
+      visibleGuides,
+      copies,
+      steps,
+      shadowSteps,
+      +tiles,
+      +printed,
+      mode,
+      body ? u.span : 0,
+      +view.isolate,
+    ].join();
     const lighting = [
       view.guides,
       n,
@@ -222,6 +254,8 @@ export function createCapture(lab: Swatch, gpu: ReturnType<typeof allocateCoat>)
       ...gpu.sheet,
       u.inspectMm * 0.001,
       view.block,
+      ...u.point,
+      ...u.spots,
     ];
     const key = data.join();
     if (key !== materialKey) frame.write(new Float32Array(data));
@@ -237,11 +271,13 @@ export function createCapture(lab: Swatch, gpu: ReturnType<typeof allocateCoat>)
     }
     if (resized || shape !== shapeKey || shapeChanged) {
       const draws: G.Draw[] = tiles ? [base] : printed ? [object] : [floor, base];
+      if (printed && body && !mode && !view.isolate)
+        draws.push(...gpu.printPile(photoFrame, u.span, meshDepth));
       if (!mode)
         draws.push(
           ...coatDraws(
             coat,
-            [frame, roots, anchors, dye, shadow.depth, shadow.opacity],
+            [frame, roots, anchors, dye, shadow.depth, shadow.opacity, meshDepth],
             ids,
             visibleGuides,
             steps,
@@ -254,7 +290,7 @@ export function createCapture(lab: Swatch, gpu: ReturnType<typeof allocateCoat>)
           draws,
           samples: 4,
           update: "manual",
-          clearColor: [0.17, 0.16, 0.21, 1],
+          clearColor: [0.17, 0.16, 0.21, coverage ? 0 : 1],
         });
       else render.setDraws(draws);
     } else if (changed || key !== materialKey) render.invalidate();

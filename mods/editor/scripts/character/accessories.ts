@@ -1,0 +1,190 @@
+import { rad } from "../math.ts";
+import { cross, dot, sub, unit, type Surface, type Vec } from "../model/sheet.ts";
+import { trianglePicker } from "../model/picking.ts";
+import type { View } from "../render/view.ts";
+import { models, profile, type Accessory, type Body, type Support } from "./catalog.ts";
+import { blank, builder, place, scaleVec, type DetailMesh } from "./geometry.ts";
+import { chartAt, materialAt } from "./surface.ts";
+import { ornament } from "./ornaments.ts";
+
+type Parts = { head: DetailMesh; paw: DetailMesh };
+export type AttachmentPoint = Pick<Accessory, "u" | "v" | "support">;
+export function newAccessory(kind: string, anchor: AttachmentPoint): Accessory {
+  const m = models.get(kind)!;
+  return { kind, ...anchor, roll: 0, lift: 0, size: m.size, color: m.color, flip: false };
+}
+
+function supportKey(b: Body, kind: Support["kind"], mesh: DetailMesh) {
+  const f = b.face;
+  return [
+    mesh.indices.length,
+    ...(kind === "head"
+      ? [f.eyes, f.muzzle, f.fringe, f.cheeks, f.ears, f.nose, f.mouth, f.brows, f.expression]
+      : []),
+  ].join();
+}
+function triangle(mesh: DetailMesh, index: number, u: number, v: number) {
+  const a = mesh.vertices[mesh.indices[index]],
+    b = mesh.vertices[mesh.indices[index + 1]],
+    c = mesh.vertices[mesh.indices[index + 2]];
+  const interp = (k: number): Vec =>
+    [0, 1, 2].map((i) => a[i + k] * (1 - u - v) + b[i + k] * u + c[i + k] * v) as Vec;
+  const material = -a[4];
+  return {
+    p: interp(0),
+    n: unit(interp(5), [0, 1, 0]),
+    pile: material >= 2097152 ? Math.floor((material - 2097152) / 65536) : 0,
+  };
+}
+// When a component changes topology, relocate the support in local head
+// coordinates instead of trusting a triangle ID from a different expression.
+function onSurface(s: Surface, parts: Parts, a: Accessory) {
+  const d = a.support,
+    b = s.shape.body!;
+  const mesh = d?.kind === "head" ? parts.head : parts.paw;
+  if (d && mesh.indices.length) {
+    if (d.index < mesh.indices.length && d.key === supportKey(b, d.kind, mesh))
+      return triangle(mesh, d.index, d.u, d.v);
+    if (d.kind === "head") {
+      const h = s.body!.cage.head;
+      const target = [
+        d.position[0] * h.width,
+        h.chin + d.position[1] * h.height,
+        h.z + d.position[2] * h.depth,
+      ];
+      let best = Infinity,
+        k = 0;
+      for (let i = 0; i < mesh.vertices.length; i++) {
+        const p = mesh.vertices[i];
+        const e = (p[0] - target[0]) ** 2 + (p[1] - target[1]) ** 2 + (p[2] - target[2]) ** 2;
+        if (e < best) {
+          k = i;
+          best = e;
+        }
+      }
+      const p = mesh.vertices[k];
+      return { p: [p[0], p[1], p[2]] as Vec, n: [p[5], p[6], p[7]] as Vec, pile: 6 };
+    }
+  }
+  const at = s.sample(a.u, a.v),
+    face = s.body!.cage.faces[chartAt(a.u, a.v)];
+  return {
+    p: at.slice(0, 3) as Vec,
+    n: at.slice(3, 6) as Vec,
+    pile: profile(b, face.part, face.side).pile,
+  };
+}
+export function mount(s: Surface, parts: Parts, a: Accessory) {
+  const { p, n, pile } = onSurface(s, parts, a);
+  const flat = unit(cross([0, 1, 0], n), [1, 0, 0]);
+  const up = unit(cross(n, flat), [0, 0, -1]);
+  const c = Math.cos(a.roll * rad),
+    t = Math.sin(a.roll * rad),
+    size = a.size * 0.01;
+  const right = flat.map((x, i) => x * c + up[i] * t) as Vec;
+  const offset = a.lift * 0.01 + Math.min(pile * 0.00059, size * 0.192);
+  const o = p.map((x, i) => x + n[i] * offset) as Vec;
+  return {
+    o,
+    frame: place(
+      o,
+      scaleVec(right, a.flip ? -size : size),
+      scaleVec(cross(n, right), size),
+      scaleVec(n, size),
+    ),
+  };
+}
+export function accessories(s: Surface, parts: Parts) {
+  const mesh = blank(),
+    ends: number[] = [];
+  const anchors: Vec[] = [];
+  let fluffy = false;
+  for (const a of s.shape.body!.attachments) {
+    const { o, frame } = mount(s, parts, a);
+    const g = builder(mesh, frame, a.flip);
+    const model = models.get(a.kind)!;
+    ornament(g, model, a.color);
+    g.finish();
+    fluffy ||= model.shape === "Tuft";
+    anchors.push(o);
+    ends.push(mesh.indices.length);
+  }
+  return { mesh, ends, anchors, fluffy };
+}
+export type Placed = ReturnType<typeof accessories>;
+
+// Freeze the support faces at press time. During a drag the moving item
+// cannot select itself, and ray hits can pass from skull to ear or muzzle.
+export function mountPicker(s: Surface, parts: Parts, v: View, placed?: Placed) {
+  const project = (x: number, y: number, z: number) => {
+    const [u, w] = v.project(x, y, z);
+    return [...v.screen(u, w), dot([x, y, z], v.B.v)];
+  };
+  const skin = trianglePicker(s, project, v.distance);
+  const picture = placed?.ends.length ? trianglePicker(placed.mesh, project, v.distance) : null;
+  const details = (["head", "paws"] as const).map((kind) => {
+    const m = kind === "head" ? parts.head : parts.paw;
+    return { kind, m, picker: trianglePicker(m, project, v.distance) };
+  });
+  return (x: number, y: number, items = false) => {
+    const hit = skin.hit(x, y);
+    let depth = hit?.[2] ?? -Infinity;
+    let anchor: AttachmentPoint | undefined = hit
+      ? { u: hit[0], v: hit[1], support: undefined }
+      : undefined;
+    let part = hit ? s.body!.cage.faces[s.body!.net.chart[hit[3] / 3]] : undefined;
+    for (const { kind, m, picker } of details) {
+      const r = picker.hit(x, y);
+      if (!r || r[2] <= depth) continue;
+      const index = r[3],
+        u = r[4],
+        w = r[5],
+        p = triangle(m, index, u, w).p;
+      const h = s.body!.cage.head;
+      // Keep a material coordinate behind the auxiliary mesh as a fallback.
+      let best = Infinity,
+        near = 0;
+      for (let k = 0; k < s.vertices.length; k++) {
+        const z = s.vertices[k];
+        const d = (p[0] - z[0]) ** 2 + (p[1] - z[1]) ** 2 + (p[2] - z[2]) ** 2;
+        if (d < best) {
+          near = k;
+          best = d;
+        }
+      }
+      const { owners, positions } = s.body!.net;
+      const [a, b] = materialAt(
+        owners[near],
+        (positions[near] % 17) / 16,
+        Math.floor(positions[near] / 17) / 16,
+      );
+      part = s.body!.cage.faces[owners[near]];
+      anchor = {
+        u: a,
+        v: b,
+        support: {
+          kind,
+          key: supportKey(s.shape.body!, kind, m),
+          index,
+          u,
+          v: w,
+          position:
+            kind === "head"
+              ? [p[0] / h.width, (p[1] - h.chin) / h.height, (p[2] - h.z) / h.depth]
+              : sub(p, s.vertices[near]),
+        },
+      };
+      depth = r[2];
+    }
+    let id = -1;
+    if (items && picture && placed) {
+      const p = picture.hit(x, y);
+      if (p && p[2] >= depth - 1e-4) id = placed.ends.findIndex((end) => end > p[3]);
+    }
+    return {
+      anchor,
+      id,
+      part: anchor?.support?.kind === "head" ? { part: "head" as const, side: 0 as const } : part,
+    };
+  };
+}

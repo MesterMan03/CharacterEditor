@@ -1,9 +1,10 @@
+import { Graphics } from "@whatever-engine/api";
 import type { Swatch } from "../model/swatch.ts";
 import type { TiledLayout } from "./layout.ts";
 import { createCapture } from "./capture.ts";
 import { bakeSurface } from "./bakeSurface.ts";
 import { rgb } from "../math.ts";
-import { columns, flat, packSheet, packedCapacity, rows } from "../model/sheet.ts";
+import { flat, packSheet, packedCapacity } from "../model/sheet.ts";
 import { surfaceOrder, populationCapacity } from "./population.ts";
 import { allocateCoat, distantBatch, surfaceDetail } from "@mods/fur";
 import { studio } from "./studio.ts";
@@ -37,7 +38,10 @@ export interface Options {
   aggressive?: boolean;
 }
 
-export function createRenderer(lab: Swatch, layout: TiledLayout) {
+export function createRenderer(lab: Swatch, layout: TiledLayout, coverage = false) {
+  // Four samples of color + depth and one resolved color use 36 bytes
+  // per pixel. Leave room for the guide streams, maps and geometry.
+  const capturePixels = Math.floor((Graphics.memoryUsage().limit - 73 * 1024 * 1024) / 36);
   const gpu = allocateCoat(layout.order.length, populationCapacity, 0, packedCapacity);
   let anchorSource: Swatch["surface"] | undefined,
     anchorPreset = -1,
@@ -141,6 +145,7 @@ export function createRenderer(lab: Swatch, layout: TiledLayout) {
         : lab.camera;
     const deformed = !flat(lab.surface.shape);
     view = makeView(camera, W, H, {
+      capturePixels,
       quality,
       inspect,
       isolate,
@@ -191,7 +196,7 @@ export function createRenderer(lab: Swatch, layout: TiledLayout) {
       view.visibleGuides = 0;
       return view;
     }
-    const rebind = anchorSource !== lab.surface || anchorPreset !== lab.preset;
+    const rebind = anchorSource?.vertices !== lab.surface.vertices || anchorPreset !== lab.preset;
     if (deformed) {
       if (rebind) {
         const ids = surfaceOrder(lab.surface, lab.fiber, layout.order);
@@ -225,8 +230,8 @@ export function createRenderer(lab: Swatch, layout: TiledLayout) {
       if (deformed)
         gpu.setSurface(
           packSheet(surface),
-          columns,
-          rows,
+          surface.cols,
+          surface.lines,
           surface.shape.closed,
           surface.reach,
           true,
@@ -241,14 +246,14 @@ export function createRenderer(lab: Swatch, layout: TiledLayout) {
       sync();
     } else {
       gpu.visible(false);
-      capture ??= createCapture(lab, gpu);
+      capture ??= createCapture(lab, gpu, coverage);
       capture.draw(view, options);
     }
     return view;
   }
   return {
     attach() {
-      scene = studio(lab);
+      scene = studio(lab, gpu);
     },
     refresh,
     sync,
@@ -256,7 +261,7 @@ export function createRenderer(lab: Swatch, layout: TiledLayout) {
       // Export the strand version even if the live viewport uses the mesh.
       const restore = view.meshMix ? last : undefined;
       if (restore) refresh({ ...restore, aggressive: false });
-      capture ??= createCapture(lab, gpu);
+      capture ??= createCapture(lab, gpu, coverage);
       capture.draw(view, last, true);
       capture.exportPng(path);
       if (restore) refresh(restore);
