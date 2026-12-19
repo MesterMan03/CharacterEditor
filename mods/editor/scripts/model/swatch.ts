@@ -17,19 +17,19 @@ import {
   validate,
   touchCost,
 } from "./recipe.ts";
-import { initialize, makeRamp } from "./presets.ts";
+import { initializeSteps, makeRamp } from "./presets.ts";
 import { history } from "./history.ts";
-import { buildSheet, flat, square, type Sheet } from "./sheet.ts";
+import { buildSheet, buildSheetSteps, flat, square, type Sheet } from "./sheet.ts";
 import { baseOf, validateBody, textures, sockets, type Body } from "../character/catalog.ts";
 import { buildCage } from "../character/cage.ts";
 import { stampMask } from "../character/pattern.ts";
-import { dress } from "../character/coat.ts";
+import { dressSteps } from "../character/coat.ts";
 import { decodeEdits, encodeEdits } from "../character/edits.ts";
 
 // The embedded VM has no DOM structuredClone. Recipes contain only JSON data.
 const clone = <T>(value: T): T => JSON.parse(JSON.stringify(value));
 
-export function createSwatch(id = 0, layout: TiledLayout) {
+export function createSwatch(id = 0, layout: TiledLayout, initialize = true) {
   const fiber = new Float32Array(count * stride),
     colors = new Uint8Array(count * slots * 4),
     groups: number[][] = Array.from({ length: grid * grid }, () => []);
@@ -62,15 +62,18 @@ export function createSwatch(id = 0, layout: TiledLayout) {
     dragAngle: 22,
     clip: 96,
   };
-  let preset: number, origF: Float32Array, origC: Uint8Array;
+  let preset = id, origF: Float32Array, origC: Uint8Array;
   const changes = history(layout, fiber, colors);
   type Entry =
     | (ReturnType<typeof changes.finish> & { head?: Sheet["headEdits"] })
     | { sheet: Sheet }
     | { character: Recipe };
   let surface = buildSheet(square());
-  function applyDefaults() {
-    dress(surface.shape.body!, surface.body!.cage, fiber, colors, origF, origC, changes.painted);
+  function* applyDefaults(batch = Infinity) {
+    yield* dressSteps(
+      surface.shape.body!, surface.body!.cage, fiber, colors, origF, origC, changes.painted,
+      undefined, batch,
+    );
     layout.all();
     cached = undefined;
     changed();
@@ -105,7 +108,7 @@ export function createSwatch(id = 0, layout: TiledLayout) {
       const body = surface.body!;
       const cage = buildCage(b);
       surface = { ...surface, shape: next, body: { ...body, cage } };
-      dress(b, cage, fiber, colors, origF, origC, changes.painted, { body: prev, cage: body.cage });
+      dressSteps(b, cage, fiber, colors, origF, origC, changes.painted, { body: prev, cage: body.cage }).next();
       layout.all("groom");
       cached = undefined;
       changed("groom");
@@ -120,7 +123,7 @@ export function createSwatch(id = 0, layout: TiledLayout) {
           (k) => b.parts[k].style !== prev.parts[k].style || b.parts[k].pile !== prev.parts[k].pile,
         ))
     )
-      applyDefaults();
+      applyDefaults().next();
   }
   let before: Sheet | undefined;
   // One undo record for an entire slider drag or sculpt gesture. An edit
@@ -544,14 +547,15 @@ export function createSwatch(id = 0, layout: TiledLayout) {
     log.push({ ...changes.finish(op), head });
     redo.length = 0;
   }
-  function reset(next: number) {
+  function* resetSteps(next: number, batch = Infinity) {
     if (!Number.isInteger(next) || next < 0 || next >= presets.length)
       throw RangeError("Unknown preset");
     cached = undefined;
     if (surface.body) surface = buildSheet(square());
     preset = next;
-    initialize(preset, fiber, colors, groups);
-    layout.arrange(fiber, colors, groups);
+    yield* initializeSteps(preset, fiber, colors, groups, batch);
+    if (batch !== Infinity) yield;
+    yield* layout.arrangeSteps(fiber, colors, groups, batch);
     origF = fiber.slice();
     origC = colors.slice();
     changes.painted.fill(0);
@@ -564,15 +568,20 @@ export function createSwatch(id = 0, layout: TiledLayout) {
     });
     changed();
   }
-  function character(b: Body, remember = false) {
+  function reset(next: number) {
+    resetSteps(next).next();
+  }
+  function* characterSteps(b: Body, remember = false, batch = Infinity) {
     validateBody(b);
-    const next = buildSheet({ ...square(), body: b });
+    const next = yield* buildSheetSteps({ ...square(), body: b }, undefined, batch);
+    if (batch !== Infinity) yield;
     const suit = baseOf(b.family) === "Fursuit";
     if (remember && surface.body) {
       log.push({ character: save() });
       redo.length = 0;
       changes.painted.fill(0);
-    } else reset(5);
+    } else yield* resetSteps(5, batch);
+    if (batch !== Infinity) yield;
     surface = next;
     Object.assign(scene, defaults(), {
       lengthMm: 25,
@@ -609,10 +618,13 @@ export function createSwatch(id = 0, layout: TiledLayout) {
       fade: 2,
       coat: 0,
     });
-    applyDefaults();
+    yield* applyDefaults(batch);
   }
-  function restoreCharacter(p: Recipe) {
-    surface = buildSheet(p.sheet!, surface);
+  function character(b: Body, remember = false) {
+    characterSteps(b, remember).next();
+  }
+  function* restoreCharacter(p: Recipe, batch: number) {
+    surface = yield* buildSheetSteps(p.sheet!, surface, batch);
     changes.painted.fill(0);
     for (const [target, source] of [
       [scene, p.scene],
@@ -621,16 +633,18 @@ export function createSwatch(id = 0, layout: TiledLayout) {
       [palette, p.palette],
     ])
       Object.assign(target, source);
-    applyDefaults();
+    if (batch !== Infinity) yield;
+    yield* applyDefaults(batch);
+    if (batch !== Infinity) yield;
     decodeEdits(p.edits ?? "", changes.painted, fiber, colors);
   }
-  function travel(from: Entry[], to: Entry[]) {
+  function* travel(from: Entry[], to: Entry[], batch: number) {
     finishShape();
     if (current || !from.length) return;
     const entry = from.pop()!;
     if ("character" in entry) {
       to.push({ character: save() });
-      restoreCharacter(entry.character);
+      yield* restoreCharacter(entry.character, batch);
       return;
     }
     if ("sheet" in entry) {
@@ -647,13 +661,11 @@ export function createSwatch(id = 0, layout: TiledLayout) {
     to.push(entry);
     changed(entry.op.kind);
   }
-  // biome-ignore lint/correctness/useYield: The first next() applies the entire undo atomically.
-  function* undoSteps() {
-    travel(log, redo);
+  function undoSteps(batch = Infinity) {
+    return travel(log, redo, batch);
   }
-  // biome-ignore lint/correctness/useYield: Redo has the same lazy single-step contract as undo.
-  function* redoSteps() {
-    travel(redo, log);
+  function redoSteps(batch = Infinity) {
+    return travel(redo, log, batch);
   }
   function apply(op: Stroke) {
     const o = prep(op);
@@ -831,15 +843,16 @@ export function createSwatch(id = 0, layout: TiledLayout) {
       strokes,
     });
   }
-  function* loadSteps(data: unknown) {
+  function* loadSteps(data: unknown, batch = Infinity) {
     const p = clone(validate(data));
-    reset(p.preset);
+    if (batch !== Infinity) yield;
+    yield* resetSteps(p.preset, batch);
     if (p.format === "whatever-character") {
       yield 0;
-      restoreCharacter(p);
+      yield* restoreCharacter(p, batch);
       return;
     }
-    surface = buildSheet(p.sheet ?? square());
+    surface = yield* buildSheetSteps(p.sheet ?? square(), undefined, batch);
     for (const { projection } of p.strokes) {
       if (projection?.sheetIndex === undefined) continue;
       projection.sheet = projection.sheetIndex
@@ -857,7 +870,7 @@ export function createSwatch(id = 0, layout: TiledLayout) {
     restore(palette, p.palette);
     yield* replay(p.strokes);
   }
-  reset(id);
+  if (initialize) reset(id);
   return {
     fiber,
     colors,
@@ -882,6 +895,7 @@ export function createSwatch(id = 0, layout: TiledLayout) {
     },
     shape,
     character,
+    characterSteps,
     painted: changes.painted,
     finishShape,
     get strokeCount() {
@@ -894,6 +908,7 @@ export function createSwatch(id = 0, layout: TiledLayout) {
       return current?.paint.op.points.length ?? 0;
     },
     reset,
+    resetSteps,
     loadSteps,
     save,
     beginStroke,

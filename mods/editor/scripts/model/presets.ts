@@ -75,11 +75,12 @@ const teal = [
 ];
 const banks = [red, white, silver, dark, tan, teal].map((l) => l.map(gradient));
 
-export function initialize(
+export function* initializeSteps(
   id: number,
   fiber: Float32Array,
   colors: Uint8Array,
   groups: number[][],
+  batch: number,
 ) {
   let rng = 38192741;
   function random() {
@@ -88,6 +89,7 @@ export function initialize(
   }
   groups.forEach((a) => (a.length = 0));
   for (let i = 0; i < count; i++) {
+    if (i && i % batch === 0) yield;
     const n = i * stride,
       x = random() - 0.5,
       z = random() - 0.5,

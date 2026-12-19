@@ -271,7 +271,7 @@ export function dyeField(body: Body, cage: Cage) {
 
 // Guide identity is invariant across collections. A swap changes the
 // defaults only. An authored groom and an authored dye are separate layers.
-export function dress(
+export function* dressSteps(
   body: Body,
   cage: Cage,
   roots: Float32Array,
@@ -280,6 +280,7 @@ export function dress(
   baseColor: Uint8Array,
   painted: Uint8Array,
   previous?: { body: Body; cage: Cage },
+  batch = Infinity,
 ) {
   const field = dyeField(body, cage),
     sample: number[] = [];
@@ -300,6 +301,7 @@ export function dress(
       );
     });
   for (let i = 0; i < count; i++) {
+    if (i && i % batch === 0) yield;
     const k = i * stride;
     const x = clamp((roots[k] + 0.5) * atlasWidth, 0, atlasWidth - 1e-7),
       y = clamp((roots[k + 1] + 0.5) * atlasHeight, 0, atlasHeight - 1e-7);

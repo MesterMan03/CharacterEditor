@@ -74,7 +74,7 @@ export class Characters {
         const b = newBody(family, preset);
         validateBody(b);
         yield;
-        a.model.character(b);
+        yield* a.model.characterSteps(b, false, a.guideBatch);
         yield;
       };
       a.defer(make(), "Fitting components", () => {
@@ -90,7 +90,7 @@ export class Characters {
     const a = this.editor;
     const b = randomBody(this.body!.family, seed);
     const make = function* () {
-      a.model.character(b, true);
+      yield* a.model.characterSteps(b, true, a.guideBatch);
       yield;
     };
     a.defer(make(), "Styling character", () => {

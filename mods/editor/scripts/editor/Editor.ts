@@ -5,7 +5,7 @@ import type { Tool } from "../model/recipe.ts";
 import type { Renderer } from "../render/renderer.ts";
 import type { View } from "../render/view.ts";
 import { fitSheet, levels } from "../render/view.ts";
-import { Engine, File, Graphics, Window } from "@whatever-engine/api";
+import { Engine, File, Graphics, Platform, Window } from "@whatever-engine/api";
 import { gtools, ctools, presets, parseRecipe } from "../model/recipe.ts";
 import { flat, square, type Band, type Sheet } from "../model/sheet.ts";
 import { startSculpt, surfacePicker, type Sculpt } from "../model/sculpt.ts";
@@ -229,6 +229,9 @@ export class Editor {
   alt = false;
   pressure = 1;
   private preferencesChanged = false;
+  get guideBatch() {
+    return Platform.runtime === "web" ? 4096 : Infinity;
+  }
   busy = false;
   reflow = false;
   customName?: string;
@@ -384,7 +387,13 @@ export class Editor {
     c.zoom = z;
   }
   defer(it: Iterator<unknown>, message: string, done?: () => void) {
-    this.job = { it, message, done };
+    const editor = this;
+    function* prepare() {
+      yield* { [Symbol.iterator]: () => it };
+      yield;
+      yield* editor.gpu.preparePopulation();
+    }
+    this.job = { it: this.guideBatch === Infinity ? it : prepare(), message, done };
     this.dirty = true;
   }
   close() {
@@ -422,10 +431,13 @@ export class Editor {
       this.defer(
         this.model.loadSteps(
           recipe || { ...moonrise, sheet: this.body ? square() : this.model.surface.shape },
+          this.guideBatch,
         ),
         "Replaying strokes",
         finish,
       );
+    else if (this.guideBatch !== Infinity)
+      this.defer(this.model.resetSteps(i, this.guideBatch), "Preparing sheet", finish);
     else {
       this.model.reset(i);
       finish();
@@ -433,15 +445,23 @@ export class Editor {
   }
   undo() {
     const last = this.model.surface;
-    this.model.undoSteps().next();
-    if (this.model.surface !== last) this.keepInFrame();
-    this.dirty = true;
+    const finish = () => {
+      if (this.model.surface !== last) this.keepInFrame();
+      this.dirty = true;
+    };
+    const steps = this.model.undoSteps(this.guideBatch);
+    if (steps.next().done) finish();
+    else this.defer(steps, "Restoring character", finish);
   }
   redo() {
     const last = this.model.surface;
-    this.model.redoSteps().next();
-    if (this.model.surface !== last) this.keepInFrame();
-    this.dirty = true;
+    const finish = () => {
+      if (this.model.surface !== last) this.keepInFrame();
+      this.dirty = true;
+    };
+    const steps = this.model.redoSteps(this.guideBatch);
+    if (steps.next().done) finish();
+    else this.defer(steps, "Restoring character", finish);
   }
   async files(kind: "Open" | "Save project" | "Export PNG") {
     this.modal(kind, { names: [], page: 0 });

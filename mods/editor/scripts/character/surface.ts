@@ -162,7 +162,7 @@ function plan(cage: Cage) {
 type Plan = ReturnType<typeof plan>;
 let connected: Plan | undefined;
 
-function stitch(mesh: Plan, levels: Record<number, number>) {
+function* stitch(mesh: Plan, levels: Record<number, number>, batch: number) {
   const { adjacent, pointKey, reflected } = mesh;
   const indices: number[] = [],
     keys: number[] = [],
@@ -192,9 +192,15 @@ function stitch(mesh: Plan, levels: Record<number, number>) {
     detail[k] = Math.max(detail[k], levels[p] ?? 2);
     return k;
   }
+  let work = 0;
   for (let p = 0; p < divisions.length; p++) {
     const n = divisions[p],
       h = 16 / n;
+    work += n * n;
+    if (work >= batch) {
+      work = 0;
+      yield;
+    }
     starts.push(cells.length);
     for (let y = 0; y < 16; y += h)
       for (let x = 0; x < 16; x += h) {
@@ -250,7 +256,7 @@ function stitch(mesh: Plan, levels: Record<number, number>) {
     mirror,
   };
 }
-type Stitched = ReturnType<typeof stitch>;
+type Stitched = ReturnType<typeof stitch> extends Generator<void, infer Result> ? Result : never;
 let regular: Stitched | undefined;
 export type BodyData = {
   cage: Cage;
@@ -263,27 +269,31 @@ export type BodyData = {
 
 // Chart coordinates are per corner. A vertex shared by four patches still
 // has one position, one normal and one sculpt displacement.
-export function characterMesh(shape: Sheet, previous?: Topology): Topology {
+export function* characterMeshSteps(shape: Sheet, previous: Topology | undefined, batch: number): Generator<void, Topology> {
   const last = previous?.body;
   const b = shape.body!;
   const same =
     last && previous!.shape.body?.parts === b.parts && previous!.shape.body?.family === b.family;
   const cage = same ? last.cage : buildCage(b);
+  if (batch !== Infinity) yield;
   const mesh = (connected ??= plan(cage));
+  if (batch !== Infinity) yield;
   const points = same ? last.points : mesh.apply(cage);
+  if (batch !== Infinity) yield;
   const levels = shape.levels ?? {};
   const net =
     last && previous!.shape.levels === levels
       ? last.net
       : Object.keys(levels).length
-        ? stitch(mesh, levels)
-        : (regular ??= stitch(mesh, levels));
+        ? yield* stitch(mesh, levels, batch)
+        : (regular ??= yield* stitch(mesh, levels, batch));
   const reuse = same && last.net === net;
   const rest: Vec[] = reuse ? last.rest : [],
     flow: Vec[] = reuse ? last.flow : [];
   const vertices: Vertex[] = [];
   const { keys, indices, lookup, detail, divisions, cells, starts, owners, positions } = net;
   for (let k = 0; k < keys.length; k++) {
+    if (k && k % batch === 0) yield;
     const p = owners[k],
       coord = positions[k],
       x = coord % 17,

@@ -1,7 +1,7 @@
 import { clamp, rad } from "../math.ts";
 import { validateBody, type Body } from "../character/catalog.ts";
 import {
-  characterMesh,
+  characterMeshSteps,
   atlasWidth,
   atlasHeight,
   bodyCells,
@@ -223,7 +223,17 @@ export interface Topology {
   detail: number[];
 }
 export function buildSheet(shape: Sheet, previous?: Topology) {
-  if (shape.body) return finishSurface(characterMesh(shape, previous));
+  const result = buildSheetSteps(shape, previous).next();
+  if (!result.done) throw Error("Incomplete sheet geometry");
+  return result.value;
+}
+
+export function* buildSheetSteps(shape: Sheet, previous?: Topology, batch = Infinity) {
+  if (shape.body) {
+    const mesh = yield* characterMeshSteps(shape, previous, batch);
+    if (batch !== Infinity) yield;
+    return yield* finishSurface(mesh, 0, batch);
+  }
   if (previous?.body) previous = undefined;
   const { closed, levels = {} } = shape,
     stride = columns + Number(!closed);
@@ -352,15 +362,17 @@ export function buildSheet(shape: Sheet, previous?: Topology) {
       }
     cells.push(indices.length);
   }
-  return finishSurface(
+  return yield* finishSurface(
     { shape, vertices, indices, keys, lookup, cells, divisions, starts, detail },
     reach,
+    batch,
   );
 }
 
-function finishSurface(
+function* finishSurface(
   { shape, vertices, indices, keys, lookup, cells, divisions, starts, detail, body }: Topology,
-  bound = 0,
+  bound: number,
+  batch: number,
 ) {
   const closed = shape.closed,
     cols = body ? atlasWidth : columns,
@@ -398,6 +410,7 @@ function finishSurface(
     return vertices[indices[k + t]][4];
   }
   for (let k = 0; k < indices.length; k += 3) {
+    if (k && k % (3 * batch) === 0) yield;
     const a = vertices[indices[k]],
       b = vertices[indices[k + 1]],
       c = vertices[indices[k + 2]];
@@ -451,6 +464,7 @@ function finishSurface(
     }
   }
   for (let k = 0; k < vertices.length; k++) {
+    if (k && k % batch === 0) yield;
     const p = vertices[k],
       n = unit(normals[k], [p[5], p[6], p[7]]);
     if (body) {

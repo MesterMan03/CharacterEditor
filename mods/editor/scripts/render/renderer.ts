@@ -5,7 +5,7 @@ import { createCapture } from "./capture.ts";
 import { bakeSurface } from "./bakeSurface.ts";
 import { rgb } from "../math.ts";
 import { flat, packSheet, packedCapacity } from "../model/sheet.ts";
-import { surfaceOrder, populationCapacity } from "./population.ts";
+import { surfaceOrder, surfaceOrderSteps, populationCapacity } from "./population.ts";
 import { allocateCoat, distantBatch, surfaceDetail } from "@mods/fur";
 import { studio } from "./studio.ts";
 import { makeView } from "./view.ts";
@@ -47,6 +47,13 @@ export function createRenderer(lab: Swatch, layout: TiledLayout, coverage = fals
   let anchorSource: Swatch["surface"] | undefined,
     anchorPreset = -1,
     population = 0;
+  let prepared: { surface: Swatch["surface"]; ids: Uint32Array } | undefined;
+  function* preparePopulation() {
+    const surface = lab.surface;
+    if (flat(surface.shape) || (anchorSource?.vertices === surface.vertices && anchorPreset === lab.preset)) return;
+    const ids = yield* surfaceOrderSteps(surface, lab.fiber, layout.order, 8192);
+    prepared = { surface, ids };
+  }
   let batch: ReturnType<typeof distantBatch> | undefined;
   let surfaceKey = "";
   const poses = new Float32Array(400 * 16);
@@ -210,7 +217,10 @@ export function createRenderer(lab: Swatch, layout: TiledLayout, coverage = fals
           anchorPreset === lab.preset
         );
         if (!pendingArea) {
-          const ids = surfaceOrder(lab.surface, lab.fiber, layout.order);
+          const ids = prepared?.surface === lab.surface
+            ? prepared.ids
+            : surfaceOrder(lab.surface, lab.fiber, layout.order);
+          prepared = undefined;
           population = ids.length;
           if (population) gpu.ids.write(ids);
         }
@@ -270,6 +280,7 @@ export function createRenderer(lab: Swatch, layout: TiledLayout, coverage = fals
     },
     refresh,
     sync,
+    preparePopulation,
     exportPng(path: string) {
       // Export the strand version even if the live viewport uses the mesh.
       const restore = view.meshMix ? last : undefined;

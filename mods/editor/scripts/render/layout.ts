@@ -143,7 +143,7 @@ export function tiledLayout() {
     rebuilt = false;
     return sorted.subarray(0, at);
   }
-  function arrange(fiber: Float32Array, colors: Uint8Array, cells: number[][]) {
+  function* arrangeSteps(fiber: Float32Array, colors: Uint8Array, cells: number[][], batch: number) {
     const source = fiber.slice();
     const dye = new Uint32Array(colors.buffer);
     const original = dye.slice();
@@ -155,6 +155,7 @@ export function tiledLayout() {
         for (let x = 0; x < edge; x++) {
           const cell = cells[row + (t % side) * edge + x];
           for (let k = 0; k < cell.length; k++) {
+            if (at && at % batch === 0) yield;
             const id = cell[k];
             order[id] = at;
             cell[k] = at;
@@ -224,7 +225,7 @@ export function tiledLayout() {
     },
     markRoot,
     invalidate,
-    arrange,
+    arrangeSteps,
     all,
     dirty,
     flush,

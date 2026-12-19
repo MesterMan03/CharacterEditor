@@ -15,6 +15,7 @@ import { buildSheet, square, type Surface } from "../mods/editor/scripts/model/s
 import { parseRecipe } from "../mods/editor/scripts/model/recipe.ts";
 import { createSwatch } from "../mods/editor/scripts/model/swatch.ts";
 import { tiledLayout } from "../mods/editor/scripts/render/layout.ts";
+import { surfaceOrder, surfaceOrderSteps } from "../mods/editor/scripts/render/population.ts";
 import { stampMask, outlines } from "../mods/editor/scripts/character/pattern.ts";
 import { characterGeometry, pileGeometry } from "../mods/editor/scripts/character/appearance.ts";
 import { packPile } from "../mods/editor/scripts/character/geometry.ts";
@@ -67,7 +68,23 @@ assert(read(0, 0) > 0.7 && read(-0.98, 0.97) === 0);
 const model = createSwatch(5, tiledLayout());
 const family = "fursuit:fursuit";
 for (const example of bodyTypes.get(family)!.examples!) {
-  model.character(newBody(family, example));
+  const body = newBody(family, example);
+  model.character(body);
+  const layout = tiledLayout();
+  const other = createSwatch(5, layout);
+  let batches = 0;
+  for (const _ of other.characterSteps(body, false, 4096)) batches++;
+  assert(batches > 1);
+  assert.deepEqual(other.fiber, model.fiber);
+  assert.deepEqual(other.colors, model.colors);
+  assert.deepEqual(other.save(), model.save());
+  assert.deepEqual(other.surface.vertices, model.surface.vertices);
+  assert.deepEqual(other.surface.indices, model.surface.indices);
+  const population = surfaceOrderSteps(other.surface, other.fiber, layout.order, 8192);
+  let result = population.next();
+  assert(!result.done);
+  while (!result.done) result = population.next();
+  assert.deepEqual(result.value, surfaceOrder(model.surface, model.fiber, layout.order));
   manifold(model.surface);
   const mesh = characterGeometry(model);
   assert(mesh.vertices.length > 25000 && mesh.vertices.every((v) => v.every(Number.isFinite)));
@@ -118,8 +135,7 @@ for (const example of bodyTypes.get(family)!.examples!) {
   for (const _ of model.redoSteps()) {
   }
   assert.equal(JSON.stringify(model.save()), colored);
-  const other = createSwatch(5, tiledLayout());
-  for (const _ of other.loadSteps(parseRecipe(colored))) {
+  for (const _ of other.loadSteps(parseRecipe(colored), 4096)) {
   }
   assert.deepEqual(other.colors, model.colors);
   assert.deepEqual(other.fiber, model.fiber);
