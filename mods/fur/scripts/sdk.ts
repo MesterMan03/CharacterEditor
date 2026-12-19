@@ -1,4 +1,282 @@
-import { Graphics as G, Scene, Engine, type Entity } from "@whatever-engine/api";
+import { Graphics as G, Scene, Engine, Message, Mods, type Entity } from "@whatever-engine/api";
+
+// Character extensions are plain data. Each importer has its own VM, so a
+// consumer subscribes to providers and receives both existing and late entries.
+// Nothing starts or allocates a scene in a game that only uses attachBakedCoat.
+export type BodySlot =
+  | "head"
+  | "neck"
+  | "chest"
+  | "waist"
+  | "hips"
+  | "arm"
+  | "forearm"
+  | "hand"
+  | "thigh"
+  | "shin"
+  | "foot"
+  | "tail";
+export type BodyBase = "Human" | "Furry" | "Fursuit";
+export type BodyColors = [coat: string, bib: string, points: string, accent: string, pads: string];
+export type MaskPlacement = {
+  slot: BodySlot;
+  mask: string;
+  color: number;
+  /** Center and size on the front of a part, in normalized local coordinates. */
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  angle?: number;
+};
+export type BodyPreset = {
+  id: string;
+  name: string;
+  parts?: Partial<
+    Record<BodySlot, { style: string; width?: number; length?: number; pile?: number }>
+  >;
+  colors?: BodyColors;
+  marking?: number;
+  stamps?: MaskPlacement[];
+  face?: Partial<
+    Record<
+      "ears" | "eyes" | "brows" | "muzzle" | "nose" | "mouth" | "fringe" | "cheeks" | "expression",
+      number
+    >
+  > & { iris?: string };
+};
+export type BodyTypeDefinition = {
+  id: string;
+  name: string;
+  description: string;
+  base: BodyBase;
+  order?: number;
+  examples?: BodyPreset[];
+  /** Coordinated sets of coat, bib, points, accent and pad colors for Shuffle. */
+  palettes?: BodyColors[];
+  colors: BodyColors;
+  marking?: number;
+  texture?: string;
+  /** Ordered component IDs per socket. Omitted sockets inherit the base family. */
+  defaults?: Partial<Record<BodySlot, string[]>>;
+};
+/** A shaped insert for a suit. One insert can have several fabric panels.
+ * Coordinates are thousandths of the head's half-extents, referred to its
+ * centre. A point is [x,y,z,channel,rgb,combX,combY,combZ]. Channel -1
+ * keeps RGB, 0..4 tint it by the ratio of the current to the reference
+ * palette. The comb vector gives both direction and pile length in mm.
+ * Lenses instead store local UV in 1/64 iris radii and a reserved zero.
+ */
+export type SuitPanel = {
+  role:
+    | "cheek"
+    | "lens"
+    | "temple"
+    | "ear"
+    | "forehead"
+    | "crown"
+    | "bridge"
+    | "upper"
+    | "jaw"
+    | "nose"
+    | "tongue"
+    | "lining"
+    | "brow"
+    | "collar";
+  points: number[];
+  indices: number[];
+  mirror?: boolean;
+  fabric?: "pile" | "velvet" | "matte";
+};
+export type SuitPattern = {
+  palette: BodyColors;
+  styles: Partial<
+    Record<
+      "ears" | "eyes" | "brows" | "muzzle" | "nose" | "mouth" | "fringe" | "cheeks" | "expression",
+      number
+    >
+  >;
+  panels: SuitPanel[];
+};
+export type BodyComponent = {
+  id: string;
+  name: string;
+  family: string;
+  slot: BodySlot;
+  width: number;
+  length: number;
+  depth: number;
+  pile: number;
+  stance?: "plantigrade" | "digitigrade";
+  bias?: number;
+  bend?: number;
+  end?: number;
+  /** Cross sections in root-to-tip order. Radius multipliers and center offsets in cm. */
+  sections?: [at: number, width: number, depth: number, lateralCm: number, forwardCm: number][];
+  texture?: string;
+  pattern?: SuitPattern;
+  /** Cuffed, curled mitt or four-toed slipper. Contrast is the palette
+   * index for fingertips. Omit it for solid feet or hands. */
+  paw?: { claw: string; clawMm: number; contrast?: number; curl?: number };
+  /** Optional xyz cage offsets per control in thousandths of the part's
+   * width, length and depth. Mirrored parts use the positive-X order.
+   * Shared edge controls are blended with the neighbouring pattern.
+   */
+  sculpt?: number[];
+  /** Optional guide combs in mm, one xyz triplet per control, +Y up.
+   * A different pile length scales the comb, preserving its lean. */
+  groom?: number[];
+  /** Optional per-chart local groom. Each 8x8 grid stores four base64
+   * digits per cell in row order. Decode the indices as (x-32)*2 mm
+   * across the comb, y*2 mm of lift, (z-6)*3 mm along it and a/63
+   * cavity visibility. Comb data is independent of the dye layer. */
+  guideMap?: string[];
+  /** A removable undercoat pattern, in the part's own chart order.
+   * Each chart is a palette index 0..4, or an 8 by 8 row-major mask.
+   * Mirrored limbs reflect the chart automatically. */
+  lining?: { marking: number; charts: string[] };
+};
+export type CoatTexture = {
+  id: string;
+  name: string;
+  kind: "mask" | "coat";
+  /** Indexed pixels, one hex digit per texel, top row first. For a mask 0..f is opacity. */
+  rows: string[];
+  palette?: string[];
+  repeat?: number;
+};
+export type BodyAttachment = {
+  id: string;
+  name: string;
+  size: number;
+  color: string;
+  /** A built-in construction primitive or an indexed mesh supplied below. */
+  shape?:
+    | "Bow"
+    | "Blossom"
+    | "Star"
+    | "Heart"
+    | "Wing"
+    | "Antler"
+    | "Horn"
+    | "Bell"
+    | "Sprout"
+    | "Tuft"
+    | "Moon"
+    | "Feather";
+  /** Local xyz in units of size. +Y up, +Z away from the surface. Face color is optional. */
+  vertices?: [number, number, number][];
+  triangles?: [number, number, number, string?][];
+};
+export type CharacterPack = {
+  bodyTypes: BodyTypeDefinition[];
+  components: BodyComponent[];
+  textures: CoatTexture[];
+  attachments: BodyAttachment[];
+};
+const libraryTopic = "fur:character-library/1";
+const localPack: CharacterPack = { bodyTypes: [], components: [], textures: [], attachments: [] };
+const followers = new Set<string>();
+let dirty = false,
+  packDepth = 0;
+function publish() {
+  if (!packDepth && dirty) {
+    for (const id of followers) publishPack(id);
+    dirty = false;
+  }
+}
+function publishPack(id: string) {
+  Message.notify(id, { topic: libraryTopic, pack: JSON.stringify(localPack) });
+}
+function registerEntry<T extends { id: string }>(list: T[], data: T) {
+  if (!/^[a-z][a-z0-9_-]{0,47}$/.test(data.id) || list.some((entry) => entry.id === data.id))
+    throw Error("Invalid or duplicate character extension ID: " + data.id);
+  list.push(JSON.parse(JSON.stringify(data)));
+  dirty = true;
+  publish();
+}
+// Listen at module load, including providers that register on a later tick.
+// A dormant consumer never sends anything and owns no graphics resources.
+Message.onNotification(({ message, sourceModId }) => {
+  if (message === libraryTopic) {
+    followers.add(sourceModId);
+    if (
+      localPack.bodyTypes.length ||
+      localPack.components.length ||
+      localPack.textures.length ||
+      localPack.attachments.length
+    )
+      publishPack(sourceModId);
+  } else if (message === libraryTopic + "/leave") followers.delete(sourceModId);
+});
+export function registerComponent(data: BodyComponent) {
+  registerEntry(localPack.components, data);
+}
+export function registerBodyType(data: BodyTypeDefinition) {
+  registerEntry(localPack.bodyTypes, data);
+}
+export function registerTexture(data: CoatTexture) {
+  registerEntry(localPack.textures, data);
+}
+export function registerAttachment(data: BodyAttachment) {
+  registerEntry(localPack.attachments, data);
+}
+export function registerCharacterPack(data: CharacterPack) {
+  const old = [
+    localPack.textures.length,
+    localPack.components.length,
+    localPack.bodyTypes.length,
+    localPack.attachments.length,
+  ];
+  packDepth++;
+  try {
+    for (const t of data.textures) registerTexture(t);
+    for (const c of data.components) registerComponent(c);
+    for (const b of data.bodyTypes) registerBodyType(b);
+    for (const a of data.attachments) registerAttachment(a);
+  } catch (error) {
+    [
+      localPack.textures.length,
+      localPack.components.length,
+      localPack.bodyTypes.length,
+      localPack.attachments.length,
+    ] = old;
+    dirty = false;
+    throw error;
+  } finally {
+    packDepth--;
+    publish();
+  }
+}
+
+/** Call at init or later. The engine supplies the namespace, never the provider's payload. */
+export function watchCharacterLibrary(receive: (provider: string, pack: CharacterPack) => void) {
+  const peers = Mods.all()
+    .filter((m) => Object.hasOwn(m.dependencies, "fur") && (m.script?.client || m.script?.entry))
+    .map((m) => m.id);
+  const stop = Message.onNotification(({ sourceModId, message }) => {
+    if (
+      !peers.includes(sourceModId) ||
+      !message ||
+      typeof message !== "object" ||
+      !("topic" in message) ||
+      message.topic !== libraryTopic ||
+      !("pack" in message) ||
+      typeof message.pack !== "string"
+    )
+      return;
+    try {
+      receive(sourceModId, JSON.parse(message.pack));
+    } catch (error) {
+      Engine.log("warn", "Ignored character content from " + sourceModId + ": " + String(error));
+    }
+  });
+  for (const id of peers) Message.notify(id, libraryTopic);
+  return () => {
+    stop();
+    for (const id of peers) Message.notify(id, libraryTopic + "/leave");
+  };
+}
 
 // Width in physical pixels, effective guides, curve segments, width multiplier.
 // Adjacent anchors share the same fibers. Only submission sizes are quantized.
@@ -141,6 +419,8 @@ export type FiberMaterial = (
   rough: number;
   trans: number;
   variation: number;
+  /** Blend from round filaments toward flat, tapered fleece locks. */
+  bundle?: number;
 };
 function dimensions(m: FiberMaterial, count: number) {
   if ("lengthMm" in m)
@@ -329,6 +609,100 @@ export function coatShadows(
 }
 
 // GPU storage is owned by the importing game. An editor can populate it incrementally.
+// Short combed pile on secondary meshes. In the distance the original
+// colored geometry stays visible with no strand draw. At close range the
+// GPU grows a stable prefix of triangular fibers in the authored direction.
+export type PileData = { area: number; data: Float32Array | string; words?: number };
+function detailPile(transform: G.Buffer) {
+  const world = G.createPipeline({
+    shader: "fur://shaders/character.wgsl",
+    vertex: "worldPile",
+    fragment: "fs_main",
+    bindings: ["uniform", "uniform", "storage"],
+    cull: "none",
+    depthCompare: "less-equal",
+  });
+  const pass = G.createRenderPass({ draws: [] });
+  const frame = G.createBuffer({ size: 16 });
+  let print: G.Pipeline | undefined;
+  let stream: G.Buffer | undefined,
+    capacity = 0,
+    area = 0,
+    previous = 0,
+    scale = 0;
+  function set(input: PileData) {
+    const { data } = input;
+    const words = typeof data === "string" ? (input.words ?? 0) : data.length;
+    if (
+      !Number.isInteger(words) ||
+      words < 49152 ||
+      words > 49152 + 131072 * 8 ||
+      !(input.area > 0) ||
+      !Number.isFinite(input.area)
+    )
+      throw Error("Invalid pile surface");
+    const size = typeof data === "string" ? words : 49152 + 131072 * 8;
+    if (!stream || capacity !== size) {
+      if (previous) pass.setDraws([]);
+      previous = 0;
+      stream?.destroy();
+      stream = G.createBuffer({ size: size * 4 });
+      capacity = size;
+    }
+    if (typeof data === "string") stream.loadAsset(data);
+    else stream.write(data);
+    area = input.area;
+  }
+  function count(span: number) {
+    if (span <= 100) return 0;
+    return Math.floor(Math.min(287000, area * span * span * 0.51) * ramp(100, 288, span));
+  }
+  function update(span: number) {
+    const n = count(span);
+    if (n && span !== scale) {
+      scale = span;
+      frame.write(new Float32Array([span, 0, 0, 0]));
+    }
+    if (n !== previous) {
+      pass.setDraws(
+        n
+          ? [
+              {
+                pipeline: world,
+                bindings: [frame, transform, stream!],
+                vertexCount: 3,
+                instanceCount: n,
+              },
+            ]
+          : [],
+      );
+      previous = n;
+    }
+  }
+  function photo(frame: G.Buffer, span: number, depth: G.RenderTarget): G.Draw[] {
+    const n = count(span);
+    if (!n) return [];
+    print ??= G.createPipeline({
+      shader: "fur://shaders/character.wgsl",
+      vertex: "printPile",
+      fragment: "printShade",
+      bindings: ["uniform", "depth", "storage"],
+      cull: "none",
+      depthCompare: "less-equal",
+    });
+    return [
+      { pipeline: print, bindings: [frame, depth, stream!], vertexCount: 3, instanceCount: n },
+    ];
+  }
+  return {
+    set,
+    update,
+    photo,
+    destroy() {
+      for (const resource of [pass, print, world, frame, stream]) resource?.destroy();
+    },
+  };
+}
 export function allocateCoat(count: number, capacity = count, maxVertices = 0, packedWords = 0) {
   if (!Number.isSafeInteger(count) || count < 1) throw Error("Invalid strand count");
   if (!Number.isSafeInteger(capacity) || capacity < count) throw Error("Invalid instance capacity");
@@ -336,7 +710,7 @@ export function allocateCoat(count: number, capacity = count, maxVertices = 0, p
   const roots = buffer(count * 80),
     dye = buffer(count * 128),
     ids = buffer(capacity * 4);
-  const frame = buffer(240),
+  const frame = buffer(320),
     transform = buffer(64);
   // Bind a single unused record for legacy flat coats. Only a deformable
   // surface allocates per-guide frames or a manual compute pass.
@@ -436,6 +810,16 @@ export function allocateCoat(count: number, capacity = count, maxVertices = 0, p
     "uniform",
   ]);
   const main = G.createRenderPass({ draws: [] });
+  let pile: ReturnType<typeof detailPile> | undefined;
+  let piled = false;
+  function setPile(input?: PileData) {
+    piled = !!input;
+    if (input) (pile ??= detailPile(transform)).set(input);
+    else pile?.update(0);
+  }
+  function printPile(frame: G.Buffer, span: number, depth: G.RenderTarget) {
+    return piled ? pile!.photo(frame, span, depth) : [];
+  }
   let lastShape = "",
     lastPose = "",
     lastFrame = "",
@@ -443,7 +827,10 @@ export function allocateCoat(count: number, capacity = count, maxVertices = 0, p
   function visible(value: boolean) {
     if (value !== enabled) {
       main.setEnabled(value);
-      if (!value) shadow.visible(false);
+      if (!value) {
+        shadow.visible(false);
+        pile?.update(0);
+      }
       enabled = value;
     }
   }
@@ -479,6 +866,7 @@ export function allocateCoat(count: number, capacity = count, maxVertices = 0, p
     } = options;
     if (visibleGuides > n || n > capacity || n < 1 || !Number.isInteger(n))
       throw Error("Invalid guide prefix");
+    if (piled) pile!.update(solo ? 0 : span);
     const axes = basis(pose.rotation);
     const matrix = [
       ...axes.flatMap((a, i) => [...a.map((x) => x * pose.scale[i]), 0]),
@@ -491,8 +879,8 @@ export function allocateCoat(count: number, capacity = count, maxVertices = 0, p
     }
     const view = unit(eye.position.map((v, i) => v - pose.position[i]));
     const sun = Scene.query({ light: "core:directional_light" })[0]?.light;
-    const direction = sun?.direction ?? [0, -1, 0];
-    const key = unit(axes.map((a) => -dot(a, direction)));
+    const direction = sun?.direction ?? [0, 1, 0];
+    const key = unit(axes.map((a) => dot(a, direction)));
     const right = unit(cross(Math.abs(key[1]) > 0.999 ? [1, 0, 0] : [0, 1, 0], key));
     const up = cross(key, right);
     prepareSurface(m, revision);
@@ -553,6 +941,10 @@ export function allocateCoat(count: number, capacity = count, maxVertices = 0, p
       extent,
       (options.inspectMm ?? 0) * 0.001,
       options.block ?? 4096,
+      // Local lights for offscreen views come from the studio only.
+      ...new Array<number>(18).fill(0),
+      (m.bundle ?? 0) * 0.01,
+      0,
     ];
     const state = u.join();
     if (state !== lastFrame) {
@@ -590,6 +982,7 @@ export function allocateCoat(count: number, capacity = count, maxVertices = 0, p
     }
   }
   function destroy() {
+    pile?.destroy();
     const resources = [
       main,
       shadow,
@@ -610,6 +1003,8 @@ export function allocateCoat(count: number, capacity = count, maxVertices = 0, p
     dye,
     ids,
     setSurface,
+    setPile,
+    printPile,
     prepareSurface,
     update,
     visible,
@@ -644,6 +1039,8 @@ export function attachCoat(entity: Entity, data: CoatData) {
 export interface BakedCoat {
   version: number;
   surfaceWords?: number;
+  character?: boolean;
+  pile?: { area: number; words: number };
   sheet?: {
     columns: number;
     rows: number;
@@ -839,6 +1236,7 @@ export function attachBakedCoat(entity: Entity, base: string, data: BakedCoat) {
     gpu.roots.loadAsset(base + ".roots.bin");
     gpu.dye.loadAsset(base + ".dye.bin");
     gpu.ids.loadAsset(base + ".order.bin");
+    if (data.pile) gpu.setPile({ ...data.pile, data: base + ".pile.bin" });
     if (sheet)
       gpu.setSurface(
         base + ".anchors.bin",

@@ -29,7 +29,14 @@ fn uv(v:Basis,last:bool) -> vec2f {
     return vec2f(select(v.point.w,1.,last && v.point.w==0.),v.normal.w);
 }
 fn cross2(a:vec2f,b:vec2f) -> f32 {return a.x*b.y-a.y*b.x;}
-fn address(i:u32) -> u32 {return 4u+12u*u32(mesh[i]);}
+fn address(i:u32) -> u32 {
+    let id=u32(mesh[i]);
+    return 4u+12u*select(id,id&32767u,mesh[3]<0.);
+}
+fn corner(i:u32,cell:vec2u,extent:vec2u) -> vec2f {
+    let p=u32(mesh[i])>>15u;
+    return (vec2f(cell)+vec2f(f32(p%17u),f32(p/17u))/16.)/vec2f(extent);
+}
 fn resolve(pos:vec2f) -> Hit {
     let extent=vec2u(grid.columns,grid.rows);
     let scaled=pos*vec2f(extent);
@@ -53,9 +60,14 @@ fn resolve(pos:vec2f) -> Hit {
         let a=vertex(address(i));
         let b=vertex(address(i+1u));
         let c=vertex(address(i+2u));
-        let origin=uv(a,last);
-        let u=uv(b,last)-origin;
-        let v=uv(c,last)-origin;
+        var origin=uv(a,last);
+        var u=uv(b,last)-origin;
+        var v=uv(c,last)-origin;
+        if(mesh[3]<0.){
+            origin=corner(i,cell,extent);
+            u=corner(i+1u,cell,extent)-origin;
+            v=corner(i+2u,cell,extent)-origin;
+        }
         let diff=pos-origin;
         let w=vec2f(cross2(diff,v),cross2(u,diff))/cross2(u,v);
         if((all(w>=vec2f(-.0001)) && w.x+w.y<=1.0001) || i+3u>=end){

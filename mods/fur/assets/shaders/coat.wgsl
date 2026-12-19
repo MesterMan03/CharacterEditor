@@ -1,3 +1,4 @@
+// whatever:clustered
 // World-space analytic ribbons. The camera and light share one curve and one root stream.
 struct Frame {
     right: vec3f, span: f32,
@@ -15,6 +16,8 @@ struct Frame {
     lightSpan: f32, shadowSteps: f32, copies: f32, widthFactor: f32,
     guides:f32, resolution:f32, densityCopies:f32, submitted:f32,
     sheet:vec4f, // attached, inverse shadow extent, inspection length in metres, LOD block size
+    point:vec4f, bulb:vec4f,
+    box:vec4f, edge:vec4f, flux:vec4f,
 }
 struct Root {
     origin: vec4f,
@@ -179,7 +182,7 @@ fn curve(vertex: u32, packed: u32, drawIndex:u32, light: bool) -> Hair {
         tangent = frame * tangent;
     }
     let tg = vec2f(dot(tangent, right), dot(tangent, up));
-    let thick = max(select(0.62*sqrt(f.widthFactor),0.95,light), select(f.widthFactor,1.,light) * f.width * r.material.w * (1. - f.taper * pow(t, 2.1)) * span);
+    let thick = max(select(0.62*sqrt(f.widthFactor),0.95,light), select(f.widthFactor,1.,light) * f.width * r.material.w * (1. - f.taper * mix(pow(t,2.1),t,f.flux.z)) * span);
     let offset = vec2f(-tg.y, tg.x) * inverseSqrt(max(1.e-8, dot(tg,tg))) * (lateral * 0.5 * thick * fade);
     let projected = vec2f(dot(p, right), dot(p, up)) * span + offset;
     let xy = select((projected + f.center) * (2. / f.size) - 1., projected * (f.sheet.y / span), light);
@@ -293,6 +296,10 @@ struct LitHair {
     @location(1) @interpolate(linear, centroid) reflection: vec4f,
     @location(2) @interpolate(linear, centroid) transmission: vec3f,
     @location(3) @interpolate(flat) id: u32,
+    @location(4) p: vec3f,
+    @location(5) tangent: vec3f,
+    @location(6) direct: f32,
+    @location(7) support: vec4f,
 }
 struct Lobes {
     diffuse: vec3f,
@@ -339,26 +346,69 @@ fn illuminate(T:vec3f,V:vec3f,L:vec3f,color:vec3f,t:f32,vis:f32,o:FiberOptics) -
         color*(vis*spec*surface),
         color*(vis*(back+spec*secondary) + scatter*0.22));
 }
-fn finishHair(q: Hair, clip: vec4f, l: Lobes) -> LitHair {
+// The hair lobes describe a single fibre. On a closed surface a lamp on
+// the opposite side of the body cannot illuminate the whole shaft.
+fn hemisphere(n:vec3f,l:vec3f)->f32{
+    if(f.sheet.x<.5){return 1.;}
+    return saturate(dot(n,l)*.77+.23);
+}
+fn finishHair(q: Hair, clip: vec4f, l: Lobes,n:vec3f) -> LitHair {
     let t = q.point.w;
-    let gain = (0.19+0.81*sqrt(t))*f.exposure;
+    let gain = mix(0.19+0.81*sqrt(t),.143+1.01*t,f.flux.z)*f.exposure;
     let tone = max(0.04,1.+q.tone*f.variation*1.9);
     return LitHair(clip,vec4f(l.diffuse*gain*tone,t),vec4f(l.reflection*gain,q.tangent.w),
-        l.transmission*gain*sqrt(tone),q.id);
+        l.transmission*gain*sqrt(tone),q.id,q.point.xyz,q.tangent.xyz,1.,vec4f(n,tone));
 }
 
+// The orthographic export owns a small opaque map separate from the
+// strand opacity layers. Contact with a mesh is never treated as yarn.
+@group(1) @binding(7) var opaqueDepth:texture_depth_2d;
+fn meshVisibility(p:vec3f)->f32{
+    if(f.shadow<=0.||f.sheet.x<.5){return 1.;}
+    let uv=vec2f(dot(p,f.lr),-dot(p,f.lu))*(.5*f.sheet.y)+.5;
+    let size=vec2i(textureDimensions(opaqueDepth));
+    let ij=clamp(vec2i(uv*vec2f(size)),vec2i(0),size-1);
+    let diff=.5-.285*f.sheet.y*dot(p,f.key)-textureLoad(opaqueDepth,ij,0);
+    return 1.-f.shadow*smoothstep(.00052,.00139,diff);
+}
 // PNG exports and tiled previews use the same optical response in swatch space.
 @vertex fn strand(@builtin(vertex_index) i:u32, @builtin(instance_index) instance:u32) -> LitHair {
     let q = cameraCurve(i,instance,false);
     if (q.clip.z == 3.) { var empty:LitHair; empty.clip=q.clip; return empty; }
     let t = q.point.w;
     let o = optics(roots[q.id]);
-    let key = illuminate(q.tangent.xyz,f.eye,f.key,f.tint*f.power,t,visibility(q.point.xyz),o);
+    var n=vec3f(0.);
+    if(f.sheet.x>.5){n=anchors[q.id].normal.xyz;}
+    let vis=visibility(q.point.xyz)*meshVisibility(q.point.xyz);
+    let key = illuminate(q.tangent.xyz,f.eye,f.key,f.tint*f.power*hemisphere(n,f.key),t,vis,o);
     let rimDir = vec3f(f.right.z,0.,-f.right.x);
-    let rim = illuminate(q.tangent.xyz,f.eye,rimDir*0.898794+vec3f(0.,0.438371,0.),
-        vec3f(0.74,0.86,1.)*f.rim,t,1.,o);
-    return finishHair(q,q.clip,Lobes(key.diffuse+rim.diffuse+vec3f(0.92,0.97,1.)*f.fill*(0.52+0.48*t),
-        key.reflection+rim.reflection, key.transmission+rim.transmission));
+    let suit=f.bulb.w>0. && f.sheet.x>.5;
+    let e=f.edge.xyz-q.point.xyz;
+    let axis=select(rimDir*0.898794+vec3f(0.,0.438371,0.),normalize(e),suit);
+    let edgeIntensity=select(f.rim,f.flux.y*sq(saturate(1.-length(e)/max(.01,f.edge.w))),suit);
+    let rim = illuminate(q.tangent.xyz,f.eye,axis,
+        select(vec3f(.74,.86,1.),vec3f(1.,.89,.78),suit)*edgeIntensity*hemisphere(n,axis),t,1.,o);
+    var lightsOut=Lobes(key.diffuse+rim.diffuse+vec3f(0.92,0.97,1.)*f.fill*(0.52+0.48*t),
+        key.reflection+rim.reflection, key.transmission+rim.transmission);
+    if(suit){
+        let d=f.box.xyz-q.point.xyz;
+        let intensity=f.flux.x*sq(saturate(1.-length(d)/f.box.w));
+        let dir=normalize(d);
+        let l=illuminate(q.tangent.xyz,f.eye,dir,f.tint*intensity*hemisphere(n,dir),t,vis,o);
+        lightsOut.diffuse+=l.diffuse;
+        lightsOut.reflection+=l.reflection;
+        lightsOut.transmission+=l.transmission;
+    }
+    if(f.point.w>0.){
+        let delta=f.point.xyz-q.point.xyz;
+        let dist=max(.00001,length(delta));
+        let intensity=f.point.w*pow(saturate(1.-dist/f.bulb.w),2.);
+        let l=illuminate(q.tangent.xyz,f.eye,delta/dist,f.bulb.rgb*intensity*hemisphere(n,delta/dist),t,1.,o);
+        lightsOut.diffuse+=l.diffuse;
+        lightsOut.reflection+=l.reflection;
+        lightsOut.transmission+=l.transmission;
+    }
+    return finishHair(q,q.clip,lightsOut,n);
 }
 @vertex fn worldStrand(@builtin(vertex_index) i:u32, @builtin(instance_index) instance:u32) -> LitHair {
     // Tips first so they occlude the denser base early.
@@ -371,30 +421,28 @@ fn finishHair(q: Hair, clip: vec4f, l: Lobes) -> LitHair {
     let side = cross(eye,tangent);
     let t = q.point.w;
     let root = roots[q.id];
-    let width = max(0.62 * sqrt(f.widthFactor) / f.span, f.widthFactor * f.width * root.material.w * (1. - f.taper * pow(t,2.1)));
+    let width = max(0.62 * sqrt(f.widthFactor) / f.span, f.widthFactor * f.width * root.material.w * (1. - f.taper * mix(pow(t,2.1),t,f.flux.z)));
     let offset = side * inverseSqrt(max(1.e-8,dot(side,side))) * q.tangent.w * q.fade * 0.5 * width * length(pose.model[0].xyz);
     let clip = camera.vp * (center + vec4f(offset,0.));
     let o = optics(root);
+    var n=vec3f(0.);
+    if(f.sheet.x>.5){n=normalize((pose.model*vec4f(anchors[q.id].normal.xyz,0.)).xyz);}
     var l = Lobes(lights.ambient * lights.intensity * (0.52+0.48*t), vec3f(0.), vec3f(0.));
     for(var j=0u;j<lights.suns;j++){
         let sun = lights.sun[j];
         var vis = 1.;
         if(j==0u && f.shadow>0.) { vis=visibility(q.point.xyz); }
-        let a = illuminate(tangent,eye,-sun.direction,sun.color*sun.intensity,t,vis,o);
+        if(sun.pad>.5){continue;}
+        let a = illuminate(tangent,eye,sun.direction,sun.color*sun.intensity*hemisphere(n,sun.direction),t,vis,o);
         l.diffuse += a.diffuse;
         l.reflection += a.reflection;
         l.transmission += a.transmission;
     }
-    for(var j=0u;j<lights.lamps;j++){
-        let lamp = lights.lamp[j];
-        let d = lamp.position-center.xyz;
-        let falloff = sq(max(0.,1.-length(d)/max(lamp.range,0.0001)));
-        let a = illuminate(tangent,eye,normalize(d+0.00001),lamp.color*lamp.intensity*falloff,t,1.,o);
-        l.diffuse += a.diffuse;
-        l.reflection += a.reflection;
-        l.transmission += a.transmission;
-    }
-    return finishHair(q,clip,l);
+    out=finishHair(q,clip,l,n);
+    out.p=center.xyz;
+    out.tangent=tangent;
+    if(lights.suns>0u && lights.sun[0].pad>.5){out.direct=visibility(q.point.xyz);}
+    return out;
 }
 fn dyedColor(input: LitHair) -> vec3f {
     let u = clamp(input.diffuse.w,0.,1.)*31.;
@@ -403,11 +451,46 @@ fn dyedColor(input: LitHair) -> vec3f {
     let b = unpack4x8unorm(dye[min(index+1u,input.id*32u+31u)]).rgb;
     let pigment = pow(mix(a,b,fract(u)),vec3f(1.1));
     var c = (input.diffuse.rgb*pigment+input.transmission)*pigment+input.reflection.rgb;
-    c *= 1.-0.20*sq(input.reflection.w);
+    // A broad lock has a brighter ridge and deeper valleys where fibres
+    // overlap. Keep the modulation fixed to the ribbon as the camera moves.
+    c *= 1.+.137*f.flux.z-(.20+.627*f.flux.z)*sq(input.reflection.w);
     return c*(1.+c*0.16)/(1.+c*0.67);
 }
+fn addLight(s:ptr<function,LitHair>, axis:vec3f, rgb:vec3f, vis:f32) {
+    let x=*s;
+    let root=roots[x.id];
+    let o=optics(root);
+    let t=x.diffuse.a;
+    let l=illuminate(normalize(x.tangent),normalize(camera.position-x.p),axis,rgb*hemisphere(x.support.xyz,axis),t,vis,o);
+    let gain=mix(.19+.81*sqrt(max(0.,t)),.143+1.01*t,f.flux.z)*f.exposure;
+    (*s).diffuse+=vec4f(l.diffuse*gain*x.support.w,0.);
+    (*s).reflection+=vec4f(l.reflection*gain,0.);
+    (*s).transmission+=l.transmission*gain*sqrt(x.support.w);
+}
 @fragment fn worldShade(input:LitHair) -> @location(0) vec4f {
-    return vec4f(dyedColor(input),1.);
+    var s=input;
+    for(var j=0u;j<lights.suns;j++){
+        let sun=lights.sun[j];
+        if(sun.pad<.5){continue;}
+        let axis=sun.direction;
+        let d=weSunShadow(sun.pad,s.p,axis);
+        let vis=select(1.,s.direct,j==0u)*mix(1.,d,f.shadow);
+        addLight(&s,axis,sun.color*sun.intensity,vis);
+    }
+    var it=weNearby(input.clip);
+    loop{
+        let index=weNext(&it);
+        if(index==WE_END){break;}
+        let lamp=weLights[index];
+        let delta=lamp.position-s.p;
+        let d=length(delta);
+        if(d>=lamp.range){continue;}
+        let axis=delta/max(d,.00001);
+        let flux=sq(1.-d/lamp.range)*weCone(lamp,axis);
+        addLight(&s,axis,lamp.color*lamp.intensity*flux,weShadow(lamp,s.p,axis));
+    }
+    if(weDebugLights()){return vec4f(weLightHeatmap(input.clip),1.);}
+    return vec4f(dyedColor(s),1.);
 }
 @fragment fn shade(input:LitHair) -> @location(0) vec4f {
     return vec4f(pow(dyedColor(input),vec3f(1./2.2)),1.);

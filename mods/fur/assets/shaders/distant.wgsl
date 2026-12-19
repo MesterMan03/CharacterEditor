@@ -69,7 +69,7 @@ fn filtered(uv:vec2f, level:u32) -> mat2x4f {
     var light = lights.ambient * lights.intensity * 0.86;
     for(var j=0u;j<lights.suns;j++) {
         let sun = lights.sun[j];
-        light += sun.color*sun.intensity*(0.22+0.58*saturate(-dot(n,sun.direction)));
+        light += sun.color*sun.intensity*(0.22+0.58*saturate(dot(n,sun.direction)));
     }
     for(var j=0u;j<lights.lamps;j++) {
         let lamp = lights.lamp[j];
