@@ -391,7 +391,7 @@ export class Editor {
     function* prepare() {
       yield* { [Symbol.iterator]: () => it };
       yield;
-      yield* editor.gpu.preparePopulation();
+      yield* editor.gpu.prepareCharacter(editor.guideBatch);
     }
     this.job = { it: this.guideBatch === Infinity ? it : prepare(), message, done };
     this.dirty = true;
@@ -806,6 +806,7 @@ export class Editor {
     }
     this.keys(keys, p?.text);
     this.previous = keys;
+    if (this.job) return;
     if (this.spin) {
       const s = this.model.scene;
       s.az = wrap(s.az + 180 + dt * 23) - 180;

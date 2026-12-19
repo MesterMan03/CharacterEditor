@@ -6,7 +6,7 @@ import type { Swatch } from "../model/swatch.ts";
 import { axes, rad, rgb } from "../math.ts";
 import { pointLight, studioRig } from "./frame.ts";
 import type { View } from "./view.ts";
-import { detailParts, undercoat, placedItems, pileGeometry } from "../character/appearance.ts";
+import { detailParts, undercoat, undercoatSteps, placedItems, pileGeometry } from "../character/appearance.ts";
 
 type V3 = [number, number, number];
 const color = (s: string) => rgb(s).map((v) => v / 255) as V3;
@@ -91,6 +91,20 @@ export function studio(lab: Swatch, gpu: ReturnType<typeof allocateCoat>) {
   const mainBox = softbox(),
     edgeBox = softbox();
   let lastPile: ReturnType<typeof packPile>;
+  let preparedPile: { surface: Swatch["surface"]; pile: ReturnType<typeof packPile> } | undefined;
+  function* prepareCharacter(batch: number) {
+    const surface = lab.surface;
+    if (!surface.body || source === surface) return;
+    yield* undercoatSteps(lab, batch);
+    yield;
+    const parts = detailParts(lab);
+    yield;
+    const items = placedItems(lab);
+    if (parts !== lastParts || items.fluffy || plushItems) {
+      yield;
+      preparedPile = { surface, pile: packPile(pileGeometry(lab)) };
+    }
+  }
   let lastParts: ReturnType<typeof detailParts> | undefined,
     plushItems = false;
   detail.setEnabled(false);
@@ -136,7 +150,8 @@ export function studio(lab: Swatch, gpu: ReturnType<typeof allocateCoat>) {
             data[at + 2] = p[2];
             at += 8;
           }
-        } else lastPile = parts ? packPile(pileGeometry(lab)) : undefined;
+        } else if (preparedPile?.surface === lab.surface) lastPile = preparedPile.pile;
+        else lastPile = parts ? packPile(pileGeometry(lab)) : undefined;
         gpu.setPile(lastPile);
       }
       if ((parts?.head !== lastParts?.head || lastMode !== display) && parts?.head.indices.length)
@@ -145,6 +160,7 @@ export function studio(lab: Swatch, gpu: ReturnType<typeof allocateCoat>) {
         uploadPaws(display === 2 ? triangleGrid(parts.paw) : parts.paw);
       lastMode = display;
       if (items?.mesh.indices.length) uploadItems(items.mesh);
+      preparedPile = undefined;
       lastParts = parts;
       plushItems = !!items?.fluffy;
       detail.setEnabled(!!parts?.head.indices.length);
@@ -250,5 +266,5 @@ export function studio(lab: Swatch, gpu: ReturnType<typeof allocateCoat>) {
       lastColors = colorKey;
     }
   }
-  return { coat, sync };
+  return { coat, sync, prepareCharacter };
 }

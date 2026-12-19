@@ -16,6 +16,12 @@ const skins = new WeakMap<
   { source: Swatch["surface"]["vertices"]; dye: number; mesh: DetailMesh }
 >();
 export function undercoat(lab: Swatch): DetailMesh {
+  const result = undercoatSteps(lab).next();
+  if (!result.done) throw Error("Incomplete backing mesh");
+  return result.value;
+}
+
+export function* undercoatSteps(lab: Swatch, batch = Infinity): Generator<void, DetailMesh> {
   const cached = skins.get(lab);
   if (cached && cached.source === lab.surface.vertices && cached.dye === lab.dyeRevision)
     return cached.mesh;
@@ -35,7 +41,10 @@ export function undercoat(lab: Swatch): DetailMesh {
   const mixed = new Float32Array(s.vertices.length * 4);
   const hit: number[] = [];
   const shade = baseOf(s.shape.body!.family) === "Human" ? 1 : 0.89;
-  const vertices = s.vertices.map((p, i): Vertex => {
+  const vertices: Vertex[] = [];
+  for (let i = 0; i < s.vertices.length; i++) {
+    if (i && i % batch === 0) yield;
+    const p = s.vertices[i];
     field(
       net.owners[i],
       (net.positions[i] % 17) / 16,
@@ -52,9 +61,10 @@ export function undercoat(lab: Swatch): DetailMesh {
     const code =
       (Math.round((net.positions[i] % 17) / step) & 1) +
       2 * (Math.round(Math.floor(net.positions[i] / 17) / step) & 1);
-    return [p[0], p[1], p[2], rgb, -1 - code * 0.125, p[5], p[6], p[7]];
-  });
+    vertices.push([p[0], p[1], p[2], rgb, -1 - code * 0.125, p[5], p[6], p[7]]);
+  }
   for (let i = 0; i < count; i++) {
+    if (i && i % (4 * batch) === 0) yield;
     if (!(painted[i] & 2)) continue;
     const f = i * stride;
     const h = s.locate(fiber[f], fiber[f + 1], hit);

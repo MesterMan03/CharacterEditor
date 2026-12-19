@@ -15,7 +15,7 @@ export function workbench(initialize = true) {
     model = createSwatch(0, layout, initialize);
   const editor = new Editor(model, createRenderer(model, layout));
   const painter = paint();
-  let presentJob = false;
+  let presentJob: "refresh" | "paint" | undefined;
 
   function frame(
     dt: number,
@@ -33,9 +33,13 @@ export function workbench(initialize = true) {
     if (width !== editor.width || scale !== editor.scale || fit !== editor.fit)
       editor.resize(width, scale, fit);
     const web = Platform.runtime === "web";
-    if (!editor.view && !editor.job) {
+    if (presentJob === "refresh" || (!editor.view && !editor.job)) {
       editor.refresh();
-      if (web) return;
+      if (presentJob === "refresh") presentJob = "paint";
+      if (web) {
+        presentJob = "paint";
+        return;
+      }
     }
     const hadJob = !!editor.job;
     try {
@@ -47,14 +51,14 @@ export function workbench(initialize = true) {
       editor.say(e instanceof Error ? e.message : e);
     }
     if (hadJob && (web || !editor.view)) {
-      presentJob = !editor.job;
+      if (!editor.job) presentJob = "refresh";
       return;
     }
-    presentJob = false;
-    if (!editor.job) {
+    if (!editor.job && presentJob !== "paint") {
       if (editor.dirty || editor.crowd) editor.refresh();
       else editor.gpu.sync();
     }
+    presentJob = undefined;
     if (editor.dirty) {
       drawUI(editor, painter);
       editor.dirty = !!editor.reflow;

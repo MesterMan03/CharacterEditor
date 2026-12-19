@@ -17,7 +17,7 @@ import { createSwatch } from "../mods/editor/scripts/model/swatch.ts";
 import { tiledLayout } from "../mods/editor/scripts/render/layout.ts";
 import { surfaceOrder, surfaceOrderSteps } from "../mods/editor/scripts/render/population.ts";
 import { stampMask, outlines } from "../mods/editor/scripts/character/pattern.ts";
-import { characterGeometry, pileGeometry } from "../mods/editor/scripts/character/appearance.ts";
+import { characterGeometry, pileGeometry, undercoat, undercoatSteps } from "../mods/editor/scripts/character/appearance.ts";
 import { packPile } from "../mods/editor/scripts/character/geometry.ts";
 
 function manifold(s: Surface) {
@@ -85,6 +85,11 @@ for (const example of bodyTypes.get(family)!.examples!) {
   assert(!result.done);
   while (!result.done) result = population.next();
   assert.deepEqual(result.value, surfaceOrder(model.surface, model.fiber, layout.order));
+  const backing = undercoatSteps(other, 4096);
+  let finished = backing.next();
+  assert(!finished.done);
+  while (!finished.done) finished = backing.next();
+  assert.deepEqual(finished.value, undercoat(model));
   manifold(model.surface);
   const mesh = characterGeometry(model);
   assert(mesh.vertices.length > 25000 && mesh.vertices.every((v) => v.every(Number.isFinite)));

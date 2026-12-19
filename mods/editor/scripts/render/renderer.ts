@@ -48,10 +48,12 @@ export function createRenderer(lab: Swatch, layout: TiledLayout, coverage = fals
     anchorPreset = -1,
     population = 0;
   let prepared: { surface: Swatch["surface"]; ids: Uint32Array } | undefined;
-  function* preparePopulation() {
+  function* prepareCharacter(batch: number) {
+    if (scene) yield* scene.prepareCharacter(batch);
+    yield;
     const surface = lab.surface;
     if (flat(surface.shape) || (anchorSource?.vertices === surface.vertices && anchorPreset === lab.preset)) return;
-    const ids = yield* surfaceOrderSteps(surface, lab.fiber, layout.order, 8192);
+    const ids = yield* surfaceOrderSteps(surface, lab.fiber, layout.order, 2 * batch);
     prepared = { surface, ids };
   }
   let batch: ReturnType<typeof distantBatch> | undefined;
@@ -280,7 +282,7 @@ export function createRenderer(lab: Swatch, layout: TiledLayout, coverage = fals
     },
     refresh,
     sync,
-    preparePopulation,
+    prepareCharacter,
     exportPng(path: string) {
       // Export the strand version even if the live viewport uses the mesh.
       const restore = view.meshMix ? last : undefined;
