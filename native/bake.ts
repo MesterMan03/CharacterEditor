@@ -1,3 +1,6 @@
+import { installCollections } from "./library.ts";
+import { characterGeometry, pileGeometry } from "../mods/editor/scripts/character/appearance.ts";
+import { packPile } from "../mods/editor/scripts/character/geometry.ts";
 import { bakeSurface } from "../mods/editor/scripts/render/bakeSurface.ts";
 import { rgb } from "../mods/editor/scripts/math.ts";
 import { mkdir } from "node:fs/promises";
@@ -6,10 +9,11 @@ import { createSwatch } from "../mods/editor/scripts/model/swatch.ts";
 import { surfaceOrder } from "../mods/editor/scripts/render/population.ts";
 import { tiledLayout } from "../mods/editor/scripts/render/layout.ts";
 import { parseRecipe } from "../mods/editor/scripts/model/recipe.ts";
-import { flat, columns, rows, packSheet } from "../mods/editor/scripts/model/sheet.ts";
+import { flat, packSheet } from "../mods/editor/scripts/model/sheet.ts";
 import type { BakedCoat } from "../mods/fur/scripts/sdk.ts";
 
 export async function bake(source: string, base: string, descriptor: string) {
+  installCollections();
   const layout = tiledLayout();
   const model = createSwatch(0, layout);
   const recipe = parseRecipe(await Bun.file(source).text());
@@ -18,7 +22,9 @@ export async function bake(source: string, base: string, descriptor: string) {
   }
   const { lengthMm, diameterUm, tipUm, guides, exposure, shadow, sheen, rough, trans, variation } =
     model.scene;
-  const { vertices, indices, shape, reach } = model.surface;
+  const { shape, reach } = model.surface;
+  const { vertices, indices } = shape.body ? characterGeometry(model) : model.surface;
+  const pile = shape.body ? packPile(pileGeometry(model)) : undefined;
   // The legacy distance atlas represents a flat tile. A shaped sheet ships
   // its real triangles and local attachment frames in place of that atlas.
   const surface = flat(shape)
@@ -35,12 +41,14 @@ export async function bake(source: string, base: string, descriptor: string) {
           sheet: {
             packedWords: stream!.length,
             population: order.length,
-            columns,
-            rows,
+            columns: model.surface.cols,
+            rows: model.surface.lines,
             closed: shape.closed,
             radius: reach,
           },
         }),
+    ...(shape.body ? { character: true } : {}),
+    ...(pile ? { pile: { area: pile.area, words: pile.data.length } } : {}),
     count: layout.order.length,
     material: {
       lengthMm,
@@ -53,10 +61,12 @@ export async function bake(source: string, base: string, descriptor: string) {
       rough,
       trans,
       variation,
+      bundle: model.scene.bundle,
     },
   };
   await mkdir(dirname(base), { recursive: true });
   await mkdir(dirname(descriptor), { recursive: true });
+  if (pile) await Bun.write(base + ".pile.bin", new Uint8Array(pile.data.buffer));
   if (surface) {
     await Bun.write(base + ".surface.bin", new Uint8Array(surface.buffer));
   } else {

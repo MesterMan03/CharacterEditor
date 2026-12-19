@@ -1,3 +1,7 @@
+import { installCollections } from "./library.ts";
+import { bodyTypes, newBody } from "../mods/editor/scripts/character/catalog.ts";
+import { createSwatch } from "../mods/editor/scripts/model/swatch.ts";
+import { tiledLayout } from "../mods/editor/scripts/render/layout.ts";
 import { cp, mkdir } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { bake } from "./bake.ts";
@@ -15,7 +19,9 @@ await Bun.write(
 );
 await Bun.write(
   join(out, "whatever.wproject"),
-  (await Bun.file(join(root, "whatever.wproject")).text()).replace("mods/editor", "mods/game"),
+  (await Bun.file(join(root, "whatever.wproject")).text())
+    .replace("mods/editor", "mods/game")
+    .replace(/^.*"mods\/(human|furry|fursuit)",\s*$/gm, ""),
 );
 await Bun.write(
   join(game, "mod.toml"),
@@ -64,4 +70,18 @@ if (
   anchors.size !== descriptor.sheet.packedWords * 4
 )
   throw Error("Incomplete welded sheet export");
+installCollections();
+const family = "fursuit:fursuit";
+const editor = createSwatch(0, tiledLayout());
+editor.character(newBody(family, bodyTypes.get(family)!.examples![0]));
+const outfit = join(out, "character.json");
+await Bun.write(outfit, JSON.stringify(editor.save()));
+await bake(outfit, join(game, "assets/actor"), join(game, "scripts/actor.json"));
+const actor = await Bun.file(join(game, "scripts/actor.json")).json();
+if (
+  !actor.character ||
+  !actor.pile ||
+  Bun.file(join(game, "assets/actor.pile.bin")).size !== 4 * actor.pile.words
+)
+  throw Error("Incomplete baked character");
 await cp(join(import.meta.dir, "game.ts"), join(game, "scripts/game.ts"));

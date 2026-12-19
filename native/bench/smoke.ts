@@ -36,6 +36,8 @@ async function roundtrip() {
 Engine.on("tick", () => {
   ++ticks;
   if (ticks === 8) {
+    if (app.editor.dialog?.kind !== "New character") throw Error("Missing character chooser");
+    app.editor.close();
     const scene = Scene.initialScene()!;
     if (
       !scene.get("coat").getComponent("core:mesh_renderer") ||

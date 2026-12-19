@@ -12,13 +12,17 @@ const fixture = {
   play: "smoke",
   profile: "profile",
   optics: "optics",
+  characters: "characters",
+  wardrobe: "wardrobe",
 }[mode];
-if (!fixture) throw Error("Expected bench, ui, optics, profile or play");
+if (!fixture) throw Error("Expected bench, ui, optics, characters, wardrobe, profile or play");
 const out = join(root, ".bench", "split", mode);
 const editor = "mods/editor";
 await mkdir(out, { recursive: true });
 await cp(join(root, "mods/core"), join(out, "mods/core"), { recursive: true });
 await cp(join(root, "mods/fur"), join(out, "mods/fur"), { recursive: true });
+for (const name of ["human", "furry", "fursuit"])
+  await cp(join(root, "mods", name), join(out, "mods", name), { recursive: true });
 await cp(join(root, editor), join(out, editor), { recursive: true });
 // Keep test-only scripts out of the shipped game. Their imports must stay
 // inside the mod sandbox when staged alongside the real client entry.

@@ -2,6 +2,7 @@ import { Scene, Engine, BuiltInComponents as C, Window, File } from "@whatever-e
 import { attachBakedCoat, distantBatch, planCoats } from "@mods/fur";
 import data from "./coat.json";
 import tube from "./tube.json";
+import actor from "./actor.json";
 let mesh: ReturnType<typeof Scene.spawnMesh>;
 let coat: ReturnType<typeof attachBakedCoat>;
 let batch: ReturnType<typeof distantBatch>;
@@ -45,6 +46,8 @@ Engine.on("tick", () => {
     coat.update({ visible: false });
     for (let i = 0; i < 200; i++) matrices[16 * i + 13] = 0.05 + 0.02 * Math.sin(i + tick * 0.1);
     batch.update(matrices, data.material);
+  } else if (tick >= 46) {
+    coat.update({ span: tick < 54 ? 860 : 147, aggressive: true });
   } else if (tick >= 30) {
     // A shaped mesh must retain its own geometry even at the flat atlas cutoff.
     coat.update({ aggressive: true, span: tick < 37 ? 44 : 500 });
@@ -68,6 +71,16 @@ Engine.on("tick", () => {
     );
     coat = attachBakedCoat(mesh, "game://tube", tube);
   } else if (tick === 46) {
+    coat.destroy();
+    mesh.setComponent(
+      new C.MeshRenderer({
+        mesh: "game://actor.mesh.json",
+        shader: "fur://shaders/character.wgsl",
+        castShadows: true,
+      }),
+    );
+    coat = attachBakedCoat(mesh, "game://actor", actor);
+  } else if (tick === 61) {
     coat.destroy();
     File.writeAtomic("standalone.txt", "ok").then(() => Window.close());
   }
