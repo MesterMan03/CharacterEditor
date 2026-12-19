@@ -1,11 +1,12 @@
-import { buildSheet, columns, rows, type Surface } from "./sheet.ts";
+import { buildSheet, type Surface } from "./sheet.ts";
+import { mirrorUV } from "../character/surface.ts";
 import { trianglePicker } from "./picking.ts";
 import { axes, clamp, smooth } from "../math.ts";
 import { count, stride, type Brush, type Projection } from "./recipe.ts";
 
 // Positions are in swatch widths on a camera-facing plane through the mesh origin.
 // Freeze this mapping and the selected shafts for a drag so combing cannot chase its own edits.
-export function projection(p: Projection) {
+export function projection(p: Projection, existing?: Surface) {
   const { r, u, v } = axes(p.yaw, p.tilt);
   const { ox, oy, distance } = p;
   function project(x: number, y: number, z: number, out: number[] = []) {
@@ -16,7 +17,7 @@ export function projection(p: Projection) {
     out[2] = depth;
     return out;
   }
-  let mesh: Surface | undefined;
+  let mesh: Surface | undefined = existing?.shape === p.sheet ? existing : undefined;
   let picker: ReturnType<typeof trianglePicker> | undefined;
   function surface() {
     if (!p.sheet) return;
@@ -45,7 +46,9 @@ export function projection(p: Projection) {
       for (const sx of brush.mirrorX ? [1, -1] : [1]) {
         for (const sz of brush.mirrorY ? [1, -1] : [1]) {
           if (sx === 1 && sz === 1) continue;
-          const point = mesh?.sample(a * sx, b * sz);
+          if (mesh?.body && sz === -1) continue;
+          const [mu, mv] = mesh?.body ? mirrorUV(mesh.body, a, b) : [a * sx, b * sz];
+          const point = mesh?.sample(mu, mv);
           const [mx, my] = point
             ? project(point[0], point[1], point[2])
             : project(a * sx, p.height, b * sz);
@@ -83,7 +86,7 @@ function pendingCells(
   p: Projection,
   view: ReturnType<typeof projection>,
 ) {
-  const { vertices, starts, cells: patches, indices } = surface;
+  const { vertices, starts, cells: patches, indices, cols: columns, lines: rows } = surface;
   const projected = vertices.map((q) => view.project(q[0], q[1], q[2]));
   const cells = Array.from({ length: columns * rows * 3 }, (_, k) => {
     // Underfur has a much shorter reach than the sparse guard layer.
@@ -151,8 +154,8 @@ function pendingCells(
 
 // Evaluate the same lean, curl, frizz and lock terms as curve() in coat.wgsl.
 // At the top the brush paints roots. As the view lowers, track the exposed shaft.
-export function projectedIndex(f: Float32Array, p: Projection, coat: number) {
-  const view = projection(p);
+export function projectedIndex(f: Float32Array, p: Projection, coat: number, existing?: Surface) {
+  const view = projection(p, existing);
   const surface = view.surface();
   const extent = surface ? Math.max(1, surface.reach + 0.3) : 1;
   const side = 256,
@@ -244,7 +247,12 @@ export function projectedIndex(f: Float32Array, p: Projection, coat: number) {
     resolved![j] = 1;
   }
   if (!pending) for (let i = 0; i < count; i++) add(i);
-  function visit(x: number, y: number, radius: number, apply: (i: number, d2: number) => void) {
+  function visit(
+    x: number,
+    y: number,
+    radius: number,
+    apply: (i: number, d2: number, dx: number, dy: number) => void,
+  ) {
     if (pending) {
       // A whole extra depth bin ensures a neighbour just beyond the
       // brush disk can still occlude a sample within it.
@@ -268,7 +276,7 @@ export function projectedIndex(f: Float32Array, p: Projection, coat: number) {
         for (let i = head[j]; i !== -1; i = next[i]) {
           if (pos[3 * i + 2] < front[j] - 0.08) continue;
           const d2 = (pos[3 * i] - x) ** 2 + (pos[3 * i + 1] - y) ** 2;
-          if (d2 < radius * radius) apply(i, d2);
+          if (d2 < radius * radius) apply(i, d2, pos[3 * i] - x, pos[3 * i + 1] - y);
         }
       }
   }

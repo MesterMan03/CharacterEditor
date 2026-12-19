@@ -1,4 +1,14 @@
 import { clamp, rad } from "../math.ts";
+import { validateBody, type Body } from "../character/catalog.ts";
+import {
+  characterMesh,
+  atlasWidth,
+  atlasHeight,
+  bodyCells,
+  bodyCellCount,
+  bodyKeyLimit,
+  type BodyData,
+} from "../character/surface.ts";
 
 // One parameter domain for the clay surface, groom and saved work. The last
 // column of the editing lattice remains addressable when the seam is welded.
@@ -26,6 +36,7 @@ export type Band = {
   y: number;
 };
 export type Sheet = Record<Dimension, number> & {
+  body?: Body;
   closed: boolean;
   sweep?: number;
   arch?: number;
@@ -49,6 +60,7 @@ export const square = (): Sheet => ({
 });
 export function flat(s: Sheet) {
   return (
+    !s.body &&
     !s.closed &&
     !s.sweep &&
     !s.arch &&
@@ -102,14 +114,18 @@ export function validateSheet(s: Sheet) {
         !Number.isInteger(k) ||
         String(k) !== key ||
         k < 0 ||
-        k >= columns * rows ||
+        k >= (s.body ? atlasWidth * atlasHeight : columns * rows) ||
         !Number.isInteger(l) ||
-        l < 1 ||
+        l < (s.body ? 3 : 1) ||
         l > maxLevel
       )
         invalid();
     }
-    if (cellCount(s.levels) > cellBudget) invalid();
+    if (s.body ? bodyCellCount(s.levels) > bodyCells : cellCount(s.levels) > cellBudget) invalid();
+  }
+  if (s.body !== undefined) {
+    validateBody(s.body);
+    if (s.closed || s.bend || s.twist || s.bands?.length) invalid();
   }
   for (const [key, v] of Object.entries(s.offsets)) {
     const id = Number(key);
@@ -117,7 +133,7 @@ export function validateSheet(s: Sheet) {
       !Number.isInteger(id) ||
       String(id) !== key ||
       id < 0 ||
-      id >= firstDetail + pitch * (rows * resolution + 1) ||
+      id >= (s.body ? bodyKeyLimit : firstDetail + pitch * (rows * resolution + 1)) ||
       !Array.isArray(v) ||
       v.length !== 3 ||
       v.some((x) => !Number.isFinite(x) || Math.abs(x) > 1)
@@ -191,7 +207,8 @@ export function sectionAt(shape: Sheet, v: number) {
 
 // Immutable connectivity can be shared across pointer events, history
 // states and slider changes until a patch splits or the seam changes.
-interface Topology {
+export interface Topology {
+  body?: BodyData;
   shape: Sheet;
   vertices: Vertex[];
   indices: number[];
@@ -203,6 +220,8 @@ interface Topology {
   detail: number[];
 }
 export function buildSheet(shape: Sheet, previous?: Topology) {
+  if (shape.body) return finishSurface(characterMesh(shape, previous));
+  if (previous?.body) previous = undefined;
   const { closed, levels = {} } = shape,
     stride = columns + Number(!closed);
   const angle = (closed ? 360 : shape.bend) * rad;
@@ -210,8 +229,7 @@ export function buildSheet(shape: Sheet, previous?: Topology) {
     previous && previous.shape.closed === closed && previous.shape.levels === shape.levels
       ? previous
       : undefined;
-  const vertices: Vertex[] = [],
-    axes: Vec[] = [];
+  const vertices: Vertex[] = [];
   const {
     indices = [],
     keys = [],
@@ -221,8 +239,7 @@ export function buildSheet(shape: Sheet, previous?: Topology) {
     starts = [],
     detail = [],
   } = reuse ?? {};
-  let reach = 0,
-    area = 0;
+  let reach = 0;
   const sections = new Map<number, ReturnType<typeof sectionAt>>();
   function id(i: number, j: number) {
     if (closed && i === columns) i = 0;
@@ -332,6 +349,23 @@ export function buildSheet(shape: Sheet, previous?: Topology) {
       }
     cells.push(indices.length);
   }
+  return finishSurface(
+    { shape, vertices, indices, keys, lookup, cells, divisions, starts, detail },
+    reach,
+  );
+}
+
+function finishSurface(
+  { shape, vertices, indices, keys, lookup, cells, divisions, starts, detail, body }: Topology,
+  bound = 0,
+) {
+  const closed = shape.closed,
+    cols = body ? atlasWidth : columns,
+    lines = body ? atlasHeight : rows;
+  const stride = cols + Number(!closed),
+    axes: Vec[] = [];
+  let reach = bound,
+    area = 0;
   // Square metres per unit of UV area. Use true triangle areas so that
   // subdivision alone adds no fur and a stretched patch gains roots locally.
   const stretch = new Float32Array(indices.length / 3);
@@ -341,6 +375,8 @@ export function buildSheet(shape: Sheet, previous?: Topology) {
   const tangent = vertices.map((): Vec => [0, 0, 0]);
   // The welded column has a single index but two possible material coordinates.
   function faceU(k: number, t: number) {
+    if (body)
+      return ((body.net.chart[k / 3] % cols) + (body.net.coordinates[k + t] % 17) / 16) / cols;
     const u = vertices[indices[k + t]][3];
     return closed &&
       u === 0 &&
@@ -348,6 +384,15 @@ export function buildSheet(shape: Sheet, previous?: Topology) {
         vertices[indices[k + ((t + 2) % 3)]][3] > 0.5)
       ? 1
       : u;
+  }
+  function faceV(k: number, t: number) {
+    if (body)
+      return (
+        (Math.floor(body.net.chart[k / 3] / cols) +
+          Math.floor(body.net.coordinates[k + t] / 17) / 16) /
+        lines
+      );
+    return vertices[indices[k + t]][4];
   }
   for (let k = 0; k < indices.length; k += 3) {
     const a = vertices[indices[k]],
@@ -359,7 +404,10 @@ export function buildSheet(shape: Sheet, previous?: Topology) {
     const twiceArea = Math.sqrt(dot(normal, normal));
     area += twiceArea * 0.5;
     const ax = faceU(k, 0);
-    const uv = Math.abs((faceU(k, 1) - ax) * (c[4] - a[4]) - (faceU(k, 2) - ax) * (b[4] - a[4]));
+    const ay = faceV(k, 0),
+      by = faceV(k, 1) - ay,
+      cy = faceV(k, 2) - ay;
+    const uv = Math.abs((faceU(k, 1) - ax) * cy - (faceU(k, 2) - ax) * by);
     const ratio = (stretch[k / 3] = Math.fround(twiceArea / uv));
     minStretch = Math.min(minStretch, ratio);
     maxStretch = Math.max(maxStretch, ratio);
@@ -368,14 +416,17 @@ export function buildSheet(shape: Sheet, previous?: Topology) {
         axis = tangent[indices[t]];
       for (let q = 0; q < 3; q++) {
         n[q] += normal[q];
-        axis[q] += ac[q] * (b[4] - a[4]) - ab[q] * (c[4] - a[4]);
+        if (!body) axis[q] += ac[q] * by - ab[q] * cy;
       }
     }
   }
   for (let k = 0; k < vertices.length; k++) {
     const p = vertices[k],
-      n = unit(normals[k], [p[5], p[6], 0]);
-    axes.push(unit(tangent[k], [p[6], -p[5], 0]));
+      n = unit(normals[k], [p[5], p[6], p[7]]);
+    if (body) {
+      reach = Math.max(reach, dot(p, p));
+      axes.push(unit(cross(n, body.flow[k]), unit(cross(n, [0, 0, 1]), [1, 0, 0])));
+    } else axes.push(unit(tangent[k], [p[6], -p[5], 0]));
     p[5] = n[0];
     p[6] = n[1];
     p[7] = n[2];
@@ -383,28 +434,26 @@ export function buildSheet(shape: Sheet, previous?: Topology) {
   function locate(x: number, z: number, out: number[] = []) {
     const u = clamp(x + 0.5),
       v = clamp(z + 0.5),
-      gx = u * columns,
-      gy = v * rows;
-    const i = Math.min(columns - 1, Math.floor(gx)),
-      j = Math.min(rows - 1, Math.floor(gy));
-    const patch = j * columns + i,
+      gx = u * cols,
+      gy = v * lines;
+    const i = Math.min(cols - 1, Math.floor(gx)),
+      j = Math.min(lines - 1, Math.floor(gy));
+    const patch = j * cols + i,
       n = divisions[patch];
     const cell =
       starts[patch] +
       Math.min(n - 1, Math.floor((gx - i) * n)) +
       Math.min(n - 1, Math.floor((gy - j) * n)) * n;
     for (let k = cells[cell]; k < cells[cell + 1]; k += 3) {
-      const a = vertices[indices[k]],
-        b = vertices[indices[k + 1]],
-        c = vertices[indices[k + 2]];
       const ax = faceU(k, 0),
+        ay = faceV(k, 0),
         bx = faceU(k, 1) - ax,
         cx = faceU(k, 2) - ax,
-        by = b[4] - a[4],
-        cy = c[4] - a[4];
+        by = faceV(k, 1) - ay,
+        cy = faceV(k, 2) - ay;
       const det = bx * cy - cx * by;
-      const f = ((u - ax) * cy - (v - a[4]) * cx) / det,
-        g = ((v - a[4]) * bx - (u - ax) * by) / det;
+      const f = ((u - ax) * cy - (v - ay) * cx) / det,
+        g = ((v - ay) * bx - (u - ax) * by) / det;
       if (f >= -1e-7 && g >= -1e-7 && f + g <= 1.0000001) {
         out[0] = k;
         out[1] = 1 - f - g;
@@ -460,6 +509,10 @@ export function buildSheet(shape: Sheet, previous?: Topology) {
     starts,
     cells,
     faceU,
+    faceV,
+    cols,
+    lines,
+    body,
     locate,
     id: (i: number, j: number) => lookup.get(latticeId(closed ? (i + columns) % columns : i, j))!,
     sample,
@@ -475,27 +528,31 @@ export type Surface = ReturnType<typeof buildSheet>;
 // The depth-first bounds tree skips whole regions in the contact pass.
 // Header, vertex frames, patch directory, cell offsets, triangle indices
 // and at most two eight-word tree nodes per leaf.
-export const packedCapacity =
-  4 + vertexCapacity * 12 + columns * rows * 2 + (cellBudget + 1) + indexCapacity + 16 * cellBudget;
+export const packedCapacity = 786432;
 export function packSheet(s: Surface) {
-  const { vertices, axes, indices, divisions, starts, cells } = s;
+  const { vertices, axes, indices, divisions, starts, cells, body, cols, lines } = s;
   const directory = 4 + vertices.length * 12,
     table = directory + divisions.length * 2;
   const faces = table + cells.length,
     tree = faces + indices.length;
   const data = new Float32Array(tree + 16 * (cells.length - 1));
-  data.set([directory, tree, data.length, vertices.length]);
+  // A negative vertex count denotes material charts. A corner uses 15 bits
+  // for its shared vertex and nine for an exact 17x17 local coordinate.
+  data.set([directory, tree, data.length, body ? -vertices.length : vertices.length]);
   vertices.forEach((v, i) =>
     data.set([v[0], v[1], v[2], v[3], v[5], v[6], v[7], v[4], ...axes[i], 0], 4 + i * 12),
   );
   for (let i = 0; i < divisions.length; i++)
     data.set([divisions[i], table + starts[i]], directory + 2 * i);
   for (let i = 0; i < cells.length; i++) data[table + i] = faces + cells[i];
-  data.set(indices, faces);
+  if (body)
+    for (let k = 0; k < indices.length; k++)
+      data[faces + k] = indices[k] + 32768 * body.net.coordinates[k];
+  else data.set(indices, faces);
   let end = tree;
   function region(x: number, y: number, w: number, h: number, patch = -1) {
     if (w * h === 1 && patch < 0) {
-      const i = x + y * columns,
+      const i = x + y * cols,
         n = divisions[i];
       return region(0, 0, n, n, i);
     }
@@ -531,7 +588,7 @@ export function packSheet(s: Surface) {
     }
     return at;
   }
-  region(0, 0, columns, rows);
+  region(0, 0, cols, lines);
   data[2] = end;
   if (end > packedCapacity) throw Error("Mesh upload exceeds attachment capacity");
   return data.subarray(0, end);

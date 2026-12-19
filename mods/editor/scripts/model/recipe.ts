@@ -1,4 +1,6 @@
 import { type Sheet, validateSheet } from "./sheet.ts";
+import { decodeEdits } from "../character/edits.ts";
+import { textures } from "../character/catalog.ts";
 import { PI } from "../math.ts";
 export const count = 131072,
   stride = 20,
@@ -12,6 +14,7 @@ export const defaults = () => ({
   // Target base fibers per square metre. V2 stored this for a unit tile.
   guides: Math.round(count * 0.95),
   variation: 68,
+  bundle: 0,
   rough: 60,
   sheen: 54,
   trans: 34,
@@ -21,6 +24,11 @@ export const defaults = () => ({
   power: 117,
   fill: 38,
   rim: 50,
+  lamp: 0,
+  lampAz: 57,
+  lampAlt: 19,
+  lampDistance: 250,
+  lampTint: "#eef0ff",
   exposure: 0,
   tint: "#fff1d9",
   bg: "#343c44",
@@ -59,6 +67,7 @@ export const gtools = {
   Thin: "Remove a stable subset of roots. Density does not flicker when the camera moves.",
   Thicken: "Restore or increase the number of active roots in the stroke.",
   Reset: "Restore the preset’s original grooming in this patch. Dye stays intact.",
+  Tuft: "Click for a raised tuft. Drag from its roots to aim the tip. The radius sets the width of the lock.",
 };
 export const ctools = {
   Ramp: "Apply an editable root-to-tip color profile. A hard stop makes an abrupt change at its position.",
@@ -88,6 +97,7 @@ export const limits = {
   tipUm: [0, 4000],
   guides: [0, count],
   variation: [0, 150],
+  bundle: [0, 100],
   rough: [0, 100],
   sheen: [0, 150],
   trans: [0, 150],
@@ -96,6 +106,10 @@ export const limits = {
   power: [0, 300],
   fill: [0, 180],
   rim: [0, 200],
+  lamp: [0, 400],
+  lampAz: [-180, 180],
+  lampAlt: [-90, 90],
+  lampDistance: [40, 650],
   exposure: [-300, 300],
   shadow: [0, 100],
 } satisfies Record<string, [number, number]>;
@@ -103,7 +117,7 @@ export function validate(data: unknown): Recipe {
   let obj = data as Recipe;
   // Import the old swatch calibration once. Existing strokes already carry
   // their original normalized cut length and projection.
-  if ((data as { version?: number })?.version === 1) {
+  if (obj?.format === "whatever-fur-swatch" && obj.version === 1) {
     const old = data as {
       scene: { side: number; length: number; thickness: number; density: number; taper: number };
     };
@@ -151,6 +165,13 @@ export function validate(data: unknown): Recipe {
       for (let t of ["pressure", "mirrorX", "mirrorY"] as const) assert(typeof b[t] === "boolean");
     };
   function options(r: Pigment) {
+    if (r.tuftLength !== undefined) num(r.tuftLength, 3, 300);
+    if (r.spread !== undefined) num(r.spread, 0, 100);
+    if (r.pattern) {
+      assert(textures.get(r.pattern)?.kind === "mask");
+      num(r.angle ?? 0, -180, 180);
+      num(r.spacing ?? 0, 0, 400);
+    }
     num(r.coat, 0, 3);
     assert(Number.isInteger(r.coat));
     num(r.bandA, 0, 450);
@@ -175,10 +196,31 @@ export function validate(data: unknown): Recipe {
       prev = p[0];
     }
   }
-  assert(obj.format === "whatever-fur-swatch" && obj.version === 2 && Number.isInteger(obj.preset));
+  if (obj.format === "whatever-character") {
+    assert(
+      obj.version === 1 &&
+        obj.preset === 5 &&
+        obj.sheet?.body &&
+        !obj.brushSheets &&
+        obj.strokes?.length === 0,
+    );
+    decodeEdits(obj.edits ?? "");
+  } else
+    assert(
+      obj.format === "whatever-fur-swatch" &&
+        obj.version === 2 &&
+        !obj.sheet?.body &&
+        Number.isInteger(obj.preset),
+    );
   num(obj.preset, 0, presets.length - 1);
+  if (obj.scene && obj.scene.lamp === undefined) {
+    const { lamp, lampAz, lampAlt, lampDistance, lampTint } = defaults();
+    obj = { ...obj, scene: { ...obj.scene, lamp, lampAz, lampAlt, lampDistance, lampTint } };
+  }
+  if (obj.scene && obj.scene.bundle === undefined)
+    obj = { ...obj, scene: { ...obj.scene, bundle: 0 } };
   for (let [k, range] of Object.entries(limits)) num(obj.scene[k as keyof typeof limits], ...range);
-  for (let k of ["back", "tint", "bg"] as const) color(obj.scene[k]);
+  for (let k of ["back", "tint", "bg", "lampTint"] as const) color(obj.scene[k]);
   assert(obj.scene.tipUm <= obj.scene.diameterUm && Number.isInteger(obj.scene.guides));
   const c = obj.camera;
   num(c.yaw, 0, 360);
@@ -261,6 +303,11 @@ export type Brush = {
   pressure: boolean;
 };
 export type Pigment = {
+  tuftLength?: number;
+  spread?: number;
+  pattern?: string;
+  angle?: number;
+  spacing?: number;
   pigment: string;
   ramp: RampStop[];
   bandA: number;
@@ -302,8 +349,9 @@ export type Stroke = Pigment & {
   points: Point[];
 };
 export interface Recipe {
-  format: "whatever-fur-swatch";
-  version: 2;
+  format: "whatever-fur-swatch" | "whatever-character";
+  version: 1 | 2;
+  edits?: string;
   sheet?: Sheet;
   brushSheets?: Sheet[];
   preset: number;

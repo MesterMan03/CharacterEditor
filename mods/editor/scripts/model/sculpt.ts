@@ -15,6 +15,7 @@ import {
   type Vec,
 } from "./sheet.ts";
 import { trianglePicker } from "./picking.ts";
+import { bodyCellCount, bodyCells, materialAt } from "../character/surface.ts";
 import type { View } from "../render/view.ts";
 
 export const sculptTools = {
@@ -57,7 +58,17 @@ type Dab = { hit: number[]; point: number[]; pressure: number };
 // through adjoining patches only, so a small brush inside a fold does not
 // spend the subdivision budget on a disconnected wall behind it.
 function refinement(surface: Surface, brush: Sculpt) {
-  const { shape, vertices, indices, starts, cells, divisions } = surface;
+  const {
+    shape,
+    vertices,
+    indices,
+    starts,
+    cells,
+    divisions,
+    cols: columns,
+    lines: rows,
+    body,
+  } = surface;
   const radius = brush.size * 0.01;
   const bounds = divisions.map((_, i) => {
     const low = [Infinity, Infinity, Infinity],
@@ -92,12 +103,16 @@ function refinement(surface: Surface, brush: Sculpt) {
         for (let q = 0; q < 3; q++) d2 += Math.max(0, low[q] - point[q], point[q] - high[q]) ** 2;
         if (d2 > radius * radius) continue;
         const x = i % columns;
-        if (wanted) {
+        if (wanted > (body ? 2 : 0)) {
           candidates.set(i, Math.max(wanted, candidates.get(i) ?? 0));
           if (brush.mirror) {
-            const other = i + columns - 1 - 2 * x;
+            const other = body ? body.plan.reflected[i].mate : i + columns - 1 - 2 * x;
             candidates.set(other, Math.max(candidates.get(other) ?? 0, wanted));
           }
+        }
+        if (body) {
+          for (const adj of body.plan.adjacent[i]) if (visited[adj] !== serial) stack.push(adj);
+          continue;
         }
         if (i >= columns) stack.push(i - columns);
         if (i < bounds.length - columns) stack.push(i + columns);
@@ -109,15 +124,23 @@ function refinement(surface: Surface, brush: Sculpt) {
     }
     if (!candidates.size) return;
     const levels = { ...current.levels };
-    let total = cellCount(levels),
+    let total = body ? bodyCellCount(levels) : cellCount(levels),
       changed = false;
     for (const [key, target] of candidates) {
-      const old = levels[key] ?? 0;
+      const old = levels[key] ?? (body ? 2 : 0);
+      const mate = body && brush.mirror ? body.plan.reflected[key].mate : key;
+      if (mate !== key && mate < key) continue;
+      const other = levels[mate] ?? (body ? 2 : 0);
       let next = target;
-      while (next > old && total + 4 ** next - 4 ** old > cellBudget) next--;
-      if (next > old) {
-        levels[key] = next;
-        total += 4 ** next - 4 ** old;
+      const cost = (level: number) =>
+        Math.max(0, 4 ** level - 4 ** old) +
+        (mate !== key ? Math.max(0, 4 ** level - 4 ** other) : 0);
+      while (next > Math.min(old, other) && total + cost(next) > (body ? bodyCells : cellBudget))
+        next--;
+      if (cost(next)) {
+        if (next > old) levels[key] = next;
+        if (next > other) levels[mate] = next;
+        total += cost(next);
         changed = true;
       }
     }
@@ -137,11 +160,21 @@ function transfer(surface: Surface, result: Surface, shape: Sheet) {
       const key = result.keys[k];
       if (surface.lookup.has(key) || offsets[key]) continue;
       const v = result.vertices[k],
-        [face, a, b, c] = surface.locate(v[3] - 0.5, v[4] - 0.5);
+        net = result.body?.net;
+      const [u, w] = net
+        ? materialAt(
+            net.owners[k],
+            (net.positions[k] % 17) / 16,
+            Math.floor(net.positions[k] / 17) / 16,
+          )
+        : [v[3] - 0.5, v[4] - 0.5];
+      const [face, a, b, c] = surface.locate(u, w);
       const value: Vec = [0, 0, 0];
       for (let t = 0; t < 3; t++) {
         const p = vertices[indices[face + t]],
-          prev = offset(shape, p[3] * columns, p[4] * rows);
+          prev = surface.body
+            ? (shape.offsets[surface.keys[indices[face + t]]] ?? [0, 0, 0])
+            : offset(shape, p[3] * columns, p[4] * rows);
         const w = [a, b, c][t];
         for (let q = 0; q < 3; q++) value[q] += prev[q] * w;
       }
@@ -224,7 +257,7 @@ export function startSculpt(initial: Surface, view: View, brush: Sculpt, x: numb
     const tool = brush.tool;
     const levels = grabReady ? undefined : refine?.(current, dabs);
     if (levels) {
-      let next = buildSheet({ ...base.shape, levels });
+      let next = buildSheet({ ...base.shape, levels }, base);
       const reference = transfer(base, next, base.shape);
       const updated =
         current.offsets === base.shape.offsets ? reference : transfer(base, next, current);
@@ -238,7 +271,10 @@ export function startSculpt(initial: Surface, view: View, brush: Sculpt, x: numb
     const { vertices, indices, keys, shape } = base;
     const offsets = { ...(grab ? base.shape.offsets : current.offsets) };
     const working = { ...shape, offsets };
-    const local = (k: number) => offset(working, vertices[k][3] * columns, vertices[k][4] * rows);
+    const local = (k: number) =>
+      base.body
+        ? (offsets[keys[k]] ?? ([0, 0, 0] as Vec))
+        : offset(working, vertices[k][3] * columns, vertices[k][4] * rows);
     const strength = brush.strength * 0.01;
     for (const dab of dabs) {
       const { hit } = dab;
@@ -307,7 +343,9 @@ export function startSculpt(initial: Surface, view: View, brush: Sculpt, x: numb
         const cs = Math.cos(angle),
           sn = Math.sin(angle);
         const change = [delta[0] * cs - delta[1] * sn, delta[0] * sn + delta[1] * cs, delta[2]];
-        const mirror = base.lookup.get(latticeId((1 - p[3]) * columns, p[4] * rows));
+        const mirror = base.body
+          ? base.body.net.mirror[k]
+          : base.lookup.get(latticeId((1 - p[3]) * columns, p[4] * rows));
         const apply = (id: number, sign: number) => {
           if ((writes.get(id)?.weight ?? 0) >= w) return;
           const v = local(id);

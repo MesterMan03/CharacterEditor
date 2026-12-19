@@ -3,17 +3,19 @@ import { count, slots, stride, type Stroke } from "./recipe.ts";
 
 // One record per affected root, even if a drag crosses it repeatedly.
 // Swapping in place lets the same record serve as both undo and redo.
-const fields = [2, 4, 5, 6, 7, 8, 13];
+export const fields = [2, 4, 5, 6, 7, 8, 13];
 export function history(layout: TiledLayout, roots: Float32Array, colors: Uint8Array) {
   const geometry = new Uint32Array(roots.buffer);
   const dye = new Uint32Array(colors.buffer);
   const seen = new Uint8Array(count);
+  const painted = new Uint8Array(count);
   const scratch = new Uint32Array(count * (slots + 1));
   let used = 0;
   function capture(id: number, kind: Stroke["kind"]) {
     if (seen[id]) return;
     seen[id] = 1;
-    scratch[used++] = id;
+    scratch[used++] = (id << 2) | painted[id];
+    painted[id] |= kind === "dye" ? 2 : 1;
     if (kind === "dye") {
       for (let j = 0; j < slots; j++) scratch[used++] = dye[id * slots + j];
     } else {
@@ -36,7 +38,11 @@ export function history(layout: TiledLayout, roots: Float32Array, colors: Uint8A
     const array = paint ? dye : geometry;
     const size = paint ? slots : fields.length;
     for (let i = 0; i < words.length; ) {
-      const base = words[i++] * (paint ? slots : stride);
+      const id = words[i] >>> 2,
+        mask = words[i] & 3;
+      words[i++] = (id << 2) | painted[id];
+      painted[id] = mask;
+      const base = id * (paint ? slots : stride);
       for (let j = 0; j < size; j++) {
         const k = base + (paint ? j : fields[j]);
         const old = array[k];
@@ -46,5 +52,5 @@ export function history(layout: TiledLayout, roots: Float32Array, colors: Uint8A
     }
     layout.invalidate(tiles);
   }
-  return { capture, clear, finish, swap };
+  return { capture, clear, finish, swap, painted };
 }

@@ -4,7 +4,7 @@ import type { Surface } from "./sheet.ts";
 // The same indexed triangles drive picking and the depth-tested renderer.
 // Bin them once per frozen drag, then solve perspective-correct barycentrics.
 export function trianglePicker(
-  surface: Surface,
+  surface: Pick<Surface, "vertices" | "indices"> | Surface,
   project: (x: number, y: number, z: number) => number[],
   distance: number,
 ) {
@@ -12,7 +12,8 @@ export function trianglePicker(
   const points = vertices.map((p) => project(p[0], p[1], p[2]));
   const side = 48;
   const bins: number[][] = Array.from({ length: side * side }, () => []);
-  const reach = Math.max(0.1, ...points.map((p) => Math.max(Math.abs(p[0]), Math.abs(p[1]))));
+  let reach = 0.1;
+  for (const p of points) reach = Math.max(reach, Math.abs(p[0]), Math.abs(p[1]));
   const cell = (x: number) => clamp(Math.floor((x / reach + 1) * 0.5 * side), 0, side - 1);
   for (let k = 0; k < indices.length; k += 3) {
     const a = points[indices[k]],
@@ -46,16 +47,33 @@ export function trianglePicker(
         depth = distance - scale;
       if (depth <= front) continue;
       front = depth;
-      out[0] =
-        (i * surface.faceU(k, 0) + j * surface.faceU(k, 1) + l * surface.faceU(k, 2)) * scale - 0.5;
-      out[1] =
-        (i * vertices[indices[k]][4] +
-          j * vertices[indices[k + 1]][4] +
-          l * vertices[indices[k + 2]][4]) *
-          scale -
-        0.5;
+      if ("faceU" in surface) {
+        out[0] =
+          (i * surface.faceU(k, 0) + j * surface.faceU(k, 1) + l * surface.faceU(k, 2)) * scale -
+          0.5;
+        out[1] =
+          (i * surface.faceV(k, 0) + j * surface.faceV(k, 1) + l * surface.faceV(k, 2)) * scale -
+          0.5;
+      } else {
+        out[0] = 0;
+        out[1] = 0;
+      }
       out[2] = depth;
       out[3] = k;
+      out[4] = clamp(j * scale);
+      out[5] = Math.min(1 - out[4], clamp(l * scale));
+      if ("body" in surface && surface.body) {
+        // Keep an exact edge hit on the selected material chart.
+        const p = surface.body.net.chart[k / 3],
+          u = p % surface.cols,
+          v = Math.floor(p / surface.cols);
+        out[0] = clamp(out[0], u / surface.cols - 0.5 + 1e-9, (u + 1) / surface.cols - 0.5 - 1e-9);
+        out[1] = clamp(
+          out[1],
+          v / surface.lines - 0.5 + 1e-9,
+          (v + 1) / surface.lines - 0.5 - 1e-9,
+        );
+      }
     }
     return front === -Infinity ? null : out;
   }
