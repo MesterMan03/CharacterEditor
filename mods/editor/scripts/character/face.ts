@@ -1,0 +1,715 @@
+import { panel, browDepth } from "./padding.ts";
+import { inserts } from "./panels.ts";
+import { foam } from "./padding.ts";
+import { padNose } from "./snouts.ts";
+import { cuppedEars, sideBrush, longMuzzle, crest, tongue, mane } from "./features.ts";
+import { clamp, mix, smooth } from "../math.ts";
+import type { Surface, Vec } from "../model/sheet.ts";
+import { baseOf, headColors, moods, type Body } from "./catalog.ts";
+import {
+  blank,
+  builder,
+  combine,
+  matte,
+  plush,
+  tint,
+  velvet,
+  type Builder,
+  type Frame,
+} from "./geometry.ts";
+const dark = "#241c2c",
+  line = "#211c28";
+function eyes(g: Builder, b: Body, side: number, hasLens = false, hasBrow = false) {
+  const { face: f } = b;
+  const m = moods[f.expression],
+    wink = f.expression === 3 && side === 1;
+  const curious = f.expression === 5 ? side * 0.23 : 0;
+  const inset = f.eyes === 4,
+    doll = f.eyes === 5;
+  const w = [0.27, 0.285, 0.305, 0.188, 0.254, 0.263][f.eyes],
+    h = [0.277, 0.314, 0.209, 0.214, 0.214, 0.26][f.eyes];
+  const center = doll ? 0.485 : inset ? 0.43 : 0.455,
+    mid = inset ? 0.139 : doll ? 0.092 : 0.158;
+  if (!hasLens && (inset || doll) && f.muzzle < 4) {
+    g.pile(4, [0.91, 0.32, 0]);
+    g.ellipsoid(
+      [center, doll ? 0.385 : 0.331, doll ? 0.682 : 0.742],
+      [doll ? 0.352 : 0.396, doll ? 0.235 : 0.331, doll ? 0.202 : 0.238],
+      (t, x, z) =>
+        tint(b.colors[0], (doll ? 0.797 : 0.55) + (doll ? 0.15 : 0.48) * t + 0.043 * x + 0.049 * z),
+      plush,
+      22,
+      17,
+      (x, y, z) => [x, y + 0.18 * x, z - 0.592 * x - (doll ? 0.12 : 0.339) * y],
+    );
+  }
+  function surface(x: number, y: number, raise = 0): Vec {
+    const X = center + w * x,
+      Y = mid + h * y;
+    const z =
+      panel(X, Y) +
+      (inset ? 0.022 : doll ? 0.061 : 0.041) +
+      (inset ? 0.019 : 0.04) * (1 - x * x - y * y);
+    return [X, Y, z + raise];
+  }
+  g.pile(0);
+  if (!hasLens)
+    if (wink) {
+      g.sweep(
+        [
+          [-1, -0.06],
+          [-0.48, 0.21],
+          [0.11, 0.32],
+          [0.75, 0.1],
+          [1.22, -0.14],
+        ].map(([x, y], i) => [...surface(x, y, 0.015), i === 4 ? 0.002 : i === 0 ? 0.012 : 0.036]),
+        line,
+        matte,
+        10,
+        20,
+      );
+    } else {
+      // Cut the eyelid out of the entire lens. Its trim, iris and lining share
+      // the same contour, including the corners of half-closed expressions.
+      const n = 34;
+      let prev: number[] = [];
+      const low: Vec[] = [],
+        high: Vec[] = [];
+      const roof = (x: number) =>
+        0.94 -
+        2.31 * m.lid +
+        curious -
+        m.slope * x * 1.25 +
+        0.042 * (1 - x * x) +
+        (inset ? -0.064 : 0);
+      const bottom = (x: number) =>
+        -Math.pow(Math.max(0, 1 - x * x), inset ? 0.322 : 0.5) * (f.eyes === 2 ? 0.78 : 1);
+      function edge(side: number) {
+        let a = 0,
+          c = 1;
+        for (let i = 0; i < 14; i++) {
+          const u = (a + c) / 2;
+          if (roof(side * u) >= bottom(side * u)) a = u;
+          else c = u;
+        }
+        return side * a;
+      }
+      const start = edge(-1),
+        end = edge(1);
+      for (let j = 0; j <= n; j++) {
+        const a = (j / n - 0.5) * Math.PI,
+          x = mix(start, end, 0.5 + 0.5 * Math.sin(a)),
+          radius = Math.sqrt(1 - x * x);
+        const lowY = bottom(x);
+        const top = j === 0 || j === n ? lowY : Math.max(lowY, Math.min(radius, roof(x)));
+        const column: number[] = [],
+          p: Vec[] = [];
+        for (let i = 0; i <= 10; i++) {
+          const y = mix(lowY, top, i / 10),
+            v = surface(x, y);
+          const uEye = clamp(
+              0.5 +
+                (x + (inset ? 0.187 : doll ? 0.31 : 0.095)) * (doll ? 0.431 : inset ? 0.527 : 0.5),
+            ),
+            vEye = clamp(0.5 + (y + (inset ? 0.011 : -0.01) + 0.16 * m.lid) * 0.5);
+          const value =
+            (inset || doll ? -262152 : -8) - Math.round(uEye * 511) - 512 * Math.round(vEye * 511);
+          if (i === 0 || (j !== 0 && j !== n)) column.push(g.vertex(...v, f.iris, value));
+          p.push(v);
+        }
+        low.push(p[0]);
+        high.push(p[10]);
+        if (j) g.band(column, prev, false);
+        prev = column;
+      }
+      // Closed loop of soft black piping, with a heavy rolled upper lid.
+      const outline = [...low, ...high.slice(1, n).reverse()];
+      let first: number[] = [],
+        last: number[] = [];
+      for (let i = 0; i < outline.length; i++) {
+        const a = outline[(i + outline.length - 1) % outline.length],
+          p = outline[i],
+          c = outline[(i + 1) % outline.length];
+        const dx = c[0] - a[0],
+          dy = c[1] - a[1],
+          k = 1 / (Math.hypot(dx, dy) || 1);
+        const radius =
+          (doll ? 0.014 : inset ? 0.023 : 0.019) +
+          (i > n ? (inset ? 0.013 : doll ? 0.011 : 0.026) : 0.001) *
+            Math.sin(((i % n) * Math.PI) / n) ** 0.55 +
+          0.004 * (i > n ? 1 : 0);
+        const row = Array.from({ length: 10 }, (_, j) => {
+          const angle = (j * Math.PI) / 5;
+          const r = radius * (0.32 + Math.cos(angle)),
+            x = p[0] + dy * k * r,
+            y = p[1] - dx * k * r;
+          return g.vertex(
+            x,
+            y,
+            p[2] + panel(x, y) - panel(p[0], p[1]) + 0.004 + Math.sin(angle) * radius * 0.78,
+            inset ? "#41232a" : doll ? "#523339" : line,
+            matte,
+          );
+        });
+        if (i) g.band(last, row);
+        else first = row;
+        last = row;
+      }
+      g.band(last, first);
+      if (f.eyes === 2) {
+        const p = high[n - 5];
+        g.sweep(
+          [
+            [...p, 0.022],
+            [...high[n - 2], 0.032],
+            [0.853, 0.25, panel(0.853, 0.25), 0],
+          ],
+          line,
+          matte,
+          8,
+          8,
+        );
+      }
+    }
+  if (hasBrow || f.brows === 3) return;
+  const lift = curious * 0.23 + m.brow * 0.23;
+  const brow = (x: number, y: number, w: number): [number, number, number, number, number] => [
+    x,
+    y,
+    panel(x, y) + 0.026,
+    w,
+    0.035,
+  ];
+  g.pile(2);
+  if (f.brows === 1 || f.brows === 2) {
+    const high = f.brows === 1;
+    const y = (high ? 0.469 : 0.387) + lift;
+    const color = high ? "#231d1f" : "#4f3828";
+    const knot = (x: number, y: number, w: number): [number, number, number, number, number] => [
+      x,
+      y,
+      panel(x, y) + (f.muzzle >= 4 ? browDepth(x, y, doll) + 0.04 : high ? 0.116 : 0.079),
+      w,
+      0.033,
+    ];
+    g.sweep(
+      [
+        knot(0.182, y + 0.016, 0.022),
+        knot(0.207, y, 0.048),
+        knot(0.284, y + 0.009, 0.054),
+        knot(0.519, y + (high ? 0.102 : 0.037) - lift * 0.33, 0.052),
+        knot(0.655, y + (high ? 0.101 : 0.009) - lift * 0.33, 0.036),
+        knot(0.744, y + (high ? 0.028 : -0.105) - lift * 0.66, 0),
+      ],
+      color,
+      plush,
+      12,
+      24,
+    );
+    return;
+  }
+  g.sweep(
+    [
+      brow(0.191, 0.464 + lift, 0.003),
+      brow(0.328, 0.537 + lift, 0.049),
+      brow(0.493, 0.563 + curious * 0.16, 0.062),
+      brow(0.621, 0.523 - lift * 0.1, 0.042),
+      brow(0.743, 0.444 - lift * 0.45, 0),
+    ],
+    dark,
+    plush,
+    10,
+    17,
+  );
+}
+
+function ear(g: Builder, b: Body) {
+  const [coat, bib, points] = b.colors;
+  const f = b.face;
+  if (f.ears >= 4) return cuppedEars(g, b);
+  const round = f.ears === 1,
+    drop = f.ears === 2,
+    long = f.ears === 3;
+  const edge = combine(points, dark, 0.23);
+  g.pile(12);
+  const fill = (t: number, x: number, z: number) =>
+    combine(
+      tint(coat, 0.91 + 0.09 * t),
+      edge,
+      smooth((t - (long ? 0.583 : drop ? 0.575 : 0.401) + 0.026 * x - 0.009 * z) * 14),
+    );
+  if (drop) {
+    g.sweep(
+      [
+        [0.58, 0.6, 0.02, 0.18],
+        [0.92, 0.72, 0.03, 0.33, 0.27],
+        [1.18, 0.31, 0.02, 0.29, 0.21],
+        [1.25, -0.01, 0.06, 0.215, 0.16],
+        [1.24, -0.21, 0.12, 0],
+      ],
+      fill,
+      plush,
+      18,
+      16,
+    );
+    g.sweep(
+      [
+        [0.84, 0.66, 0.24, 0],
+        [1.123, 0.33, 0.217, 0.122, 0.032],
+        [1.246, 0.02, 0.23, 0.096, 0.036],
+        [1.27, -0.05, 0.22, 0],
+      ],
+      tint(bib, 0.89),
+      velvet,
+    );
+    return;
+  }
+  if (round) {
+    g.ellipsoid([0.746, 0.736, 0.015], [0.45, 0.452, 0.256], edge, plush, 18, 11);
+    g.ellipsoid([0.749, 0.74, 0.144], [0.332, 0.34, 0.18], coat);
+    g.ellipsoid([0.745, 0.765, 0.238], [0.234, 0.24, 0.101], combine(bib, "#e67891", 0.21), velvet);
+  } else {
+    // A broad cupped base and a narrow rolled tip, with a recessed inset.
+    const up = long ? 1.13 : 0;
+    g.sweep(
+      [
+        [0.51, 0.34, -0.055, 0.29, 0.18],
+        [0.688, 0.754, -0.06, 0.459, 0.31],
+        [0.856, 1.176 + up * 0.39, -0.073, long ? 0.316 : 0.364, long ? 0.224 : 0.217],
+        [0.994, 1.563 + up * 0.73, -0.082, long ? 0.229 : 0.174, 0.138],
+        [1.03, 1.675 + up, -0.086, 0.084, 0.08],
+        [1.033, 1.721 + up, -0.089, 0],
+      ],
+      fill,
+      plush,
+      22,
+      26,
+    );
+    g.pile(5);
+    g.sweep(
+      [
+        [0.535, 0.575, 0.153, 0.03],
+        [0.725, 0.862, 0.178, 0.283, 0.11],
+        [0.866, 1.181 + up * 0.39, 0.098, 0.216, 0.084],
+        [1.003, 1.608 + up * 0.8, 0.016, 0],
+      ],
+      (t) => combine(bib, "#7c3c48", 0.12 + 0.39 * t),
+      plush,
+      18,
+      20,
+    );
+    g.pile(14);
+    for (const [x, y, m] of [
+      [0.832, 0.925, 0.97],
+      [0.696, 0.851, 0.882],
+      [0.621, 0.778, 0.629],
+    ]) {
+      g.sweep(
+        [
+          [x + 0.035, y - 0.205, 0.157, 0],
+          [x + 0.046, y - 0.037, 0.256, 0.143, 0.145],
+          [x - 0.018, y + 0.134 * m, 0.29, 0.112, 0.123],
+          [x - 0.192, y + 0.212 * m, 0.325, 0],
+        ],
+        tint(bib, m > 0.95 ? 1 : 0.92),
+        plush,
+        9,
+        10,
+      );
+    }
+  }
+  g.pile(17);
+  g.sweep(
+    [
+      [0.69, 0.63, -0.06, 0.14],
+      [0.905, 0.508, 0.0, 0.151],
+      [1.134, 0.508, -0.067, 0],
+    ],
+    coat,
+  );
+}
+function cheeks(g: Builder, b: Body) {
+  const [coat, bib] = b.colors;
+  if (b.face.cheeks === 2) return;
+  if (b.face.cheeks === 3) return sideBrush(g, b);
+  if (b.face.cheeks === 4 && b.face.muzzle >= 4) return;
+  if (b.face.cheeks === 4) {
+    g.pile(13, [0.3, -1, -0.26]);
+    g.ellipsoid([0.678, -0.284, 0.42], [0.412, 0.444, 0.521], coat, plush, 20, 14, (x, y, z) => [
+      x,
+      y + 0.21 * x,
+      z - 0.34 * x,
+    ]);
+    return;
+  }
+  const soft = b.face.cheeks === 1;
+  g.pile(soft ? 7 : 12, [0.85, -0.53, -0.54]);
+  // Wrap one continuous cheek around the jowl, curving away behind
+  // the muzzle. The ridges follow this arc and only separate at the tips.
+  g.ellipsoid(
+    [0.635, -0.371, 0.587],
+    [0.431, 0.357, 0.439],
+    (t, _x, z) => tint(bib, 0.862 + 0.095 * z + 0.061 * t),
+    plush,
+    24,
+    16,
+    (x, y, z) => [x + 0.06 * y, y + 0.209 * x, z - 0.48 * x + 0.032 * y],
+  );
+  if (soft) return;
+  g.pile(22);
+  g.sweep(
+    [
+      [0.614, 0.129, 0.3, 0.09],
+      [0.897, 0.02, 0.268, 0.218, 0.23],
+      [1.092, -0.076, 0.151, 0.138, 0.161],
+      [1.272, -0.151, 0.048, 0],
+    ],
+    coat,
+    plush,
+    14,
+    15,
+  );
+  g.sweep(
+    [
+      [0.74, -0.061, 0.104, 0.099],
+      [0.89, -0.223, 0.106, 0.232, 0.26],
+      [1.077, -0.403, 0.023, 0.162, 0.175],
+      [1.214, -0.524, -0.125, 0],
+    ],
+    tint(coat, 0.9),
+    plush,
+    12,
+    15,
+  );
+  g.pile(15);
+  g.sweep(
+    [
+      [0.581, -0.232, 0.73, 0.105],
+      [0.783, -0.157, 0.738, 0.148, 0.165],
+      [0.973, -0.167, 0.614, 0.103, 0.125],
+      [1.142, -0.241, 0.427, 0],
+    ],
+    tint(bib, 0.978),
+    plush,
+    14,
+    15,
+  );
+  g.sweep(
+    [
+      [0.632, -0.28, 0.656, 0.118],
+      [0.86, -0.305, 0.628, 0.219, 0.22],
+      [1.047, -0.409, 0.508, 0.136, 0.153],
+      [1.167, -0.543, 0.329, 0],
+    ],
+    tint(bib, 0.944),
+    plush,
+    14,
+    14,
+  );
+  g.sweep(
+    [
+      [0.457, -0.362, 0.641, 0.105],
+      [0.757, -0.47, 0.626, 0.225, 0.194],
+      [0.915, -0.593, 0.505, 0.131, 0.172],
+      [1.048, -0.754, 0.345, 0],
+    ],
+    tint(bib, 0.896),
+    plush,
+    14,
+    14,
+  );
+}
+
+function muzzle(g: Builder, b: Body) {
+  const f = b.face,
+    [coat, bib] = b.colors;
+  if (f.muzzle > 3) return longMuzzle(g, b);
+  const w = [0.708, 0.641, 0.796, 0.588][f.muzzle],
+    h = [0.402, 0.359, 0.421, 0.393][f.muzzle];
+  const z = [0.939, 0.833, 0.927, 0.969][f.muzzle],
+    p = [0.657, 0.506, 0.591, 0.789][f.muzzle],
+    mid = -0.402;
+  // Cross-sections widen into the cheek line and gather slightly underneath
+  // the nose. Position the stitching on the same curved surface as the fur.
+  function warp(x: number, y: number, d: number): Vec {
+    const gather = Math.exp(-Math.abs(x * 14)) * smooth((y + 0.39) * 2.6);
+    return [x * (1 - 0.114 * y - 0.09 * d), y + 0.081 * x * x - 0.044 * gather, d - 0.037 * gather];
+  }
+  const point = (x: number, y: number, raise = 0): Vec => {
+    const dx = x / w,
+      dy = (y - mid) / h;
+    const [a, c, d] = warp(dx, dy, Math.sqrt(Math.max(0.0001, 1 - dx * dx - dy * dy)));
+    return [a * w, mid + c * h, z + d * p + raise];
+  };
+  g.pile(6, [0, -0.85, -0.48]);
+  g.ellipsoid(
+    [0, mid, z],
+    [w, h, p],
+    (t, _x, d) => tint(bib, 0.88 + 0.115 * d - 0.12 * smooth((0.4 - t) * 4)),
+    plush,
+    48,
+    27,
+    warp,
+  );
+  g.pile(5, [0, -0.37, 1]);
+  g.ellipsoid(
+    [0, -0.143, z + 0.053],
+    [w * 0.59, h * 0.72, p * 0.77],
+    (t) => tint(coat, 0.79 + 0.27 * t),
+    plush,
+    32,
+    17,
+    (x, y, z) => [x * (1 - 0.26 * z), y - 0.215 * z, z],
+  );
+  const darkNose = f.nose === 2 ? "#c26e79" : "#261f29";
+  const noseZ = z + p * 0.91;
+  const noseSize = f.nose === 1 ? 0.132 : 0.193;
+  g.pile(0);
+  g.ellipsoid(
+    [0, -0.194, noseZ],
+    [noseSize, noseSize * 0.764, 0.137],
+    (t) => combine(darkNose, "#0d0912", 0.56 * (1 - t)),
+    velvet,
+    28,
+    18,
+    (x, y, z) => [
+      x * (1 + y * (f.nose === 1 ? 0.19 : 0.525)),
+      y - 0.112 * (1 - y * y),
+      z + 0.127 * y,
+    ],
+  );
+  for (const s of [-1, 1]) {
+    g.ellipsoid(
+      [s * noseSize * 0.674, -0.184, noseZ + 0.096],
+      [noseSize * 0.181, 0.019, 0.012],
+      tint(darkNose, 0.49),
+      matte,
+      12,
+      7,
+      (x, y, z) => [x, y - 0.39 * x * s, z - 0.321 * x * s],
+    );
+    if (f.muzzle === 2)
+      for (const [x, y] of [
+        [0.411, -0.28],
+        [0.481, -0.331],
+        [0.376, -0.383],
+      ])
+        g.ellipsoid(
+          point(x * s, y, 0.01),
+          [0.017, 0.015, 0.015],
+          combine(bib, dark, 0.58),
+          velvet,
+          7,
+          5,
+        );
+  }
+  const open = f.mouth === 1 || f.mouth === 4 || f.mouth === 5;
+  const shape = [0.098, 0.137, -0.018, -0.104, 0.116, 0.061][f.mouth];
+  const half = [0.318, 0.383, 0.207, 0.265, 0.35, 0.228][f.mouth];
+  function lip(u: number) {
+    return (
+      -0.518 +
+      shape * u * u +
+      (open ? 0.051 : 0) +
+      0.026 * Math.exp(-u * u * 16) +
+      (f.mouth === 2 ? 0.024 * u : 0)
+    );
+  }
+  const stops = (fn: (u: number) => number) =>
+    Array.from({ length: 17 }, (_, i): [number, number, number, number] => {
+      const u = i / 8 - 1;
+      return [...point(u * half, fn(u), 0.033), 0.018 * (1 - u * u) ** 0.48 + 0.002];
+    });
+  g.sweep(stops(lip), line, matte, 9, 32);
+  if (open) {
+    let prev: number[] = [];
+    for (let k = 0; k <= 30; k++) {
+      const u = k / 15 - 1,
+        y = lip(u);
+      const row = Array.from({ length: 11 }, (_, i) => {
+        const a = i / 10;
+        const v = point(u * half, y - 0.218 * (1 - u * u) * (1 - a), 0.033);
+        const tongue = f.mouth === 1 && a < 0.42 - 0.83 * u * u;
+        return g.vertex(...v, tongue ? "#d97881" : combine("#5f2533", "#211423", a), matte);
+      });
+      if (k) g.band(row, prev, false);
+      prev = row;
+    }
+    g.sweep(
+      stops((u) => lip(u) - 0.218 * (1 - u * u)),
+      line,
+      matte,
+      8,
+      28,
+    );
+    if (f.mouth === 4) {
+      tongue(g, point(0.017, -0.594, -0.038), 4, 0.138);
+    }
+  }
+  if (f.muzzle !== 1)
+    g.sweep(
+      [point(0, -0.26), point(0, -0.371, 0.009), point(0, lip(0))].map((p) => [...p, 0.006]),
+      tint(bib, 0.72),
+      velvet,
+      7,
+      9,
+    );
+}
+function fringe(g: Builder, b: Body) {
+  const [coat, , , accent] = b.colors;
+  const warm = combine(coat, accent, 0.157);
+  const style = b.face.fringe;
+  if (style === 3) return;
+  if (style === 4) return crest(g, b);
+  g.pile(18);
+  g.sweep(
+    [
+      [-0.159, 0.69, 0.18, 0.155],
+      [0.021, 0.965, 0.21, 0.192, 0.205],
+      [0.16, 1.122, 0.116, 0.126, 0.161],
+      [0.242, 1.313, -0.003, 0],
+    ],
+    tint(coat, 0.92),
+    plush,
+    13,
+    16,
+  );
+  if (style === 1) {
+    g.sweep(
+      [
+        [-0.22, 0.656, 0.412, 0.11],
+        [0.026, 0.963, 0.544, 0.221],
+        [0.325, 1.174, 0.436, 0],
+      ],
+      warm,
+    );
+    return;
+  }
+  const lock = (x: number, y: number, w: number, z: number, swing: number, scale: number) => {
+    const c = tint(warm, scale),
+      a = style === 2 ? 0 : -0.067;
+    g.sweep(
+      [
+        [a - 0.008, 0.903, 0.227, 0.095],
+        [a + swing * 0.24, 0.946, 0.538, w * 0.873, w],
+        [a + swing * 0.67 + x * 0.213, 0.817, 0.805, w, w * 0.912],
+        [
+          a * 0.52 + swing * 0.52 + x * 0.652,
+          0.807 + (y - 0.79) * 0.542,
+          0.715 + 0.205 * z,
+          w * 0.7,
+          w * 0.68,
+        ],
+        [x, y, z, 0],
+      ],
+      (t) => tint(c, 0.76 + 0.226 * Math.sin(t * 3.04)),
+      plush,
+      13,
+      17,
+    );
+  };
+  if (style === 2) {
+    for (const side of [-1, 1]) {
+      lock(side * 0.634, 0.56, 0.18, 0.701, side * 0.266, 0.927);
+      lock(side * 0.369, 0.337, 0.164, 0.978, side * 0.14, 0.985);
+    }
+  } else {
+    lock(-0.481, 0.689, 0.13, 0.828, -0.251, 0.95);
+    lock(0.662, 0.491, 0.156, 0.794, 0.327, 0.872);
+    lock(0.469, 0.378, 0.184, 0.942, 0.268, 0.946);
+    lock(0.224, 0.251, 0.166, 1.107, 0.172, 0.932);
+    lock(-0.193, 0.407, 0.193, 1.076, 0.091, 1);
+  }
+}
+
+export function suitFace(s: Surface) {
+  const mesh = blank(),
+    body = s.shape.body;
+  if (!body || baseOf(body.family) !== "Fursuit") return mesh;
+  const b = { ...body, colors: headColors(body) };
+  const { head } = s.body!.cage;
+  const pieces = inserts(b, head);
+  const { width, depth, height, chin, z } = head;
+  // Head-relative coordinates keep every subcomponent interchangeable.
+  // Sample the upper face displacement so parts also follow a sculpted skull.
+  const offsets: Vec[] = [];
+  for (const [px, py] of [
+    [0, 0.12],
+    [-0.58, 0.45],
+    [0.58, 0.45],
+    [0, -0.42],
+    [0, 0.8],
+  ]) {
+    const target: Vec = [(px * width) / 2, chin + (0.5 + 0.5 * py) * height, z + depth * 0.45];
+    let weight = 0,
+      delta: Vec = [0, 0, 0];
+    if (Object.keys(s.shape.offsets).length)
+      for (let i = 0; i < s.body!.rest.length; i++) {
+        const p = s.body!.rest[i];
+        const d =
+          ((p[0] - target[0]) ** 2 + (p[1] - target[1]) ** 2 + (p[2] - target[2]) ** 2) /
+          (width * width);
+        if (d > 0.085) continue;
+        const w = (0.085 - d) ** 3;
+        weight += w;
+        for (let j = 0; j < 3; j++) delta[j] += (s.vertices[i][j] - p[j]) * w;
+      }
+    offsets.push(delta.map((n) => n / (weight || 1)) as Vec);
+  }
+  const at: Frame = (x, y, d) => {
+    const q: Vec = [x * width * 0.5, chin + (0.5 + 0.5 * y) * height, z + d * depth * 0.5];
+    const side = offsets[x < 0 ? 1 : 2];
+    const t = smooth(Math.abs(x) * 1.6);
+    for (let i = 0; i < 3; i++)
+      q[i] += mix(
+        mix(offsets[0][i], offsets[y < 0 ? 3 : 4][i], smooth(Math.abs(y) * 1.6)),
+        side[i],
+        t,
+      );
+    return q;
+  };
+  for (const side of [1, -1]) {
+    const g = builder(mesh, (x, y, z) => at(x * side, y, z), side < 0);
+    if (!pieces.sew(g, "ear", side)) ear(g, b);
+    if (!pieces.sew(g, "cheek", side)) cheeks(g, b);
+    pieces.sew(g, "collar", side);
+    pieces.sew(g, "forehead", side);
+    if (!pieces.sew(g, "crown", side)) mane(g, b);
+    if (pieces.has("upper")) {
+      for (const role of ["bridge", "upper", "jaw", "lining", "tongue", "nose"] as const)
+        pieces.sew(g, role, side);
+    }
+    pieces.sew(g, "temple", side);
+    eyes(g, b, side, pieces.sew(g, "lens", side), pieces.sew(g, "brow", side));
+    g.finish();
+  }
+  const g = builder(mesh, at);
+  const inner = pieces.has("cheek") ? { ...b, face: { ...b.face, cheeks: 2 } } : b;
+  if (pieces.has("upper")) {
+    if (!pieces.has("temple") || !pieces.has("cheek")) foam(g, inner);
+    if (!pieces.has("nose")) padNose(g, b);
+    const mouth = b.face.mouth;
+    const open = mouth === 4 || mouth === 1 || mouth === 5;
+    if (open && (!pieces.has("lining") || !pieces.has("tongue"))) {
+      const small = pieces.styles?.muzzle === 5;
+      const oral = builder(mesh, (x, y, z) => at(...pieces.snout(x, y, z)));
+      const y = small ? -0.681 : -0.756,
+        z = small ? 1.235 : 1.417;
+      if (!pieces.has("lining"))
+        oral.ellipsoid(
+          [0, y, z],
+          [0.298, mouth === 5 ? 0.069 : 0.129, 0.177],
+          "#3c1721",
+          matte,
+          27,
+          12,
+        );
+      if (!pieces.has("tongue"))
+        tongue(oral, [0, y - (mouth === 5 ? 0.029 : 0.055), z], mouth, small ? 0.144 : 0.162);
+      oral.finish();
+    }
+  } else muzzle(g, inner);
+  if (!pieces.has("forehead") || pieces.styles?.fringe !== b.face.fringe) fringe(g, b);
+  g.finish();
+  return mesh;
+}
