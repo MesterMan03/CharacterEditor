@@ -1,8 +1,17 @@
 # Character Editor
 
-A Whatever Engine editor for shaping one mesh, grooming it and painting its coat. Start with a square, roll it into a tube, or sculpt a patch of the surface. The coat follows the same indexed mesh through edits. Its 131,072 guides support up to 2,097,152 strand instances before culling and density rejection.
+Create an editable character in Whatever Engine. Choose **Human**, **Furry** or **Fursuit** at startup. The **Chase** and **Apex** examples use the same parts, material and brush system as other suits. Use **Single sheet** for the original swatch workflow.
 
-The [character mesh plan](docs/arbitrary-meshes.md) describes future work. The current tool is limited to one editable sheet with a single optional seam.
+## Build a character
+
+1. Use **Anatomy → Parts** to pick a region on the model, swap its profile, then set dimensions in centimetres and pile in millimetres. Turn off linked sides to change one limb. Use the leg controls to switch between digitigrade and plantigrade stances.
+2. Use **Sculpt** to brush across the joined surface. **Head** frames the face. Only the fursuit family has a static **Face** panel. Pick an expression first, then refine the features. Fitted heads also have cheek depth and muzzle controls.
+3. Under **Grooming**, click with **Tuft** to lift a lock or drag to aim it. **Shift + wheel** changes brush radius. **Fibers → Plush locks** changes the taper and lighting of each bundle.
+4. **Colors → Coat** sets the base palette and markings. Under **Patterns**, choose a mask, pigment and angle, then click on the coat. Positive spacing repeats stamps as you drag. Use **Restore** to reveal the underlying coat.
+5. Under **Extras**, place a decoration on the surface and drag it to move it. You can adjust its size, color, offset and orientation. Decorations are rigid.
+6. **Randomize** starts a new look in the selected family. Undo restores the previous look. Press **H** to hide or restore the interface and **Ctrl+N** to open the picker.
+
+Save a project to keep editable parts and authored brush data. Keep its content mods installed. History stays in the current session. See [character mods and offline baking](docs/character-mods.md) to add a collection or ship a baked actor without the editor.
 
 ## Run on Windows x64
 
