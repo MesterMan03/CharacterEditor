@@ -1,0 +1,12 @@
+[mod]
+id = "fursuit"
+name = "Fursuit Studio Collection"
+description = "Body profiles and accessories for Fursuit characters"
+version = "0.1.0"
+sides = ["client"]
+
+[script]
+client = "scripts/client.ts"
+
+[dependencies]
+fur = "^0.1.0"
