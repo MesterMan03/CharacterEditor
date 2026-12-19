@@ -1,3 +1,4 @@
+import { anatomyTabs, components } from "./components.ts";
 import type { Editor } from "../editor/Editor.ts";
 import { sculptTools, type SculptTool } from "../model/sculpt.ts";
 import { shapeLimits, type Dimension } from "../model/sheet.ts";
@@ -12,20 +13,26 @@ export function anatomy(a: Editor, w: Widgets) {
     right = a.panel - 22,
     width = right - x;
   const s = a.model.surface.shape;
-  let tx = x;
-  for (const [i, label] of ["Shape", "Profile", "Sculpt"].entries()) {
-    const size = measure(label, 14.5),
-      on = i === a.section;
-    const hot = hit(tx - 6, 103, size + 15, 42, () => a.setSection(i));
-    text(label, tx, 124, 14.5, on || hot ? ink : mute, on);
-    if (on) {
-      box(tx - 6, 139, size + 13, 10, accent, 5, 0, 0.07);
-      box(tx - 2, 142, size + 6, 5, accent, 3, 0, 0.28);
-      box(tx, 143, size + 2, 2.5, accent, 2);
-    }
-    tx += size + 28;
+  if (a.body) {
+    anatomyTabs(a, w);
+    if (a.section !== 2) return components(a, w);
   }
-  box(x, 145, width, 1, ink, 0, 0, 0.14);
+  let tx = x;
+  if (!a.body) {
+    for (const [i, label] of ["Shape", "Profile", "Sculpt"].entries()) {
+      const size = measure(label, 14.5),
+        on = i === a.section;
+      const hot = hit(tx - 6, 103, size + 15, 42, () => a.setSection(i));
+      text(label, tx, 124, 14.5, on || hot ? ink : mute, on);
+      if (on) {
+        box(tx - 6, 139, size + 13, 10, accent, 5, 0, 0.07);
+        box(tx - 2, 142, size + 6, 5, accent, 3, 0, 0.28);
+        box(tx, 143, size + 2, 2.5, accent, 2);
+      }
+      tx += size + 28;
+    }
+    box(x, 145, width, 1, ink, 0, 0, 0.14);
+  }
   let y = 164;
   function heading(title: string, note: string) {
     gradient(x, y, width, 36, "#706885", "#706885", 0.35, 0.1, 5);

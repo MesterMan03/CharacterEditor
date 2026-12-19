@@ -1,3 +1,4 @@
+import { Characters } from "./Characters.ts";
 import type { Swatch } from "../model/swatch.ts";
 import type { Tool } from "../model/recipe.ts";
 import type { Renderer } from "../render/renderer.ts";
@@ -18,6 +19,7 @@ type DialogKind =
   | "Export PNG"
   | "Color"
   | "Discard edits?"
+  | "New character"
   | "Coat preset"
   | "Shortcuts";
 type Dialog = {
@@ -52,6 +54,10 @@ export const lights: [string, number, number, number, number, number, string][] 
 ];
 
 export class Editor {
+  readonly characters = new Characters(this);
+  get body() {
+    return this.characters.body;
+  }
   width = 1280;
   panel = 320;
   hiddenUI = false;
@@ -116,7 +122,7 @@ export class Editor {
     return this.tab === 4;
   }
   get sculpting() {
-    return this.anatomy && this.section === 2 && !!this.meshView;
+    return this.anatomy && this.section === 2 && (!!this.meshView || !!this.body);
   }
   get left() {
     return this.hiddenUI ? 0 : this.panel;
@@ -129,7 +135,12 @@ export class Editor {
   }
   setSection(section: number) {
     this.section = section;
-    if (section > 0 && !this.meshView) this.setMeshView(2);
+    this.characters.cancel();
+    if (this.body) {
+      this.setMeshView(section === 2 ? 1 : 0);
+      if (section === 1) this.characters.focus(17, 3);
+      else if (section === 0 && this.characters.portrait) this.frameMesh();
+    } else if (section > 0 && !this.meshView) this.setMeshView(2);
     this.mode = 1;
     this.scroll = 0;
   }
@@ -140,12 +151,22 @@ export class Editor {
     this.dirty = true;
   }
   editShape(patch: Partial<Sheet>) {
+    const previous = this.body;
     this.model.shape(patch);
     if (!this.active) this.model.finishShape();
-    if (!patch.offsets) this.keepInFrame();
+    if (
+      !patch.offsets &&
+      (!patch.body || (!this.characters.portrait && patch.body.parts !== previous?.parts))
+    )
+      this.keepInFrame();
     this.dirty = true;
   }
   resetShape() {
+    if (this.body) {
+      this.editShape({ offsets: {}, levels: {} });
+      this.say("Cleared sculpting. Undo to restore it.");
+      return;
+    }
     const changed = this.deformed;
     this.newBand(0.5);
     this.editShape(square());
@@ -159,10 +180,11 @@ export class Editor {
       this.frameMesh(this.frameLimit);
   }
   frameMesh(limit = 4) {
+    this.characters.portrait = false;
     const { camera, surface } = this.model;
     camera.x = camera.y = 0;
     const s = this.model.scene;
-    const padding = this.display ? 0 : Math.min(0.6, (40 * s.lengthMm) / 25000);
+    const padding = this.body ? 0.057 : this.display ? 0 : Math.min(0.6, (40 * s.lengthMm) / 25000);
     camera.zoom =
       this.showingMesh || this.deformed
         ? Math.min(limit, fitSheet(surface, camera, this.stage, this.left, padding))
@@ -307,7 +329,8 @@ export class Editor {
   }
   setTab(i: number) {
     const last = this.display;
-    if (i === 3 && this.tab !== 3) this.lightingMesh = this.anatomy;
+    this.characters.cancel();
+    if (i === 3 && this.tab !== 3) this.lightingMesh = this.anatomy && !this.body;
     this.tab = i;
     this.mode = [0, 0, 1, 3, 1][i];
     if (i === 4) this.crowd = 0;
@@ -335,6 +358,7 @@ export class Editor {
       fill,
       rim,
       tint,
+      lamp: 0,
       exposure: 0,
     });
     this.spin = false;
@@ -348,6 +372,7 @@ export class Editor {
     const c = this.model.camera;
     const z = clamp(c.zoom * factor, 0.01, 7),
       k = z / c.zoom;
+    this.characters.portrait = false;
     c.x = clamp((x - this.left - this.stage / 2 - (x - this.view.CX) * k) / this.stage, -3, 3);
     c.y = clamp((y - 640 * 0.49 - (y - 640 * 0.49 - c.y * 640) * k) / 640, -3, 3);
     c.zoom = z;
@@ -374,7 +399,9 @@ export class Editor {
   presetLoad(i: number, recipe?: unknown, name?: string) {
     this.close();
     this.spin = false;
+    const wasBody = !!this.body;
     const finish = () => {
+      if (this.body || wasBody) this.characters.reset();
       if (recipe) this.newBand(0.5);
       this.preset = i;
       this.customName = name;
@@ -387,7 +414,9 @@ export class Editor {
     };
     if (recipe || i === 6)
       this.defer(
-        this.model.loadSteps(recipe || { ...moonrise, sheet: this.model.surface.shape }),
+        this.model.loadSteps(
+          recipe || { ...moonrise, sheet: this.body ? square() : this.model.surface.shape },
+        ),
         "Replaying strokes",
         finish,
       );
@@ -421,7 +450,7 @@ export class Editor {
         return;
       }
       const suggested =
-        this.showingMesh && !this.customName
+        this.showingMesh && !this.body && !this.customName
           ? this.model.surface.shape.closed
             ? "Hollow tube"
             : "Sheet"
@@ -523,6 +552,11 @@ export class Editor {
       }
       return;
     }
+    if (edge("Escape")) this.characters.cancel();
+    if (ctrl && edge("KeyN")) {
+      this.modal("New character");
+      return;
+    }
     if (!ctrl && edge("KeyH")) this.toggleUI();
     if (this.hiddenUI) return;
     if (!ctrl && edge("KeyF")) {
@@ -567,6 +601,19 @@ export class Editor {
     }
     if (hit || (!this.hiddenUI && (y < 52 || y > 676 || x < this.left))) return;
     if (
+      this.anatomy &&
+      this.body &&
+      p.pressed &&
+      !p.secondary &&
+      !p.middle &&
+      !this.alt &&
+      !this.shift &&
+      !this.hiddenUI &&
+      this.characters.begin(x, y)
+    )
+      return;
+    if (
+      !this.body &&
       this.anatomy &&
       this.section === 1 &&
       this.display &&
@@ -661,7 +708,9 @@ export class Editor {
     if (a.mode === 1) {
       camera.yaw = wrap(a.camera.yaw - dx * 0.4);
       camera.tilt = clamp(a.camera.tilt + dy * 0.34, this.anatomy || this.deformed ? -90 : 5, 90);
+      if (this.body && this.characters.portrait) this.characters.focus(undefined, undefined, true);
     } else if (a.mode === 2) {
+      this.characters.portrait = false;
       camera.x = clamp(a.camera.x + dx / this.stage, -3, 3);
       camera.y = clamp(a.camera.y + dy / 640, -3, 3);
     } else if (a.mode === 3) {
@@ -715,6 +764,9 @@ export class Editor {
       : 1;
     if (this.active && keys.has("Escape")) {
       const surface = this.model.surface;
+      this.pending = null;
+      if (this.active.mode === 0) this.model.endStroke(true);
+      this.characters.cancel();
       this.model.finishShape(true);
       if (
         surface !== this.model.surface &&
@@ -801,7 +853,9 @@ export class Editor {
       left: this.left,
       display: this.display,
       bandAt:
-        this.anatomy && this.section === 1 && this.display && !this.hiddenUI ? this.band.at : -1,
+        !this.body && this.anatomy && this.section === 1 && this.display && !this.hiddenUI
+          ? this.band.at
+          : -1,
       free: this.showingMesh || this.model.camera.tilt < 5,
       screenWidth: this.width,
       fit: this.fit,

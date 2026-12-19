@@ -127,6 +127,17 @@ export function paint() {
       backgroundEnd: tint(right, end),
     });
   }
+  function polygons(
+    x: number,
+    y: number,
+    w: number,
+    h: number,
+    paths: [number, number][][],
+    c: string,
+    alpha = 1,
+  ) {
+    draw(x, y, w, h, { paths, fillPaths: true, color: tint(c, alpha) });
+  }
   function paths(
     x: number,
     y: number,
@@ -202,6 +213,6 @@ export function paint() {
         pool[i].key = "";
       }
   }
-  return { start, clip, text, box, line, ring, gradient, paths, finish };
+  return { start, clip, text, box, line, ring, gradient, paths, polygons, finish };
 }
 export type Painter = ReturnType<typeof paint>;

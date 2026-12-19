@@ -1,3 +1,4 @@
+import { bodyPicker } from "./bodyPicker.ts";
 import type { Widgets } from "./widgets.ts";
 import type { Editor } from "../editor/Editor.ts";
 import { ink, mute, mint, accent, edge, bar, paper } from "./paint.ts";
@@ -9,6 +10,7 @@ export function dialog(a: Editor, w: Widgets) {
   const d = a.dialog!,
     { button, text, box, wrap, hit, slider } = w;
   const { kind } = d;
+  if (kind === "New character") return bodyPicker(a, w);
   const h = {
     Settings: 240,
     "Coat preset": 354,

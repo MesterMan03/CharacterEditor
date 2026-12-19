@@ -1,3 +1,5 @@
+import { textures } from "../character/catalog.ts";
+import { stampContour } from "../character/pattern.ts";
 import type { Widgets } from "./widgets.ts";
 import type { Painter } from "./paint.ts";
 import type { Editor } from "../editor/Editor.ts";
@@ -9,6 +11,25 @@ import { inspector } from "./inspector.ts";
 import { dialog } from "./dialogs.ts";
 import { icon } from "./icons.ts";
 import { anatomy } from "./anatomy.ts";
+
+// Mirroring needs an acceleration structure over the visible triangles.
+// Its camera-space projection is stable between pointer events.
+const cursors = new WeakMap<
+  Editor,
+  { surface: Editor["model"]["surface"]; key: string; index: ReturnType<typeof projection> }
+>();
+function brushCenters(a: Editor, x: number, y: number) {
+  const { surface, brush } = a.model;
+  if (!brush.mirrorX && !brush.mirrorY) return [[x, y, 1, 1]];
+  const p = a.projection;
+  const key = [p.yaw, p.tilt, p.ox, p.oy, p.distance, p.height, "sheet" in p].join();
+  let entry = cursors.get(a);
+  if (entry?.surface !== surface || entry.key !== key) {
+    entry = { surface, key, index: projection(p, surface) };
+    cursors.set(a, entry);
+  }
+  return entry.index.centers(x, y, brush);
+}
 
 function mark(w: Widgets, x: number) {
   // Folded ribbon, echoed by the editable sheet.
@@ -78,6 +99,7 @@ export function drawUI(a: Editor, paint: Painter) {
   box(rail - 1, 69, 1, 573, ink, 0, 0, 0.08);
   mark(w, mx);
   text("Character Editor", rail + 1, 28, 23, ink, true);
+  button(a.panel - 92, 12, 70, 32, "+  New", () => a.modal("New character"), "plain", 13);
   const selected = a.tab;
   const sections: [number, string][] = [
     [4, "anatomy"],
@@ -101,9 +123,9 @@ export function drawUI(a: Editor, paint: Painter) {
     if (hot && !on) tip = { x: rail + 49, y, s: tabs[tab] };
   }
   text(tabs[selected], a.panelX, 84, 24, ink, true);
-  if (!a.anatomy && selected !== 3) {
+  if (a.body || (!a.anatomy && selected !== 3)) {
     const bx = a.panel - 162;
-    const over = hit(bx, 68, 140, 32, () => a.modal("Coat preset"));
+    const over = hit(bx, 68, 140, 32, () => a.modal(a.body ? "New character" : "Coat preset"));
     box(bx, 68, 140, 32, "#878095", 6, 0, over ? 0.36 : 0.18);
     let label = a.name;
     while (measure(label, 12) > 99) label = label.slice(0, -1);
@@ -144,6 +166,24 @@ export function drawUI(a: Editor, paint: Painter) {
     command(327, 104, "sun", "Lighting", () => a.setTab(3));
   }
 
+  if (a.body && a.anatomy) {
+    const x = a.left + 15;
+    button(x, 67, 85, 29, "Randomize", () => a.characters.shuffle(), "", 12);
+    button(
+      x + 91,
+      67,
+      65,
+      29,
+      a.characters.portrait ? "Body" : "Head",
+      () => (a.characters.portrait ? a.frameMesh() : a.characters.focus(12, 2)),
+      a.characters.portrait ? "on" : "",
+      12,
+    );
+    if (a.characters.placing || a.characters.moving) {
+      const label = a.characters.placing ? "Click to attach" : "Click to move";
+      button(cx - 89, 155, 178, 29, label + "    ·    Esc", () => a.characters.cancel(), "on", 12);
+    }
+  }
   if (a.showingMesh) {
     const len = 180,
       x = width - len - 17;
@@ -158,7 +198,7 @@ export function drawUI(a: Editor, paint: Painter) {
         name,
         () => {
           a.setMeshView(mode);
-          if (!mode && a.section > 0) {
+          if (!a.body && !mode && a.section > 0) {
             if (a.anatomy) a.setSection(0);
             else a.section = 0;
           }
@@ -211,12 +251,17 @@ export function drawUI(a: Editor, paint: Painter) {
     // A perfectly edge-on unbent sheet would disappear.
     const endTilt = !s.closed && s.bend < 24 ? 12 : 0;
     box(cx - 163, y - 18, 326, 36, bar, 10, 0, 0.66);
-    for (const [i, [label, yaw, tilt]] of (
-      [
-        ["Top", 0, 90],
-        ["End", 0, endTilt],
-        ["Reset view", 23, 43],
-      ] as const
+    for (const [i, [label, yaw, tilt]] of (a.body
+      ? ([
+          ["Front", 0, 0],
+          ["Side", 90, 0],
+          ["Reset view", 14, 3],
+        ] as const)
+      : ([
+          ["Top", 0, 90],
+          ["End", 0, endTilt],
+          ["Reset view", 23, 43],
+        ] as const)
     ).entries()) {
       button(
         cx - 159 + i * 52,
@@ -225,6 +270,10 @@ export function drawUI(a: Editor, paint: Painter) {
         28,
         label,
         () => {
+          if (a.body && a.characters.portrait && i !== 2) {
+            a.characters.focus(yaw, tilt);
+            return;
+          }
           a.camera(yaw, tilt);
           if (i !== 2 && (a.showingMesh || a.deformed)) a.frameMesh();
         },
@@ -249,12 +298,26 @@ export function drawUI(a: Editor, paint: Painter) {
     const [u, z] = v.screen(p.x, p.y - 52);
     const brush = a.sculpting ? a.sculpt : lab.brush;
     const r = (v.K * brush.size) / 100;
-    const centers = a.sculpting
-      ? [[u, z, 1, 1]]
-      : projection(a.projection).centers(u, z, lab.brush);
+    const centers = a.sculpting ? [[u, z, 1, 1]] : brushCenters(a, u, z);
     for (const [x, y, sx, sy] of centers) {
       const px = v.CX + x * v.K,
         py = v.CY - y * v.K + 52;
+      const stamp =
+        a.tab === 1 && a.tool !== "Sample" && lab.palette.pattern
+          ? textures.get(lab.palette.pattern)
+          : undefined;
+      if (stamp) {
+        const paths = stampContour(stamp, lab.palette.angle ?? 0, sx, sy);
+        if (paths.length) {
+          w.paths(px - r, py - r, r * 2, r * 2, paths, bar, 3.1);
+          w.paths(px - r, py - r, r * 2, r * 2, paths, sx === 1 && sy === 1 ? ink : accent, 1.4);
+        }
+        continue;
+      }
+      if (a.tool === "Tuft" && a.active?.mode === 0) {
+        w.line(a.active.x, a.active.y, p.x, p.y, accent, 2);
+        ring(a.active.x, a.active.y, r, r, accent, 1.45);
+      }
       ring(px, py, r + 1.5, r + 1.5, bar, 2.8);
       ring(px, py, r, r, sx === 1 && sy === 1 ? ink : accent, 1.4);
       ring(px, py, 1.8, 1.8, ink);
@@ -269,21 +332,27 @@ export function drawUI(a: Editor, paint: Painter) {
   };
   key(23, "H", "Hide UI", 94, () => a.toggleUI());
   key(122, "F", "Frame", 93, () => a.frameMesh());
-  if (a.anatomy) key(219, "R", "Reset mesh", 124, () => a.resetShape());
+  if (a.anatomy) key(219, "R", a.body ? "Clear sculpt" : "Reset mesh", 124, () => a.resetShape());
   else button(213, 678, 120, 28, "Shortcuts", () => a.modal("Shortcuts"), "plain");
   if (!a.crowd) {
     const action =
-      a.anatomy && a.section === 1
-        ? "Section"
-        : a.sculpting
-          ? a.sculpt.tool
-          : a.editable && !a.mode
-            ? "Brush"
-            : a.mode === 3
-              ? "Light"
-              : a.mode === 2
-                ? "Pan"
-                : "Rotate";
+      a.body && a.anatomy && a.section !== 2
+        ? a.section === 0
+          ? "Pick part"
+          : a.section === 3
+            ? "Place"
+            : "Orbit"
+        : a.anatomy && a.section === 1
+          ? "Section"
+          : a.sculpting
+            ? a.sculpt.tool
+            : a.editable && !a.mode
+              ? "Brush"
+              : a.mode === 3
+                ? "Light"
+                : a.mode === 2
+                  ? "Pan"
+                  : "Rotate";
     const label =
       (a.anatomy && a.section > 0) || (a.editable && !a.mode)
         ? "Right drag \u00b7 rotate"

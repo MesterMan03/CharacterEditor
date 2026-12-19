@@ -1,3 +1,7 @@
+import { colorPages } from "./colors.ts";
+import { finishScroll } from "./components.ts";
+import { textures } from "../character/catalog.ts";
+import { short } from "./bodyPicker.ts";
 import type { Widgets } from "./widgets.ts";
 import type { Editor } from "../editor/Editor.ts";
 import { gtools, ctools, layerNames, ramp1, limits } from "../model/recipe.ts";
@@ -26,11 +30,13 @@ export function inspector(a: Editor, w: Widgets) {
     width = a.panel - x - 22,
     right = x + width,
     tab = a.tab;
-  let y = 128 - a.scroll;
+  const top = tab === 1 ? 156 : 111;
+  let y = top + 17 - a.scroll;
   box(x, 109, width, 1, ink, 0, 0, 0.13);
-  bounds(111, 658);
+  if (tab === 1 && colorPages(a, w)) return;
+  bounds(top, 658);
   function heading(title: string, subtitle = "") {
-    if (y > 128 - a.scroll) y += 12;
+    if (y > top + 17 - a.scroll) y += 12;
     w.gradient(x, y, width, 31, "#79718d", "#625c73", 0.31, 0.1, 5);
     text(title, x + 11, y + 15, 13.3, ink);
     if (subtitle) text(subtitle, right - 11, y + 15, 11.5, mute, false, 1);
@@ -173,6 +179,19 @@ export function inspector(a: Editor, w: Widgets) {
     y += 33;
   }
   if (tab < 2) {
+    const pattern = tab === 1 && p.pattern ? textures.get(p.pattern) : undefined;
+    if (pattern) {
+      button(
+        x,
+        y,
+        width,
+        28,
+        "Mask · " + short(pattern.name, width - 152, 12) + "    ×   Clear",
+        () => (p.pattern = ""),
+        "on",
+      );
+      y += 34;
+    }
     heading("Coat layer");
     y += grid(x, y, width, 28, layerNames, 4, p.coat, (i) => {
       p.coat = i;
@@ -197,6 +216,12 @@ export function inspector(a: Editor, w: Widgets) {
     hint(tab ? ctools[p.dye] : gtools[p.groom]);
     if (!tab) {
       if (["Cut", "Grow"].includes(a.tool)) range(p, "clip", "Target cut", 1, 450, " mm");
+      if (a.tool === "Tuft") {
+        slider(x, y, width, "Length", p.tuftLength ?? 80, 3, 300, (v) => (p.tuftLength = v), " mm");
+        y += 29;
+        slider(x, y, width, "Tip spread", p.spread ?? 12, 0, 100, (v) => (p.spread = v));
+        y += 29;
+      }
       if (a.tool === "Whorl") range(p, "dragAngle", "Spin", -80, 80, "");
     } else {
       if (p.dye === "Ramp") ramp();
@@ -230,7 +255,7 @@ export function inspector(a: Editor, w: Widgets) {
         if (["Roots", "Tips", "Band"].includes(p.dye)) range(p, "fade", "Edge fade", 0, 180, " mm");
         if (p.dye === "Speckle") range(p, "pepper", "Fraction", 1, 100);
       }
-      if (p.dye !== "Sample") {
+      if (p.dye !== "Sample" && !pattern) {
         button(
           x,
           y + 4,
@@ -253,10 +278,17 @@ export function inspector(a: Editor, w: Widgets) {
       heading("Brush", "Visible fibers");
       range(b, "size", "Radius", 1, 45, " cm");
       range(b, "strength", "Strength", 1, 100);
-      range(b, "hard", "Hardness", 0, 100);
+      if (!pattern) range(b, "hard", "Hardness", 0, 100);
       check(x, y, 86, "Mirror X", b.mirrorX, (v) => (b.mirrorX = v));
-      check(x + 86, y, 85, "Mirror Z", b.mirrorY, (v) => (b.mirrorY = v));
-      check(x + 171, y, 100, "Pressure", b.pressure, (v) => (b.pressure = v));
+      if (!a.body) check(x + 86, y, 85, "Mirror Z", b.mirrorY, (v) => (b.mirrorY = v));
+      check(
+        x + (a.body ? width * 0.5 : 171),
+        y,
+        100,
+        "Pressure",
+        b.pressure,
+        (v) => (b.pressure = v),
+      );
       y += 28;
     }
     heading("Inspect fibers");
@@ -314,6 +346,7 @@ export function inspector(a: Editor, w: Widgets) {
       "Density sets fibers per square metre. Grooming, distance and fine fluff affect the visible count.",
     );
     scene("variation", "Tone jitter");
+    scene("bundle", "Plush locks");
     picker(s, "back", "Backing");
     heading("Fiber response");
     scene("sheen", "Sheen");
@@ -431,6 +464,14 @@ export function inspector(a: Editor, w: Widgets) {
       scene("exposure", "Exposure");
     }
     picker(s, "bg", "Backdrop");
+    if (a.body) {
+      heading("Point light", "World space");
+      scene("lamp", "Intensity");
+      scene("lampAz", "Azimuth", "°");
+      scene("lampAlt", "Elevation", "°");
+      scene("lampDistance", "Distance", " cm");
+      picker(s, "lampTint", "Lamp color");
+    }
   }
   if (!a.display && tab >= 2 && (a.inspect > 0 || a.isolate)) {
     button(x, y, width, 28, "Show full coat", () => {
@@ -439,23 +480,5 @@ export function inspector(a: Editor, w: Widgets) {
     });
     y += 32;
   }
-  bounds();
-  a.maxScroll = Math.max(0, y + a.scroll + 14 - 658);
-  if (a.scroll > a.maxScroll) {
-    a.scroll = a.maxScroll;
-    a.reflow = true;
-  }
-  if (a.maxScroll) {
-    const h = (528 * 528) / (528 + a.maxScroll);
-    box(a.panel - 9, 120 + (a.scroll / a.maxScroll) * (528 - h), 3, h, accent, 2, 0, 0.36);
-    const max = a.maxScroll;
-    hit(
-      a.panel - 16,
-      111,
-      16,
-      547,
-      (_, my) => (a.scroll = clamp((my - 120 - h / 2) / (528 - h)) * max),
-      true,
-    );
-  }
+  finishScroll(a, w, y, top);
 }

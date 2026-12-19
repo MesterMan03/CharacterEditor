@@ -1,3 +1,5 @@
+import { watchCharacterLibrary } from "@mods/fur";
+import { installPack } from "./character/library.ts";
 import type { Pointer } from "./editor/controls.ts";
 import { Engine, Window, Input, Display } from "@whatever-engine/api";
 import { createSwatch } from "./model/swatch.ts";
@@ -53,7 +55,16 @@ export function launch() {
   // Package evaluation has a longer startup budget than an individual tick.
   const app = workbench();
   Engine.on("init", () => {
+    watchCharacterLibrary((provider, pack) => {
+      try {
+        if (installPack(provider, pack)) app.editor.dirty = true;
+      } catch (e) {
+        app.editor.say("Could not load " + provider + " · " + String(e));
+        throw e;
+      }
+    });
     app.editor.gpu.attach();
+    app.editor.modal("New character");
     app.editor.refresh();
     Window.setTitle("Character Editor");
     app.editor.loadSettings();
