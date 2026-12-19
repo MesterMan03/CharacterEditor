@@ -84,6 +84,7 @@ export function createCapture(lab: Swatch, gpu: ReturnType<typeof allocateCoat>,
   const caster = makeObject("fur://shaders/character.wgsl", true);
   const depthPass = G.createRenderPass({ depth: meshDepth, draws: [], update: "manual" });
   let depthKey = "";
+  let previousMode = -1;
   let photoSource: Swatch["surface"] | undefined;
   const shadow = coatShadows(frame, roots, anchors, dye, ids);
   const coat = ribbonPipeline("strand", "shade", [
@@ -136,12 +137,17 @@ export function createCapture(lab: Swatch, gpu: ReturnType<typeof allocateCoat>,
     const body = lab.surface.body;
     const object = body ? character : plain;
     const shapeChanged =
-      printed && (photoSource !== lab.surface || (!!body && lab.dyeRevision !== previousDye));
+      printed &&
+      (previousMode !== mode ||
+        photoSource !== lab.surface ||
+        (!!body && lab.dyeRevision !== previousDye));
     const changed =
       lab.groomRevision !== previousGroom || lab.dyeRevision !== previousDye || shapeChanged;
     if (printed) {
       if (shapeChanged) {
-        const { vertices, indices: triangles } = body ? characterGeometry(lab) : lab.surface;
+        const { vertices, indices: triangles } = body
+          ? characterGeometry(lab, mode === 2)
+          : lab.surface;
         const stream = new Float32Array(vertices.length * 8);
         for (let i = 0; i < vertices.length; i++) {
           stream.set(vertices[i], i * 8);
@@ -152,6 +158,7 @@ export function createCapture(lab: Swatch, gpu: ReturnType<typeof allocateCoat>,
         object.indices = { buffer: indices, count: triangles.length, format: "uint32" };
         if (body) caster.indices = object.indices;
         depthPass.setDraws(body ? [caster] : []);
+        previousMode = mode;
         photoSource = lab.surface;
       }
       const depthScale = mode ? 1 / Math.max(1, lab.surface.reach + 0.22) : gpu.sheet[1];

@@ -1,10 +1,11 @@
+import { triangleGrid } from "./grid.ts";
 import { accessories, type Placed } from "./accessories.ts";
 import { paws } from "./paws.ts";
 import type { Swatch } from "../model/swatch.ts";
 import { slots, stride, count } from "../model/recipe.ts";
 import type { Vertex } from "../model/sheet.ts";
 import { dyeField } from "./coat.ts";
-import { suitFace } from "./face.ts";
+import { headMesh } from "./head.ts";
 import { append, blank, type DetailMesh } from "./geometry.ts";
 import { baseOf } from "./catalog.ts";
 
@@ -19,6 +20,15 @@ export function undercoat(lab: Swatch): DetailMesh {
   if (cached && cached.source === lab.surface.vertices && cached.dye === lab.dyeRevision)
     return cached.mesh;
   const { surface: s, painted, colors, fiber } = lab;
+  if (cached && cached.mesh.indices === s.indices && cached.dye === lab.dyeRevision) {
+    const vertices = s.vertices.map((p, i): Vertex => {
+      const old = cached.mesh.vertices[i];
+      return [p[0], p[1], p[2], old[3], old[4], p[5], p[6], p[7]];
+    });
+    const mesh = { vertices, indices: s.indices };
+    skins.set(lab, { source: s.vertices, dye: lab.dyeRevision, mesh });
+    return mesh;
+  }
   const { net, cage } = s.body!;
   const field = dyeField(s.shape.body!, cage),
     sample: number[] = [];
@@ -76,29 +86,64 @@ export function undercoat(lab: Swatch): DetailMesh {
 const heads = new WeakMap<
   Swatch,
   {
-    source: Swatch["surface"]["vertices"];
-    key: string;
-    mesh: DetailMesh;
+    source: Swatch["surface"];
+
+    pawKey: string;
+    mesh?: DetailMesh;
     head: DetailMesh;
     paw: DetailMesh;
   }
 >();
 export function detailParts(lab: Swatch) {
-  const b = lab.surface.shape.body!;
-  const key = JSON.stringify([b.face, b.colors, b.marking]);
+  const s = lab.surface,
+    b = s.shape.body!;
   const old = heads.get(lab);
-  if (old?.source === lab.surface.vertices && old.key === key) return old;
-  const parts = blank();
-  const head = suitFace(lab.surface),
-    paw = paws(lab.surface);
-  append(parts, head);
-  append(parts, paw);
-  const result = { key, source: lab.surface.vertices, mesh: parts, head, paw };
+  if (old?.source === s) return old;
+  const { cage, rest } = s.body!;
+  const { sockets } = cage;
+  const pawEdits: number[] = [];
+  for (const key of Object.keys(s.shape.offsets)) {
+    const k = s.lookup.get(+key);
+    if (k === undefined) continue;
+    const p = rest[k];
+    const delta = s.shape.offsets[+key];
+    if (
+      [...sockets.hands, ...sockets.feet].some(
+        (o) => Math.abs(p[1] - o[1]) < 0.36 && Math.abs(p[0] - o[0]) < 0.36,
+      )
+    )
+      pawEdits.push(k, ...delta);
+  }
+  const parts = b.parts;
+  const head = headMesh(s) ?? (old?.head.vertices.length === 0 ? old.head : blank());
+  const pawKey = JSON.stringify([
+    b.family,
+    sockets,
+    parts.handL,
+    parts.handR,
+    parts.footL,
+    parts.footR,
+    b.colors,
+    b.marking,
+    pawEdits,
+  ]);
+  if (old?.head === head && old.pawKey === pawKey) {
+    old.source = s;
+    return old;
+  }
+  const paw = old?.pawKey === pawKey ? old.paw : paws(s);
+  const result = { pawKey, source: s, head, paw, mesh: undefined };
   heads.set(lab, result);
   return result;
 }
 export function details(lab: Swatch) {
-  return detailParts(lab).mesh;
+  const p = detailParts(lab);
+  if (p.mesh) return p.mesh;
+  const mesh = blank();
+  append(mesh, p.head);
+  append(mesh, p.paw);
+  p.mesh = mesh;
+  return mesh;
 }
 const jewelry = new WeakMap<Swatch, { surface: Swatch["surface"]; items: Placed }>();
 export function placedItems(lab: Swatch) {
@@ -117,10 +162,10 @@ export function pileGeometry(lab: Swatch) {
   append(out, items.mesh);
   return out;
 }
-export function characterGeometry(lab: Swatch) {
+export function characterGeometry(lab: Swatch, grid = false) {
   const base = undercoat(lab);
-  const out = { vertices: base.vertices, indices: base.indices.slice() };
-  append(out, details(lab));
+  const out = { vertices: base.vertices.slice(), indices: base.indices.slice() };
+  append(out, grid ? triangleGrid(details(lab)) : details(lab));
   append(out, placedItems(lab).mesh);
   return out;
 }

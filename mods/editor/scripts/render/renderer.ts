@@ -43,6 +43,7 @@ export function createRenderer(lab: Swatch, layout: TiledLayout, coverage = fals
   // per pixel. Leave room for the guide streams, maps and geometry.
   const capturePixels = Math.floor((Graphics.memoryUsage().limit - 73 * 1024 * 1024) / 36);
   const gpu = allocateCoat(layout.order.length, populationCapacity, 0, packedCapacity);
+  let pendingArea = false;
   let anchorSource: Swatch["surface"] | undefined,
     anchorPreset = -1,
     population = 0;
@@ -198,14 +199,26 @@ export function createRenderer(lab: Swatch, layout: TiledLayout, coverage = fals
     }
     const rebind = anchorSource?.vertices !== lab.surface.vertices || anchorPreset !== lab.preset;
     if (deformed) {
-      if (rebind) {
-        const ids = surfaceOrder(lab.surface, lab.fiber, layout.order);
-        population = ids.length;
-        if (population) gpu.ids.write(ids);
+      // Material addresses are stable during a gesture. Follow the new
+      // geometry every tick, and redistribute density once on release.
+      if (rebind || pendingArea) {
+        pendingArea = !!(
+          lab.shaping &&
+          population &&
+          lab.surface.body &&
+          anchorSource?.body &&
+          anchorPreset === lab.preset
+        );
+        if (!pendingArea) {
+          const ids = surfaceOrder(lab.surface, lab.fiber, layout.order);
+          population = ids.length;
+          if (population) gpu.ids.write(ids);
+        }
       }
       Object.assign(view, surfaceDetail(population, layout.order.length, view));
       view.visibleGuides = view.n;
     } else {
+      pendingArea = false;
       const close = !tiles && !reference && view.K > Math.min(W, H);
       const ids = layout.drawOrder(
         view.n,

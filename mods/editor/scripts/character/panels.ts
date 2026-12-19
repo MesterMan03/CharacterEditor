@@ -1,3 +1,5 @@
+import { trianglePicker } from "../model/picking.ts";
+import type { Vertex } from "../model/sheet.ts";
 import type { SuitPanel } from "@mods/fur";
 import { clamp, rgb, smooth, mix } from "../math.ts";
 import { moods, option, type Body } from "./catalog.ts";
@@ -29,8 +31,35 @@ export function inserts(b: Body, h: Cage["head"]) {
     (changes ? [1.14, 0.897, 1.234, 0.907, 1.02, 0.92][f.muzzle] : 1) +
     ((f.muzzleWidth ?? 0) * 0.002) / h.width;
   function snout(x: number, y: number, z: number): [number, number, number] {
-    const k = smooth((z - 0.89) / (kitten ? 0.41 : 0.518));
-    return [x * (1 + (width - 1) * k), y, z + k * length];
+    // A single monotone deformation in pattern space. An edge shared by
+    // cheek, bridge, lip and jaw must follow exactly the same transform.
+    const side = Math.abs(x);
+    const socket = smooth((-0.13 - y) * 7) * smooth((0.8 - side) * 3.5);
+    const travel = clamp((z - 0.63) / (kitten ? 0.8 : 1.1));
+    const k = socket * travel;
+    const q = source?.cheeks === f.cheeks ? 0 : [0.092, -0.105, -0.217, 0.133, 0.054][f.cheeks];
+    const gather =
+      smooth((side - 0.353) * 1.77) * smooth((-0.04 - y) * 5) * smooth((y + 1.12) * 3.4);
+    const reach = clamp(length, kitten ? -0.54 : -0.77, 1.1);
+    const nose =
+      source?.nose === f.nose
+        ? 0
+        : smooth((z - (kitten ? 1.03 : 1.23)) * 2.85) *
+          smooth((0.48 - side) * 4) *
+          smooth((y + 0.69) * 5.8);
+    const center = kitten ? 0.298 : 0.348;
+    return [
+      x * (1 + (width - 1) * k + nose * (f.nose === 1 ? -0.376 : f.nose === 2 ? 0.108 : -0.022)) +
+        Math.sign(x) * q * gather,
+      y +
+        q * gather * (0.6 + 1.46 * y) +
+        corner * smooth((side - 0.12) * 3.9) * smooth((-0.25 - y) * 4) * smooth((z - 0.55) * 3) +
+        nose * (y + center) * (f.nose === 1 ? -0.101 : 0.045),
+      z +
+        k * reach +
+        (((f.cheekDepth ?? 0) * 0.002) / h.depth - q * 0.41) * gather * smooth((z + 0.4) * 1.16) +
+        (f.nose === 1 ? nose * 0.048 : 0),
+    ];
   }
   if (pattern) {
     for (let i = 0; i < 5; i++) {
@@ -47,6 +76,25 @@ export function inserts(b: Body, h: Cage["head"]) {
       groups.get(p.role)!.push(p);
     }
   }
+  let seat: ReturnType<typeof trianglePicker> | undefined;
+  function browSeat(x: number, y: number) {
+    if (!pattern) return;
+    if (!seat) {
+      const vertices: Vertex[] = [],
+        indices: number[] = [];
+      for (const p of pattern.panels) {
+        if (p.role !== "forehead" && p.role !== "temple") continue;
+        const start = vertices.length,
+          a = p.points;
+        for (let i = 0; i < a.length; i += 8)
+          vertices.push([a[i] * 0.001, a[i + 1] * 0.001, a[i + 2] * 0.001, 0, 0, 0, 0, 1]);
+        for (const i of p.indices) indices.push(start + i);
+      }
+      seat = trianglePicker({ vertices, indices }, (x, y, z) => [x, y, z], 100000);
+    }
+    const depth = seat.hit(x, y)?.[2];
+    if (depth !== undefined) return depth + 0.02;
+  }
   function sew(g: Builder, role: Role, side = 1) {
     const list = groups.get(role);
     if (!list) return false;
@@ -61,33 +109,19 @@ export function inserts(b: Body, h: Cage["head"]) {
         let x = a[i] * 0.001,
           z = a[i + 2] * 0.001;
         let y = a[i + 1] * 0.001;
-        if (role === "jaw" || role === "lining" || role === "tongue" || role === "upper") {
-          const pivot = smooth((z - 0.776) * 1.52);
-          if (role !== "upper")
-            y -= angle * pivot * (role === "tongue" ? 0.8 : role === "lining" ? 0.43 : 1);
-          y += corner * smooth((Math.abs(x) - 0.12) * 3.9) * smooth((-0.25 - y) * 4);
-        }
-        if (role === "cheek") {
-          const q =
-            source?.cheeks === f.cheeks ? 0 : [0.092, -0.105, -0.217, 0.133, 0.054][f.cheeks];
-          const gather = smooth((Math.abs(x) - 0.353) * 1.77);
-          x += q * gather;
-          z +=
-            (((f.cheekDepth ?? 0) * 0.002) / h.depth - q * 0.41) *
-            gather *
-            smooth((z + 0.4) * 1.16);
-          y += q * gather * (0.6 + 1.46 * y);
-        }
-        if (role === "nose" && source?.nose !== f.nose) {
-          const k = f.nose === 1 ? 0.624 : f.nose === 2 ? 1.108 : 0.978;
-          x *= k;
-          y =
-            (kitten ? -0.298 : -0.348) +
-            (y + (kitten ? 0.298 : 0.348)) * (f.nose === 1 ? 0.899 : 1.045);
-          z += f.nose === 1 ? 0.048 : 0;
-        }
-        if (["upper", "jaw", "tongue", "lining", "bridge", "nose"].includes(role))
+        if (role !== "lens" && role !== "brow" && role !== "ear") {
+          const pivot = smooth((z - 0.84) * 1.6) * smooth((0.51 - Math.abs(x)) * 6);
+          const hinge =
+            role === "tongue"
+              ? 0.8
+              : role === "jaw"
+                ? 1
+                : role === "lining"
+                  ? smooth((-y - 0.53) * 6)
+                  : 0;
           [x, y, z] = snout(x, y, z);
+          y -= angle * pivot * hinge;
+        }
         if (role === "brow") {
           const baseline = moods[pattern?.styles.expression ?? 0];
           const expression = moods[b.face.expression];
@@ -145,7 +179,7 @@ export function inserts(b: Body, h: Cage["head"]) {
     }
     return true;
   }
-  return { sew, snout, has: (role: Role) => groups.has(role), styles: pattern?.styles };
+  return { sew, snout, browSeat, has: (role: Role) => groups.has(role), styles: pattern?.styles };
 }
 export type Inserts = ReturnType<typeof inserts>;
 

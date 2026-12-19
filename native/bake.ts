@@ -48,7 +48,7 @@ export async function bake(source: string, base: string, descriptor: string) {
           },
         }),
     ...(shape.body ? { character: true } : {}),
-    ...(pile ? { pile: { area: pile.area, words: pile.data.length } } : {}),
+    ...(pile ? { pile: { area: pile.area, detailed:pile.detailed, words: pile.data.length } } : {}),
     count: layout.order.length,
     material: {
       lengthMm,

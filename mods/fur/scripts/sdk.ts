@@ -612,7 +612,12 @@ export function coatShadows(
 // Short combed pile on secondary meshes. In the distance the original
 // colored geometry stays visible with no strand draw. At close range the
 // GPU grows a stable prefix of triangular fibers in the authored direction.
-export type PileData = { area: number; data: Float32Array | string; words?: number };
+export type PileData = {
+  area: number;
+  detailed?: number;
+  data: Float32Array | string;
+  words?: number;
+};
 function detailPile(transform: G.Buffer) {
   const world = G.createPipeline({
     shader: "fur://shaders/character.wgsl",
@@ -630,18 +635,26 @@ function detailPile(transform: G.Buffer) {
     area = 0,
     previous = 0,
     scale = 0;
+  let detailed = 0,
+    previousDetail = 0;
   function set(input: PileData) {
+    detailed = input.detailed ?? 0;
     const { data } = input;
     const words = typeof data === "string" ? (input.words ?? 0) : data.length;
     if (
       !Number.isInteger(words) ||
       words < 49152 ||
-      words > 49152 + 131072 * 8 ||
+      words > 2 * 49152 + 131072 * 49 ||
+      !(detailed >= 0 && detailed <= 1) ||
+      (detailed > 0 && words < 98304) ||
       !(input.area > 0) ||
       !Number.isFinite(input.area)
     )
       throw Error("Invalid pile surface");
-    const size = typeof data === "string" ? words : 49152 + 131072 * 8;
+    const size =
+      typeof data === "string"
+        ? words
+        : Math.max(capacity, 49152 + 131072 * 8, Math.ceil(words / 131072) * 131072);
     if (!stream || capacity !== size) {
       if (previous) pass.setDraws([]);
       previous = 0;
@@ -657,25 +670,28 @@ function detailPile(transform: G.Buffer) {
     if (span <= 100) return 0;
     return Math.floor(Math.min(287000, area * span * span * 0.51) * ramp(100, 288, span));
   }
+  function batches(n: number) {
+    const split = Math.round(n * detailed);
+    return [
+      { firstVertex: 0, vertexCount: 3, instanceCount: n - split },
+      { firstVertex: 3, vertexCount: 45, instanceCount: split },
+    ].filter((b) => b.instanceCount);
+  }
   function update(span: number) {
     const n = count(span);
     if (n && span !== scale) {
       scale = span;
       frame.write(new Float32Array([span, 0, 0, 0]));
     }
-    if (n !== previous) {
+    if (n !== previous || previousDetail !== detailed) {
       pass.setDraws(
-        n
-          ? [
-              {
-                pipeline: world,
-                bindings: [frame, transform, stream!],
-                vertexCount: 3,
-                instanceCount: n,
-              },
-            ]
-          : [],
+        batches(n).map((draw) => ({
+          pipeline: world,
+          bindings: [frame, transform, stream!],
+          ...draw,
+        })),
       );
+      previousDetail = detailed;
       previous = n;
     }
   }
@@ -690,9 +706,11 @@ function detailPile(transform: G.Buffer) {
       cull: "none",
       depthCompare: "less-equal",
     });
-    return [
-      { pipeline: print, bindings: [frame, depth, stream!], vertexCount: 3, instanceCount: n },
-    ];
+    return batches(n).map((draw) => ({
+      pipeline: print!,
+      bindings: [frame, depth, stream!],
+      ...draw,
+    }));
   }
   return {
     set,
@@ -1040,7 +1058,7 @@ export interface BakedCoat {
   version: number;
   surfaceWords?: number;
   character?: boolean;
-  pile?: { area: number; words: number };
+  pile?: { area: number; words: number; detailed?: number };
   sheet?: {
     columns: number;
     rows: number;

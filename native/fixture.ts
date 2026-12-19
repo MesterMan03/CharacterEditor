@@ -14,8 +14,10 @@ const fixture = {
   optics: "optics",
   characters: "characters",
   wardrobe: "wardrobe",
+  interaction: "interaction",
+  variations: "variations",
 }[mode];
-if (!fixture) throw Error("Expected bench, ui, optics, characters, wardrobe, profile or play");
+if (!fixture) throw Error("Unknown benchmark " + mode);
 const out = join(root, ".bench", "split", mode);
 const editor = "mods/editor";
 await mkdir(out, { recursive: true });

@@ -35,8 +35,10 @@ export type Band = {
   x: number;
   y: number;
 };
+import { checkRelief, type HeadEdits } from "../character/sculpted.ts";
 export type Sheet = Record<Dimension, number> & {
   body?: Body;
+  headEdits?: HeadEdits;
   closed: boolean;
   sweep?: number;
   arch?: number;
@@ -76,6 +78,7 @@ export function flat(s: Sheet) {
   );
 }
 export function validateSheet(s: Sheet) {
+  if (s?.headEdits !== undefined) checkRelief(s.headEdits);
   const invalid = () => {
     throw Error("Invalid mesh shape");
   };
@@ -372,7 +375,7 @@ function finishSurface(
   let minStretch = Infinity,
     maxStretch = 0;
   const normals = vertices.map((): Vec => [0, 0, 0]);
-  const tangent = vertices.map((): Vec => [0, 0, 0]);
+  const tangent = body ? [] : vertices.map((): Vec => [0, 0, 0]);
   // The welded column has a single index but two possible material coordinates.
   function faceU(k: number, t: number) {
     if (body)
@@ -398,25 +401,52 @@ function finishSurface(
     const a = vertices[indices[k]],
       b = vertices[indices[k + 1]],
       c = vertices[indices[k + 2]];
-    const ab = sub(b, a),
-      ac = sub(c, a),
-      normal = cross(ab, ac);
-    const twiceArea = Math.sqrt(dot(normal, normal));
+    const ux = b[0] - a[0],
+      uy = b[1] - a[1],
+      uz = b[2] - a[2];
+    const vx = c[0] - a[0],
+      vy = c[1] - a[1],
+      vz = c[2] - a[2];
+    const nx = uy * vz - uz * vy,
+      ny = uz * vx - ux * vz,
+      nz = ux * vy - uy * vx;
+    const twiceArea = Math.sqrt(nx * nx + ny * ny + nz * nz);
     area += twiceArea * 0.5;
-    const ax = faceU(k, 0);
-    const ay = faceV(k, 0),
-      by = faceV(k, 1) - ay,
+    let by = 0,
+      cy = 0,
+      uv: number;
+    if (body) {
+      const coords = body.net.coordinates;
+      const a = coords[k],
+        b = coords[k + 1],
+        c = coords[k + 2];
+      const x = a % 17,
+        y = Math.floor(a / 17);
+      uv =
+        Math.abs(
+          ((b % 17) - x) * (Math.floor(c / 17) - y) - ((c % 17) - x) * (Math.floor(b / 17) - y),
+        ) /
+        (256 * cols * lines);
+    } else {
+      const ax = faceU(k, 0),
+        ay = faceV(k, 0);
+      by = faceV(k, 1) - ay;
       cy = faceV(k, 2) - ay;
-    const uv = Math.abs((faceU(k, 1) - ax) * cy - (faceU(k, 2) - ax) * by);
+      uv = Math.abs((faceU(k, 1) - ax) * cy - (faceU(k, 2) - ax) * by);
+    }
     const ratio = (stretch[k / 3] = Math.fround(twiceArea / uv));
     minStretch = Math.min(minStretch, ratio);
     maxStretch = Math.max(maxStretch, ratio);
     for (let t = k; t < k + 3; t++) {
-      const n = normals[indices[t]],
-        axis = tangent[indices[t]];
-      for (let q = 0; q < 3; q++) {
-        n[q] += normal[q];
-        if (!body) axis[q] += ac[q] * by - ab[q] * cy;
+      const n = normals[indices[t]];
+      n[0] += nx;
+      n[1] += ny;
+      n[2] += nz;
+      if (!body) {
+        const axis = tangent[indices[t]];
+        axis[0] += vx * by - ux * cy;
+        axis[1] += vy * by - uy * cy;
+        axis[2] += vz * by - uz * cy;
       }
     }
   }
@@ -517,6 +547,7 @@ function finishSurface(
     id: (i: number, j: number) => lookup.get(latticeId(closed ? (i + columns) % columns : i, j))!,
     sample,
     areaAt,
+    stretch,
     area,
     reach: Math.sqrt(reach),
   };
@@ -539,9 +570,22 @@ export function packSheet(s: Surface) {
   // A negative vertex count denotes material charts. A corner uses 15 bits
   // for its shared vertex and nine for an exact 17x17 local coordinate.
   data.set([directory, tree, data.length, body ? -vertices.length : vertices.length]);
-  vertices.forEach((v, i) =>
-    data.set([v[0], v[1], v[2], v[3], v[5], v[6], v[7], v[4], ...axes[i], 0], 4 + i * 12),
-  );
+  for (let i = 0; i < vertices.length; i++) {
+    const v = vertices[i],
+      j = 4 + i * 12,
+      axis = axes[i];
+    data[j] = v[0];
+    data[j + 1] = v[1];
+    data[j + 2] = v[2];
+    data[j + 3] = v[3];
+    data[j + 4] = v[5];
+    data[j + 5] = v[6];
+    data[j + 6] = v[7];
+    data[j + 7] = v[4];
+    data[j + 8] = axis[0];
+    data[j + 9] = axis[1];
+    data[j + 10] = axis[2];
+  }
   for (let i = 0; i < divisions.length; i++)
     data.set([divisions[i], table + starts[i]], directory + 2 * i);
   for (let i = 0; i < cells.length; i++) data[table + i] = faces + cells[i];
@@ -564,17 +608,27 @@ export function packSheet(s: Surface) {
         stop = cells[cell + 1];
       data[at + 3] = faces + start;
       data[at + 7] = faces + stop;
-      for (let q = 0; q < 3; q++) {
-        let low = Infinity,
-          high = -Infinity;
-        for (let k = start; k < stop; k++) {
-          const v = vertices[indices[k]][q];
-          low = Math.min(low, v);
-          high = Math.max(high, v);
-        }
-        data[at + q] = low;
-        data[at + 4 + q] = high;
+      let x0 = Infinity,
+        y0 = Infinity,
+        z0 = Infinity,
+        x1 = -Infinity,
+        y1 = -Infinity,
+        z1 = -Infinity;
+      for (let k = start; k < stop; k++) {
+        const v = vertices[indices[k]];
+        x0 = Math.min(x0, v[0]);
+        y0 = Math.min(y0, v[1]);
+        z0 = Math.min(z0, v[2]);
+        x1 = Math.max(x1, v[0]);
+        y1 = Math.max(y1, v[1]);
+        z1 = Math.max(z1, v[2]);
       }
+      data[at] = x0;
+      data[at + 1] = y0;
+      data[at + 2] = z0;
+      data[at + 4] = x1;
+      data[at + 5] = y1;
+      data[at + 6] = z1;
     } else {
       const dx = w >= h ? Math.floor(w / 2) : 0,
         dy = w < h ? Math.floor(h / 2) : 0;

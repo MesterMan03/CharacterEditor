@@ -1,3 +1,4 @@
+import { headMesh } from "../character/head.ts";
 import { buildSheet, type Surface } from "./sheet.ts";
 import { mirrorUV } from "../character/surface.ts";
 import { trianglePicker } from "./picking.ts";
@@ -19,10 +20,16 @@ export function projection(p: Projection, existing?: Surface) {
   }
   let mesh: Surface | undefined = existing?.shape === p.sheet ? existing : undefined;
   let picker: ReturnType<typeof trianglePicker> | undefined;
+  let shell: ReturnType<typeof trianglePicker> | undefined;
+  let head: ReturnType<typeof headMesh>;
   function surface() {
     if (!p.sheet) return;
     mesh ??= buildSheet(p.sheet);
-    picker ??= trianglePicker(mesh, project, distance);
+    if (!picker) {
+      picker = trianglePicker(mesh, project, distance);
+      head = headMesh(mesh);
+      if (head) shell = trianglePicker(head, project, distance);
+    }
     return mesh;
   }
   function plane(x: number, y: number, height: number) {
@@ -39,9 +46,33 @@ export function projection(p: Projection, existing?: Surface) {
       a * r[2] + b * u[2] + distance * (1 - t) * v[2],
     ];
   }
+  function facePoint(x: number, y: number) {
+    const hit = shell?.hit(x, y);
+    if (!head || !hit || hit[2] < (picker?.hit(x, y)?.[2] ?? -Infinity)) return;
+    const point = [0, 0, 0, 0, 0, 0];
+    for (let j = 0; j < 3; j++) {
+      const p = head.vertices[head.indices[hit[3] + j]],
+        w = j ? hit[3 + j] : 1 - hit[4] - hit[5];
+      for (let k = 0; k < 3; k++) {
+        point[k] += w * p[k];
+        point[k + 3] += w * p[5 + k];
+      }
+    }
+    const l = Math.hypot(point[3], point[4], point[5]) || 1;
+    for (let i = 3; i < 6; i++) point[i] /= l;
+    return point;
+  }
   function centers(x: number, y: number, brush: Brush) {
     const points = [[x, y, 1, 1]];
     if (brush.mirrorX || brush.mirrorY) {
+      const h = facePoint(x, y);
+      if (h) {
+        if (brush.mirrorX && Math.abs(h[0]) > 0.00001) {
+          const q = project(-h[0], h[1], h[2]);
+          if (!occluded(q)) points.push([q[0], q[1], -1, 1]);
+        }
+        return points;
+      }
       const [a, b] = plane(x, y, p.height);
       for (const sx of brush.mirrorX ? [1, -1] : [1]) {
         for (const sz of brush.mirrorY ? [1, -1] : [1]) {
@@ -72,9 +103,23 @@ export function projection(p: Projection, existing?: Surface) {
   const scratch: number[] = [];
   function occluded(q: number[]) {
     const hit = picker?.hit(q[0], q[1], scratch);
-    return hit && hit[2] > q[2] + 0.001;
+    if (hit && hit[2] > q[2] + 0.001) return true;
+    const h = shell?.hit(q[0], q[1], scratch);
+    return !!h && h[2] > q[2] + 0.001;
   }
-  return { project, plane, centers, surface, occluded, r, u, v };
+  return {
+    project,
+    plane,
+    centers,
+    surface,
+    occluded,
+    r,
+    u,
+    v,
+    facePoint,
+    getHead: () => head,
+    headPoints: () => shell?.points,
+  };
 }
 
 // A brush normally touches only a few of the 640 quads. Bound each one

@@ -5,7 +5,7 @@ import { padNose } from "./snouts.ts";
 import { cuppedEars, sideBrush, longMuzzle, crest, tongue, mane } from "./features.ts";
 import { clamp, mix, smooth } from "../math.ts";
 import type { Surface, Vec } from "../model/sheet.ts";
-import { baseOf, headColors, moods, type Body } from "./catalog.ts";
+import { baseOf, headColors, moods, option, type Body } from "./catalog.ts";
 import {
   blank,
   builder,
@@ -19,7 +19,42 @@ import {
 } from "./geometry.ts";
 const dark = "#241c2c",
   line = "#211c28";
-function eyes(g: Builder, b: Body, side: number, hasLens = false, hasBrow = false) {
+// Close the space between the procedural lenses and a narrower skull.
+// Extend a single curved panel behind both eyes, rolling its rim into
+// the temples. Brow knots and lens trim use the same depth function.
+function browPanel(g: Builder, b: Body) {
+  const rows = 30,
+    cols = 48;
+  let prev: number[] = [];
+  for (let j = 0; j <= rows; j++) {
+    const row: number[] = [];
+    const y = -0.47 + (1.35 * j) / rows;
+    for (let i = 0; i <= cols; i++) {
+      const x = (i / cols - 0.5) * 1.98;
+      const u = Math.abs(x);
+      const rim = Math.max(
+        smooth((u - 0.767) / 0.22),
+        smooth((y - 0.63) / 0.245),
+        smooth((-0.24 - y) / 0.225),
+      );
+      const z = mix(panel(x, y) - 0.004, 0.14, rim);
+      const eye = Math.hypot((u - 0.45) / 0.36, (y - 0.16) / 0.33);
+      g.pile(mix(2, 8, smooth((eye - 0.86) * 1.8)), [x * 0.81, 0.18 - y, -0.28]);
+      row.push(g.vertex(x, y, z, b.colors[0], plush));
+    }
+    if (j) g.band(prev, row, false);
+    prev = row;
+  }
+  g.pile(0);
+}
+function eyes(
+  g: Builder,
+  b: Body,
+  side: number,
+  hasLens = false,
+  hasBrow = false,
+  seat?: (x: number, y: number) => number | undefined,
+) {
   const { face: f } = b;
   const m = moods[f.expression],
     wink = f.expression === 3 && side === 1;
@@ -124,6 +159,11 @@ function eyes(g: Builder, b: Body, side: number, hasLens = false, hasBrow = fals
       }
       // Closed loop of soft black piping, with a heavy rolled upper lid.
       const outline = [...low, ...high.slice(1, n).reverse()];
+      // Turn the lens perimeter back into the shell. This gasket hides
+      // the open reverse of the iris from oblique and rear views.
+      const lip = outline.map((p) => g.vertex(...p, line, matte));
+      const inner = outline.map(([x, y, z]) => g.vertex(x, y, z - 0.14, line, matte));
+      g.band(inner, lip);
       let first: number[] = [],
         last: number[] = [];
       for (let i = 0; i < outline.length; i++) {
@@ -176,7 +216,7 @@ function eyes(g: Builder, b: Body, side: number, hasLens = false, hasBrow = fals
   const brow = (x: number, y: number, w: number): [number, number, number, number, number] => [
     x,
     y,
-    panel(x, y) + 0.026,
+    seat?.(x, y) ?? panel(x, y) + 0.026,
     w,
     0.035,
   ];
@@ -188,7 +228,8 @@ function eyes(g: Builder, b: Body, side: number, hasLens = false, hasBrow = fals
     const knot = (x: number, y: number, w: number): [number, number, number, number, number] => [
       x,
       y,
-      panel(x, y) + (f.muzzle >= 4 ? browDepth(x, y, doll) + 0.04 : high ? 0.116 : 0.079),
+      seat?.(x, y) ??
+        panel(x, y) + (f.muzzle >= 4 ? browDepth(x, y, doll) + 0.04 : high ? 0.116 : 0.079),
       w,
       0.033,
     ];
@@ -622,13 +663,15 @@ function fringe(g: Builder, b: Body) {
   }
 }
 
-export function suitFace(s: Surface) {
+export type FaceSection = { id: string; start: number; end: number; first: number; last: number };
+export function suitFace(s: Surface, sections?: FaceSection[]) {
   const mesh = blank(),
     body = s.shape.body;
   if (!body || baseOf(body.family) !== "Fursuit") return mesh;
   const b = { ...body, colors: headColors(body) };
   const { head } = s.body!.cage;
   const pieces = inserts(b, head);
+  const preset = option("head", b.parts.head.style);
   const { width, depth, height, chin, z } = head;
   // Head-relative coordinates keep every subcomponent interchangeable.
   // Sample the upper face displacement so parts also follow a sculpted skull.
@@ -668,19 +711,83 @@ export function suitFace(s: Surface) {
       );
     return q;
   };
+  // Local indices are stable within a section even when a different ear,
+  // expression or tongue changes the offsets of subsequent parts.
+  let start = 0,
+    first = 0;
+  function mark(id: string, generated = false) {
+    const end = mesh.vertices.length,
+      last = mesh.indices.length;
+    if (generated && b.parts.head.pile !== undefined) {
+      const factor = b.parts.head.pile / Math.max(1, preset.pile);
+      for (let i = start; i < end; i++) {
+        const v = mesh.vertices[i];
+        if (v[4] > -2097152) continue;
+        const code = -v[4] - 2097152;
+        const mm = code >>> 16;
+        const length = Math.round((mm >= 96 ? mm - 96 : mm) * factor);
+        v[4] = length
+          ? -(
+              2097152 +
+              65536 * (mm >= 96 ? 96 + Math.min(length, 127) : Math.min(length, 95)) +
+              (code & 65535)
+            )
+          : plush;
+      }
+    }
+    if (end !== start)
+      sections?.push({
+        id: b.parts.head.style + "/" + id + "/" + (end - start) + "/" + (last - first),
+        start,
+        end,
+        first,
+        last,
+      });
+    start = end;
+    first = last;
+  }
+  const fitted = !pieces.has("temple") && b.face.muzzle < 4;
+  if (fitted) {
+    const support = builder(mesh, at);
+    browPanel(support, b);
+    support.finish();
+    mark("orbital", true);
+  }
   for (const side of [1, -1]) {
     const g = builder(mesh, (x, y, z) => at(x * side, y, z), side < 0);
-    if (!pieces.sew(g, "ear", side)) ear(g, b);
+    if (!pieces.sew(g, "ear", side)) {
+      if (pieces.has("crown")) {
+        // The fitted ear supplied part of the scalp. Back the socket when
+        // replacing it with an independent ear, even with the pile shaved.
+        g.pile(12, [0.65, -0.2, -1]);
+        g.ellipsoid([0.59, 0.5, -0.08], [0.327, 0.357, 0.361], b.colors[0], plush, 20, 14);
+        g.pile(0);
+      }
+      ear(g, b);
+    }
+    mark(side + "ear" + b.face.ears, !pieces.has("ear"));
     if (!pieces.sew(g, "cheek", side)) cheeks(g, b);
+    mark(side + "cheek", !pieces.has("cheek"));
     pieces.sew(g, "collar", side);
+    mark(side + "collar");
     pieces.sew(g, "forehead", side);
+    mark(side + "forehead");
     if (!pieces.sew(g, "crown", side)) mane(g, b);
+    mark(side + "crown", !pieces.has("crown"));
     if (pieces.has("upper")) {
-      for (const role of ["bridge", "upper", "jaw", "lining", "tongue", "nose"] as const)
+      for (const role of ["bridge", "upper", "jaw", "lining", "tongue", "nose"] as const) {
         pieces.sew(g, role, side);
+        mark(side + role);
+      }
     }
     pieces.sew(g, "temple", side);
-    eyes(g, b, side, pieces.sew(g, "lens", side), pieces.sew(g, "brow", side));
+    mark(side + "temple");
+    const lens = pieces.sew(g, "lens", side);
+    mark(side + "lens");
+    const brow = pieces.sew(g, "brow", side);
+    mark(side + "brow");
+    eyes(g, b, side, lens, brow, fitted ? (x, y) => panel(x, y) + 0.021 : pieces.browSeat);
+    mark(side + "eyes", true);
     g.finish();
   }
   const g = builder(mesh, at);
@@ -709,7 +816,9 @@ export function suitFace(s: Surface) {
       oral.finish();
     }
   } else muzzle(g, inner);
+  mark("snout", true);
   if (!pieces.has("forehead") || pieces.styles?.fringe !== b.face.fringe) fringe(g, b);
   g.finish();
+  mark("fringe", true);
   return mesh;
 }

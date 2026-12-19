@@ -1,3 +1,5 @@
+import { headMesh, edge, type HeadMesh } from "../character/head.ts";
+import { maxSplits, noRelief, type HeadEdits } from "../character/sculpted.ts";
 import { clamp, rad, smooth } from "../math.ts";
 import {
   buildSheet,
@@ -41,7 +43,7 @@ export type Sculpt = {
   mirror: boolean;
   pressure?: boolean;
 };
-export function surfacePicker(surface: Surface, view: View) {
+export function surfacePicker(surface: Surface | HeadMesh, view: View) {
   const { B, distance } = view;
   return trianglePicker(
     surface,
@@ -188,7 +190,7 @@ function transfer(surface: Surface, result: Surface, shape: Sheet) {
   return inherited ? offsets : shape.offsets;
 }
 
-function adjacency(mesh: Surface) {
+function adjacency(mesh: Surface | HeadMesh) {
   const graph = mesh.vertices.map(() => [] as number[]);
   const idx = mesh.indices;
   for (let k = 0; k < idx.length; k += 3)
@@ -212,6 +214,13 @@ export function startSculpt(initial: Surface, view: View, brush: Sculpt, x: numb
     if (hit) return { hit, point: initial.sample(hit[0], hit[1]), pressure };
   };
   const first = contact(x, y, 1);
+  const head = headMesh(initial);
+  if (head) {
+    const front = surfacePicker(head, view);
+    const hit = front.hit(...view.screen(x, y));
+    if (hit && hit[2] > (first?.hit[2] ?? -Infinity))
+      return startHead(initial, head, front, pick, view, brush, x, y);
+  }
   if (!first) return;
   const { K, B, distance } = view;
   const r = brush.size * 0.01;
@@ -300,44 +309,7 @@ export function startSculpt(initial: Surface, view: View, brush: Sculpt, x: numb
         for (const q of graph[k]) if (!seen.has(q)) queue.push(q);
         const w =
           smooth((1 - d) / Math.max(0.02, 1 - (brush.hard ?? 20) * 0.01)) * strength * dab.pressure;
-        const normal = p.slice(5, 8);
-        const along = dot(diff, n);
-        const tangent = diff.map((v, i) => v - n[i] * along);
-        let delta: Vec = [0, 0, 0];
-        for (let q = 0; q < 3; q++) {
-          const push = normal[q] * r * 0.055;
-          switch (tool) {
-            case "Grab":
-              delta[q] = move[q];
-              break;
-            case "Build":
-              delta[q] = n[q] * r * 0.048;
-              break;
-            case "Carve":
-              delta[q] = -n[q] * r * 0.048;
-              break;
-            case "Inflate":
-              delta[q] = push;
-              break;
-            case "Deflate":
-              delta[q] = -push;
-              break;
-            case "Pinch":
-              delta[q] = -tangent[q] * 0.18;
-              break;
-            case "Spread":
-              delta[q] = tangent[q] * 0.18;
-              break;
-            case "Ridge":
-            case "Crease":
-              delta[q] =
-                (tool === "Ridge" ? 1 : -1) * push * (1 - d) ** 2 * 1.7 - tangent[q] * 0.08;
-              break;
-            case "Flatten":
-              delta[q] = -n[q] * along * 0.38;
-              break;
-          }
-        }
+        const delta = brushDelta(tool, p, r, d, diff, n, move);
         const angle =
           ((p[3] - 0.5) * (shape.closed ? 360 : shape.bend) - shape.twist * (p[4] - 0.5)) * rad;
         const cs = Math.cos(angle),
@@ -380,4 +352,254 @@ export function startSculpt(initial: Surface, view: View, brush: Sculpt, x: numb
     return { offsets, levels: current.levels };
   };
   return step;
+}
+
+function brushDelta(
+  tool: SculptTool,
+  p: number[],
+  r: number,
+  d: number,
+  diff: Vec,
+  n: number[],
+  move: Vec,
+) {
+  const normal = p.slice(5, 8);
+  const along = dot(diff, n);
+  const tangent = diff.map((v, i) => v - n[i] * along);
+  let delta: Vec = [0, 0, 0];
+  for (let q = 0; q < 3; q++) {
+    const push = normal[q] * r * 0.055;
+    switch (tool) {
+      case "Grab":
+        delta[q] = move[q];
+        break;
+      case "Build":
+        delta[q] = n[q] * r * 0.048;
+        break;
+      case "Carve":
+        delta[q] = -n[q] * r * 0.048;
+        break;
+      case "Inflate":
+        delta[q] = push;
+        break;
+      case "Deflate":
+        delta[q] = -push;
+        break;
+      case "Pinch":
+        delta[q] = -tangent[q] * 0.18;
+        break;
+      case "Spread":
+        delta[q] = tangent[q] * 0.18;
+        break;
+      case "Ridge":
+      case "Crease":
+        delta[q] = (tool === "Ridge" ? 1 : -1) * push * (1 - d) ** 2 * 1.7 - tangent[q] * 0.08;
+        break;
+      case "Flatten":
+        delta[q] = -n[q] * along * 0.38;
+        break;
+    }
+  }
+  return delta;
+}
+
+// A suit's visible shell can sit several centimetres clear of the skull.
+// Freeze it for the entire stroke, including the side opposite a mirror.
+function startHead(
+  initial: Surface,
+  head: HeadMesh,
+  front: ReturnType<typeof surfacePicker>,
+  body: ReturnType<typeof surfacePicker>,
+  view: View,
+  brush: Sculpt,
+  x: number,
+  y: number,
+) {
+  const { B, K, distance } = view,
+    { tool, mirror } = brush;
+  const r = brush.size * 0.01,
+    spacing = Math.max(1, r * K * 0.24),
+    grab = tool === "Grab";
+  let lastX = x,
+    lastY = y,
+    carry = 0,
+    began = false;
+  let edits = initial.shape.headEdits ?? {},
+    reference = edits;
+  let budget = maxSplits - Object.values(edits).reduce((a, p) => a + p.splits.length / 2, 0);
+  const contact = (mx: number, my: number) => {
+    const [u, v] = view.screen(mx, my);
+    const hit = front.hit(u, v);
+    if (!hit || hit[2] < (body.hit(u, v)?.[2] ?? -Infinity)) return;
+    const point = [0, 0, 0],
+      normal = [0, 0, 0];
+    for (let j = 0; j < 3; j++) {
+      const p = head.vertices[head.indices[hit[3] + j]],
+        w = j ? hit[3 + j] : 1 - hit[4] - hit[5];
+      for (let q = 0; q < 3; q++) {
+        point[q] += w * p[q];
+        normal[q] += w * p[5 + q];
+      }
+    }
+    const length = Math.hypot(...normal) || 1;
+    return { point, n: normal.map((k) => k / length), depth: hit[2] };
+  };
+  type Contact = NonNullable<ReturnType<typeof contact>>;
+  const first = contact(x, y)!;
+  let base = head;
+  const zero: Vec = [0, 0, 0];
+  function split(dabs: Contact[]) {
+    if (budget <= 0 || tool === "Restore" || tool === "Smooth" || r > 0.065) return;
+    const target = Math.max(0.0015, r * 0.45) ** 2;
+    for (let pass = 0; pass < 3; pass++) {
+      let changed = false;
+      const ref = { ...reference },
+        next = { ...edits };
+      for (const { id, start, first, last, end } of base.sections) {
+        const cuts = new Set<number>();
+        const near = new Uint8Array(end - start);
+        for (let k = start; k < end; k++) {
+          const p = base.vertices[k];
+          for (const { point } of dabs) {
+            const dx = mirror ? Math.abs(p[0]) - Math.abs(point[0]) : p[0] - point[0];
+            if (dx * dx + (p[1] - point[1]) ** 2 + (p[2] - point[2]) ** 2 < (r + 0.012) ** 2) {
+              near[k - start] = 1;
+              break;
+            }
+          }
+        }
+        if (!near.includes(1)) continue;
+        for (let k = first; k < last; k += 3)
+          for (let j = 0; j < 3; j++) {
+            const a = base.indices[k + j],
+              b = base.indices[k + ((j + 1) % 3)];
+            if (!near[a - start] && !near[b - start]) continue;
+            const d = sub(base.vertices[a], base.vertices[b]);
+            if (dot(d, d) > target) cuts.add(edge(a - start, b - start));
+          }
+        if (!cuts.size) continue;
+        if (cuts.size > budget) return;
+        budget -= cuts.size;
+        changed = true;
+        const prev = ref[id] ?? noRelief(),
+          current = next[id] ?? prev;
+        const splits = prev.splits.slice(),
+          offsets = { ...prev.offsets },
+          work = { ...current.offsets };
+        const guides = { ...prev.guides };
+        let mid = end - start;
+        for (const pair of cuts) {
+          const a = Math.floor(pair / 131072),
+            b = pair % 131072;
+          splits.push(a, b);
+          for (const map of [offsets, work])
+            if (map[a] || map[b]) {
+              const l = map[a] ?? zero,
+                h = map[b] ?? zero;
+              map[mid] = [(l[0] + h[0]) * 0.5, (l[1] + h[1]) * 0.5, (l[2] + h[2]) * 0.5];
+            }
+          if (guides[a] || guides[b]) guides[mid] = guides[a] ?? guides[b];
+          mid++;
+        }
+        ref[id] = { splits, offsets, guides };
+        next[id] = { splits, offsets: work, guides };
+      }
+      if (!changed) break;
+      edits = next;
+      reference = ref;
+      base = headMesh(initial, reference)!;
+    }
+  }
+  return (mx: number, my: number, pressure = 1): Partial<Sheet> => {
+    const dabs: Contact[] = [];
+    if (grab) {
+      if (mx === x && my === y) return { headEdits: initial.shape.headEdits ?? {} };
+      dabs.push(first);
+    } else {
+      if (!began) dabs.push(first);
+      const dx = mx - lastX,
+        dy = my - lastY,
+        len = Math.hypot(dx, dy),
+        step = Math.max(spacing, len / 96);
+      for (let a = step - carry; a <= len && len > 0; a += step) {
+        const hit = contact(lastX + (dx * a) / len, lastY + (dy * a) / len);
+        if (hit) dabs.push(hit);
+      }
+      carry = (carry + len) % step;
+      lastX = mx;
+      lastY = my;
+    }
+    if (!dabs.length) return {};
+    if (!grab || !began) split(dabs);
+    began = true;
+    const next: HeadEdits = { ...(grab ? reference : edits) };
+    const graph = tool === "Smooth" ? adjacency(base) : undefined;
+    for (const { point, n, depth } of dabs) {
+      const move = B.r.map(
+        (a, i) => ((a * (mx - x) + B.u[i] * (y - my)) * (1 - depth / distance)) / K,
+      ) as Vec;
+      const joins = new Map<string, Vec>();
+      for (const { start, end, id } of base.sections) {
+        const e = next[id] ?? noRelief();
+        let offsets: typeof e.offsets | undefined;
+        for (let i = start; i < end; i++) {
+          const p = base.vertices[i],
+            sign = mirror && point[0] * p[0] < 0 ? -1 : 1;
+          if (Math.abs(p[1] - point[1]) >= r || Math.abs(p[2] - point[2]) >= r) continue;
+          const diff = sub(p, point);
+          diff[0] = p[0] * sign - point[0];
+          const d = Math.sqrt(dot(diff, diff)) / r;
+          if (d >= 1) continue;
+          const [sx, sy] = view.screen(
+            ...(view.project(p[0] * sign, p[1], p[2]) as [number, number]),
+          );
+          const z = dot(p, B.v) + (sign - 1) * p[0] * B.v[0];
+          const visible = Math.max(
+            front.hit(sx, sy)?.[2] ?? -Infinity,
+            body.hit(sx, sy)?.[2] ?? -Infinity,
+          );
+          if (visible - z > Math.max(0.003, 0.13 * r)) continue;
+          const w =
+            smooth((1 - d) / Math.max(0.02, 1 - (brush.hard ?? 20) * 0.01)) *
+            pressure *
+            brush.strength *
+            0.01;
+          const k = i - start;
+          const old = e.offsets[k] ?? zero;
+          const key =
+            Math.round(p[0] * 1e6) + "," + Math.round(p[1] * 1e6) + "," + Math.round(p[2] * 1e6);
+          let value = joins.get(key);
+          if (!value) {
+            const delta = brushDelta(
+              tool,
+              sign === 1 ? p : [0, 0, 0, 0, 0, -p[5], p[6], p[7]],
+              r,
+              d,
+              diff,
+              n,
+              move,
+            );
+            value = old.map((a, j) => {
+              let step = delta[j] * (j === 0 ? sign : 1);
+              if (graph && graph[i].length) {
+                let sum = 0;
+                for (const t of graph[i]) sum += e.offsets[t - start]?.[j] ?? 0;
+                step = 0.65 * (sum / graph[i].length - a);
+              }
+              if (tool === "Restore") step = -a;
+              if (j === 0 && mirror && Math.abs(p[0]) < 1e-7) step = 0;
+              return clamp(a + step * w, -1, 1);
+            }) as Vec;
+            joins.set(key, value);
+          }
+          offsets ??= { ...e.offsets };
+          if (value.every((a) => Math.abs(a) < 1e-8)) delete offsets[k];
+          else offsets[k] = value;
+        }
+        if (offsets) next[id] = { ...e, offsets };
+      }
+    }
+    edits = next;
+    return { headEdits: edits };
+  };
 }

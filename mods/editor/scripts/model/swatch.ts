@@ -1,3 +1,5 @@
+import { headMesh } from "../character/head.ts";
+import { headBrush, sampleHead, type HeadTarget } from "./headBrush.ts";
 import { projectedIndex } from "./projected.ts";
 import type { Projection, Recipe, Palette, Stroke, Tool, Point } from "./recipe.ts";
 import type { TiledLayout } from "../render/layout.ts";
@@ -18,7 +20,8 @@ import {
 import { initialize, makeRamp } from "./presets.ts";
 import { history } from "./history.ts";
 import { buildSheet, flat, square, type Sheet } from "./sheet.ts";
-import { baseOf, validateBody, textures, type Body } from "../character/catalog.ts";
+import { baseOf, validateBody, textures, sockets, type Body } from "../character/catalog.ts";
+import { buildCage } from "../character/cage.ts";
 import { stampMask } from "../character/pattern.ts";
 import { dress } from "../character/coat.ts";
 import { decodeEdits, encodeEdits } from "../character/edits.ts";
@@ -61,7 +64,10 @@ export function createSwatch(id = 0, layout: TiledLayout) {
   };
   let preset: number, origF: Float32Array, origC: Uint8Array;
   const changes = history(layout, fiber, colors);
-  type Entry = ReturnType<typeof changes.finish> | { sheet: Sheet } | { character: Recipe };
+  type Entry =
+    | (ReturnType<typeof changes.finish> & { head?: Sheet["headEdits"] })
+    | { sheet: Sheet }
+    | { character: Recipe };
   let surface = buildSheet(square());
   function applyDefaults() {
     dress(surface.shape.body!, surface.body!.cage, fiber, colors, origF, origC, changes.painted);
@@ -78,18 +84,41 @@ export function createSwatch(id = 0, layout: TiledLayout) {
       return;
     }
     const same = b.parts === prev.parts && b.family === prev.family;
-    if (same && old.offsets === next.offsets && old.levels === next.levels)
-      surface = { ...surface, shape: next };
+    const sameSkin =
+      b.stamps === prev.stamps &&
+      b.colors === prev.colors &&
+      b.texture === prev.texture &&
+      b.marking === prev.marking &&
+      b.seed === prev.seed &&
+      b.family === prev.family;
+    const sameSculpt = old.offsets === next.offsets && old.levels === next.levels;
+    if (
+      !same &&
+      sameSkin &&
+      sameSculpt &&
+      sockets.every((k) => {
+        const a = b.parts[k],
+          c = prev.parts[k];
+        return a === c || (a.style === c.style && a.width === c.width && a.length === c.length);
+      })
+    ) {
+      const body = surface.body!;
+      const cage = buildCage(b);
+      surface = { ...surface, shape: next, body: { ...body, cage } };
+      dress(b, cage, fiber, colors, origF, origC, changes.painted, { body: prev, cage: body.cage });
+      layout.all("groom");
+      cached = undefined;
+      changed("groom");
+      return;
+    }
+    if (same && sameSculpt) surface = { ...surface, shape: next };
     else surface = buildSheet(next, surface);
     if (
-      b.stamps !== prev.stamps ||
-      b.colors !== prev.colors ||
-      b.texture !== prev.texture ||
-      b.marking !== prev.marking ||
-      b.seed !== prev.seed ||
+      !sameSkin ||
       (!same &&
-        JSON.stringify(Object.values(b.parts).map((a) => [a.style, a.pile])) !==
-          JSON.stringify(Object.values(prev.parts).map((a) => [a.style, a.pile])))
+        sockets.some(
+          (k) => b.parts[k].style !== prev.parts[k].style || b.parts[k].pile !== prev.parts[k].pile,
+        ))
     )
       applyDefaults();
   }
@@ -151,11 +180,12 @@ export function createSwatch(id = 0, layout: TiledLayout) {
       ...(physical ? { mmPerUnit: scene.lengthMm / 25 } : {}),
     };
   }
-  let cached: { key: string; index: ReturnType<typeof projectedIndex> } | undefined;
+  let cached: { sheet?: Sheet; key: string; index: ReturnType<typeof projectedIndex> } | undefined;
   function pick(projection: Projection, coat: number) {
-    const key = JSON.stringify([groomRevision, projection, coat]);
-    if (cached?.key !== key)
-      cached = { key, index: projectedIndex(fiber, projection, coat, surface) };
+    const { sheet, ...camera } = projection;
+    const key = JSON.stringify([groomRevision, camera, coat]);
+    if (cached?.key !== key || cached.sheet !== sheet)
+      cached = { key, sheet, index: projectedIndex(fiber, projection, coat, surface) };
     return cached.index;
   }
   function prep(op: Stroke) {
@@ -185,7 +215,13 @@ export function createSwatch(id = 0, layout: TiledLayout) {
     if (!op.mmPerUnit && !indices.length && t === "Band")
       indices.push([Math.round(0.005 * (op.bandA + op.bandB) * (slots - 1)) * 4, 1]);
     const mask = op.pattern ? stampMask(textures.get(op.pattern)!, op.angle ?? 0) : null;
-    return { op, lut, indices, mask, index: op.projection ? pick(op.projection, op.coat) : null };
+    const index = op.projection ? pick(op.projection, op.coat) : null;
+    const mesh = op.fill ? headMesh(surface) : index?.getHead();
+    const shell = mesh ? headBrush(mesh, index, op, scene.lengthMm / 25) : undefined;
+    return { op, lut, indices, mask, index, shell, initial: surface.shape.headEdits };
+  }
+  function changeHead(headEdits: Sheet["headEdits"]) {
+    if (headEdits !== surface.shape.headEdits) setShape({ ...surface.shape, headEdits });
   }
   function hit(
     o: ReturnType<typeof prep>,
@@ -195,19 +231,23 @@ export function createSwatch(id = 0, layout: TiledLayout) {
     v: number,
     ax: number,
     az: number,
+    head?: HeadTarget,
   ) {
     const r = o.op,
       t = r.tool,
       n = i * stride,
-      f = fiber;
+      f = head?.f ?? fiber,
+      dye = head?.dye ?? colors,
+      baseF = head?.original ?? origF,
+      baseC = head?.base ?? origC;
     if (t === "Speckle" && f[n + 18] > r.pepper / 100) return;
-    changes.capture(i, r.kind);
+    if (!head) changes.capture(i, r.kind);
     if (r.kind === "dye") {
       const base = i * slots * 4,
-        from = t === "Restore" ? origC : o.lut,
+        from = t === "Restore" ? baseC : o.lut,
         off = t === "Restore" ? base : 0;
       if (w > 0.9999 && (t === "Ramp" || t === "Solid" || t === "Restore" || t === "Speckle")) {
-        colors.set(from.subarray(off, off + slots * 4), base);
+        dye.set(from.subarray(off, off + slots * 4), base);
         return;
       }
       if (r.mmPerUnit) {
@@ -224,14 +264,13 @@ export function createSwatch(id = 0, layout: TiledLayout) {
           if (!blend) continue;
           painted = true;
           const at = base + j * 4;
-          for (let c = 0; c < 3; c++)
-            colors[at + c] = Math.round(mix(colors[at + c], from[c], blend));
+          for (let c = 0; c < 3; c++) dye[at + c] = Math.round(mix(dye[at + c], from[c], blend));
         }
         // A band narrower than a dye texel still touches the nearest texel.
         if (!painted && t === "Band" && length >= r.bandA && pitch > 0) {
           const at =
             base + 4 * Math.min(slots - 1, Math.round(((r.bandA + r.bandB) * 0.5) / pitch));
-          for (let c = 0; c < 3; c++) colors[at + c] = Math.round(mix(colors[at + c], from[c], w));
+          for (let c = 0; c < 3; c++) dye[at + c] = Math.round(mix(dye[at + c], from[c], w));
         }
         return;
       }
@@ -241,9 +280,9 @@ export function createSwatch(id = 0, layout: TiledLayout) {
           a = w * index[1];
         const p = base + j,
           s = off + j;
-        colors[p] = Math.round(mix(colors[p], from[s], a));
-        colors[p + 1] = Math.round(mix(colors[p + 1], from[s + 1], a));
-        colors[p + 2] = Math.round(mix(colors[p + 2], from[s + 2], a));
+        dye[p] = Math.round(mix(dye[p], from[s], a));
+        dye[p + 1] = Math.round(mix(dye[p + 1], from[s + 1], a));
+        dye[p + 2] = Math.round(mix(dye[p + 2], from[s + 2], a));
       }
       return;
     }
@@ -279,7 +318,7 @@ export function createSwatch(id = 0, layout: TiledLayout) {
     }
     if (t === "Thin" || t === "Thicken") set(13, t === "Thin" ? 0 : 1.55);
     if (t === "Grow" || t === "Cut") set(2, (t === "Grow" ? Math.max : Math.min)(f[n + 2], r.clip));
-    if (t === "Reset") for (let k of [2, 4, 5, 6, 7, 8, 13]) set(k, origF[n + k]);
+    if (t === "Reset") for (let k of [2, 4, 5, 6, 7, 8, 13]) set(k, baseF[n + k]);
   }
   function stamp(o: ReturnType<typeof prep>, p: Point) {
     const [x, z, dx, dz, pr] = p,
@@ -290,6 +329,19 @@ export function createSwatch(id = 0, layout: TiledLayout) {
       st = (b.strength / 100) * pr;
     if (r.fill) {
       layout.all(r.kind);
+      if (o.shell)
+        changeHead(
+          o.shell(
+            surface.shape,
+            0,
+            0,
+            0,
+            0,
+            1,
+            () => st,
+            (target, w) => hit(o, 0, w, 0, 0, 0, 1, target),
+          ),
+        );
       for (let i = 0; i < count; i++)
         if (!r.coat || fiber[i * stride + 3] === r.coat - 1) hit(o, i, st, 0, 0, 0, 1);
       return;
@@ -298,6 +350,38 @@ export function createSwatch(id = 0, layout: TiledLayout) {
       const index = o.index;
       const flatDirection = r.projection!.sheet ? null : index.local(0, dx, dz);
       for (const [cx, cy, sx, sz] of index.centers(x, z, b)) {
+        if (o.shell) {
+          const root = r.tool === "Tuft" && index.facePoint(cx, cy);
+          const aim = root && tuftTarget(root, r, dx * sx, dz * sz, index.r, index.u);
+          let d = 0;
+          changeHead(
+            o.shell(
+              surface.shape,
+              cx,
+              cy,
+              reach,
+              dx * sx,
+              dz * sz,
+              (rx, ry, frame) => {
+                if (root) {
+                  d = Math.hypot(frame[0] - root[0], frame[1] - root[1], frame[2] - root[2]) / R;
+                  return st * smooth((1 - d) / Math.max(0.12, 0.52 - b.hard * 0.004));
+                }
+                if (r.tool === "Tuft") return 0;
+                return (
+                  st *
+                  (o.mask
+                    ? o.mask((rx * sx) / R, (ry * sz) / R)
+                    : smooth((1 - Math.hypot(rx, ry) / R) / Math.max(0.001, 1 - b.hard * 0.01)))
+                );
+              },
+              (t, w, u, v, ax, az, frame) => {
+                if (aim) tuft(0, frame, aim, w, d, r, t);
+                else hit(o, 0, w, u, v, ax, az, t);
+              },
+            ),
+          );
+        }
         const [u, v] = index.plane(cx, cy, r.projection!.height);
         const mesh = index.surface();
         const lock = r.tool === "Tuft";
@@ -401,11 +485,13 @@ export function createSwatch(id = 0, layout: TiledLayout) {
     weight: number,
     d: number,
     r: Stroke,
+    head?: HeadTarget,
   ) {
-    const k = i * stride,
+    const f = head?.f ?? fiber,
+      k = i * stride,
       scatter = (r.spread ?? 12) * 0.01;
     const scale = r.projection!.lengthScale;
-    const taper = 1 - 0.28 * d * d + 0.068 * fiber[k + 16];
+    const taper = 1 - 0.28 * d * d + 0.068 * f[k + 16];
     let x = 0,
       y = 0,
       z = 0;
@@ -416,13 +502,14 @@ export function createSwatch(id = 0, layout: TiledLayout) {
       z += dir * frame[j + 9];
     }
     y = Math.max(y, 0.12 * Math.hypot(x, z), 0.0005);
-    changes.capture(i, "groom");
-    layout.markRoot("groom", fiber[k], fiber[k + 1]);
-    const set = (field: number, value: number) =>
-      (fiber[k + field] = mix(fiber[k + field], value, weight));
+    if (!head) {
+      changes.capture(i, "groom");
+      layout.markRoot("groom", f[k], f[k + 1]);
+    }
+    const set = (field: number, value: number) => (f[k + field] = mix(f[k + field], value, weight));
     set(2, Math.min(0.54, Math.hypot(x, y, z)) / Math.max(0.00004, scale));
-    set(4, clamp(x / y + 0.16 * scatter * fiber[k + 16], -6, 6));
-    set(5, clamp(z / y + 0.16 * scatter * fiber[k + 17], -6, 6));
+    set(4, clamp(x / y + 0.16 * scatter * f[k + 16], -6, 6));
+    set(5, clamp(z / y + 0.16 * scatter * f[k + 17], -6, 6));
     set(6, 0.013 + scatter * 0.04);
     set(7, 0.018 + 0.09 * scatter);
     set(8, 0);
@@ -452,9 +539,9 @@ export function createSwatch(id = 0, layout: TiledLayout) {
 
     changed();
   }
-  function commit(op: Stroke) {
+  function commit(op: Stroke, head?: Sheet["headEdits"]) {
     if (!op.points.length) return;
-    log.push(changes.finish(op));
+    log.push({ ...changes.finish(op), head });
     redo.length = 0;
   }
   function reset(next: number) {
@@ -551,6 +638,11 @@ export function createSwatch(id = 0, layout: TiledLayout) {
       setShape(entry.sheet);
       return;
     }
+    if (surface.body) {
+      const prior = surface.shape.headEdits;
+      changeHead(entry.head);
+      entry.head = prior;
+    }
     changes.swap(entry);
     to.push(entry);
     changed(entry.op.kind);
@@ -574,6 +666,8 @@ export function createSwatch(id = 0, layout: TiledLayout) {
       index = -1;
     if (projection) {
       const picker = pick(projection, coat);
+      const color = sampleHead(picker, surface.shape, x, z, bandA);
+      if (color) return color;
       picker.visit(x, z, 0.05, (i, d) => {
         if (d < dist && picker.active(i)) {
           dist = d;
@@ -647,6 +741,7 @@ export function createSwatch(id = 0, layout: TiledLayout) {
     const a = current;
     if (a.paint.op.tool === "Tuft") {
       const op = a.paint.op;
+      changeHead(a.paint.initial);
       changes.swap(changes.finish(op));
       op.points.length = 0;
       addPoint(a.u, a.v, clamp(u - a.u, -1, 1), clamp(v - a.v, -1, 1), pressure);
@@ -672,19 +767,21 @@ export function createSwatch(id = 0, layout: TiledLayout) {
   }
   function endStroke(cancel = false) {
     if (!current) return;
-    const op = current.paint.op;
+    const { op, initial } = current.paint;
     current = null;
     if (cancel) {
+      changeHead(initial);
       changes.swap(changes.finish(op));
       changed(op.kind);
-    } else commit(op);
+    } else commit(op, initial);
   }
   function fill(tool: Palette["dye"]) {
     if (current) throw Error("Stroke in progress");
     const op = recipe(tool, true);
     op.points.push([0, 0, 0, 1, 1]);
+    const initial = surface.shape.headEdits;
     apply(op);
-    commit(op);
+    commit(op, initial);
   }
   function save(): Recipe {
     if (current) throw Error("End the active stroke before saving");
@@ -776,6 +873,9 @@ export function createSwatch(id = 0, layout: TiledLayout) {
     },
     get dyeRevision() {
       return dyeRevision;
+    },
+    get shaping() {
+      return !!before;
     },
     get surface() {
       return surface;

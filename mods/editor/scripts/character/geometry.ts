@@ -1,3 +1,4 @@
+import { guides } from "./sculpted.ts";
 import { rgb, hex, clamp, mix } from "../math.ts";
 import { sub, cross, unit, type Vertex, type Vec } from "../model/sheet.ts";
 export type DetailMesh = { vertices: Vertex[]; indices: number[] };
@@ -22,13 +23,23 @@ export function place(o: Vec, right: Vec, up: Vec, out: Vec): Frame {
 // sequence of surface samples at whatever density the view can resolve.
 export function packPile({ vertices, indices }: DetailMesh) {
   const n = 16384;
-  const areas: number[] = [],
-    triangles: number[] = [];
-  let area = 0;
+  const groups = [0, 1].map(() => ({ areas: [] as number[], triangles: [] as number[], area: 0 }));
+  const traits = new Uint8Array(vertices.length);
+  let words = 0;
+  for (let i = 0; i < vertices.length; i++) {
+    const p = vertices[i];
+    if (p[4] <= -2097152) traits[i] = 1;
+    const edit = guides.get(p);
+    if (!edit || (!edit.groom && (edit.dye?.length ?? 0) <= 1)) continue;
+    const ramp = edit.dye?.length === 32;
+    traits[i] = ramp || (edit.groom?.[3] ?? 0) > 0.05 || (edit.groom?.[4] ?? 0) > 0.12 ? 3 : 2;
+    words += 9 + (ramp ? 32 : 0);
+  }
   for (let i = 0; i < indices.length; i += 3) {
-    const a = vertices[indices[i]];
-    if (a[4] > -2097152) continue;
-    const b = vertices[indices[i + 1]],
+    const trait = Math.max(traits[indices[i]], traits[indices[i + 1]], traits[indices[i + 2]]);
+    if (!trait) continue;
+    const a = vertices[indices[i]],
+      b = vertices[indices[i + 1]],
       c = vertices[indices[i + 2]];
     const ux = b[0] - a[0],
       uy = b[1] - a[1],
@@ -38,20 +49,45 @@ export function packPile({ vertices, indices }: DetailMesh) {
       vz = c[2] - a[2];
     const w = 0.5 * Math.hypot(uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx);
     if (w <= 1e-11) continue;
-    areas.push((area += w));
-    triangles.push(i);
+    const group = groups[trait === 3 ? 1 : 0];
+    group.areas.push((group.area += w));
+    group.triangles.push(i);
   }
+  const area = groups[0].area + groups[1].area;
   if (!area) return;
-  const data = new Float32Array(n * 3 + vertices.length * 8);
-  let k = 0;
-  for (let j = 0; j < n; j++) {
-    const target = (area * (j + 0.5)) / n;
-    while (areas[k] < target) k++;
-    const t = triangles[k];
-    for (let q = 0; q < 3; q++) data[j * 3 + q] = n * 3 + indices[t + q] * 8;
+  // Only triangles with painted bands or curled guides need a segmented
+  // strand. Keep the rest on the original single-triangle draw.
+  const start = n * 3 * (groups[1].area ? 2 : 1);
+  let tail = start + vertices.length * 8;
+  const data = new Float32Array(tail + words);
+  for (let group = 0; group < 2; group++) {
+    const { areas, triangles, area } = groups[group];
+    if (!area) continue;
+    let k = 0;
+    for (let j = 0; j < n; j++) {
+      const target = (area * (j + 0.5)) / n;
+      while (areas[k] < target) k++;
+      const t = triangles[k];
+      for (let q = 0; q < 3; q++) data[(group * n + j) * 3 + q] = start + indices[t + q] * 8;
+    }
   }
-  for (let j = 0; j < vertices.length; j++) data.set(vertices[j], n * 3 + j * 8);
-  return { data, area };
+  for (let i = 0; i < vertices.length; i++) {
+    const p = vertices[i],
+      at = start + i * 8;
+    data.set(p, at);
+    if (traits[i] < 2) continue;
+    const e = guides.get(p)!;
+    data[at + 4] = tail;
+    data[tail++] = p[4];
+    data.set(e.groom ?? [-1, 0, 0, 0, 0, 0, 1], tail);
+    tail += 7;
+    data[tail++] = e.dye?.length === 32 ? 1 : 0;
+    if (e.dye?.length === 32) {
+      data.set(e.dye, tail);
+      tail += 32;
+    }
+  }
+  return { data, area, detailed: groups[1].area / area };
 }
 export const scaleVec = (v: Vec, k: number): Vec => [v[0] * k, v[1] * k, v[2] * k];
 export const blank = (): DetailMesh => ({ vertices: [], indices: [] });
@@ -62,8 +98,7 @@ const paint = (color: Hue, t: number, x: number, z: number) =>
   typeof color === "string" ? color : color(t, x, z);
 export const packed = (s: string) => Number.parseInt(s.slice(1), 16);
 
-// Parametric decorations are independent indexed meshes, collapsed by
-// material for submission. None of their vertices enter the sculpt graph.
+// Build indexed sections with the same attributes for editing and export.
 export function builder(mesh: DetailMesh, frame: Frame, reverse = false) {
   const { vertices, indices } = mesh;
   const first = vertices.length;

@@ -196,10 +196,14 @@ function slipper(
   g.finish();
 }
 
-export function paws(s: Surface) {
+type Paws = {
+  mesh: DetailMesh;
+  groups: { start: number; foot: boolean; index: number; radius: number }[];
+};
+function template(s: Surface): Paws {
+  const groups: Paws["groups"] = [];
   const mesh = blank();
-  const b = s.shape.body!,
-    socket = s.body!.cage.sockets;
+  const b = s.shape.body!;
   const human = baseOf(b.family) === "Human",
     suit = baseOf(b.family) === "Fursuit";
   const [coat, bib, points, , pads] = b.colors;
@@ -215,7 +219,8 @@ export function paws(s: Surface) {
     const index = side === 1 ? 0 : 1;
     const hand = profile(b, "hand", side),
       foot = profile(b, "foot", side);
-    const anchor = joint(s, socket.hands[index], hand.width * 0.006);
+    groups.push({ start: mesh.vertices.length, foot: false, index, radius: hand.width * 0.006 });
+    const anchor: Vec = [0, 0, 0];
     if (hand.paw) {
       const tip = hand.paw.contrast;
       mitten(mesh, anchor, side, hand, ink, tip === undefined ? ink : b.colors[tip]);
@@ -306,7 +311,8 @@ export function paws(s: Surface) {
       g.finish();
     }
     if (human && !foot.paw) continue;
-    const sole = joint(s, socket.feet[index], 0.01 * foot.width);
+    groups.push({ start: mesh.vertices.length, foot: true, index, radius: foot.width * 0.01 });
+    const sole: Vec = [0, 0, 0];
     if (foot.paw) {
       const tip = foot.paw.contrast;
       slipper(mesh, sole, side, foot, ink, tip === undefined ? ink : b.colors[tip], pads);
@@ -353,5 +359,30 @@ export function paws(s: Surface) {
     }
     toes.finish();
   }
-  return mesh;
+  return { mesh, groups };
+}
+
+// Moving a shoulder or changing leg length only translates these meshes.
+// Build each last at the origin so successive drags cannot accumulate drift.
+const templates = new WeakMap<object, { key: string; value: Paws }>();
+export function paws(s: Surface) {
+  const b = s.shape.body!,
+    p = b.parts;
+  const key = JSON.stringify([b.family, p.handL, p.handR, p.footL, p.footR, b.colors, b.marking]);
+  const prev = templates.get(b.colors);
+  const value = prev?.key === key ? prev.value : template(s);
+  if (prev?.value !== value) templates.set(b.colors, { key, value });
+  const { mesh, groups } = value,
+    socket = s.body!.cage.sockets;
+  const result: DetailMesh = { vertices: [], indices: mesh.indices };
+  for (let j = 0; j < groups.length; j++) {
+    const { start, foot, index, radius } = groups[j],
+      end = groups[j + 1]?.start ?? mesh.vertices.length;
+    const q = joint(s, (foot ? socket.feet : socket.hands)[index], radius);
+    for (let i = start; i < end; i++) {
+      const p = mesh.vertices[i];
+      result.vertices.push([p[0] + q[0], p[1] + q[1], p[2] + q[2], p[3], p[4], p[5], p[6], p[7]]);
+    }
+  }
+  return result;
 }

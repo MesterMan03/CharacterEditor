@@ -23,6 +23,11 @@ fn materialVertex(clip:vec4f,p:vec3f,n:vec3f,uv:vec2f)->Vertex {
     var kind=u32(-uv.y);
     let code=u32(round(fract(-uv.y)*8.));
     var coord=vec2f(f32(code&1u),f32(code>>1u));
+    if(kind==7u){
+        let a=vec3f(1.)-min(abs(vec3f(uv.x)-vec3f(0.,1.,2.)),vec3f(1.));
+        let b=vec2f(1.)-min(abs(vec2f(uv.x)-vec2f(3.,4.)),vec2f(1.));
+        return Vertex(clip,p,n,a,b,kind);
+    }
     if(kind>=2097152u){kind=2u;}
     if(kind>=8u){
         let k=kind-8u;
@@ -112,14 +117,22 @@ fn inkEye(s:Vertex,n:vec3f,v:vec3f,illum:Lighting)->vec3f {
     color+=illum.shine*.061+vec3f(.095,.072,.12)*pow(1.-saturate(dot(n,v)),3.);
     return mix(color,vec3f(1.),saturate(spot+glint*.75)*select(1.,.35,s.kind==9u));
 }
+fn triangleLines(weights:vec3f)->f32{
+    let d=fwidth(weights);
+    let width=select(vec3f(2.),abs(weights)/max(d,vec3f(1e-6)),d>vec3f(1e-6));
+    return min(width.x,min(width.y,width.z));
+}
 fn shade(s:Vertex,n:vec3f,v:vec3f,illum:Lighting,mode:f32)->vec3f {
     let edge=pow(1.-saturate(dot(n,v)),3.);
     let grain=hash(floor(s.p*vec3f(1130.,968.,1102.)));
     let wire=abs(fract(s.uv+.5)-.5)/max(fwidth(s.uv),vec2f(.00001));
+    let last=1.-dot(s.dye,vec3f(1.))-s.uv.x-s.uv.y;
+    let lines=min(triangleLines(s.dye),triangleLines(vec3f(s.uv,last)));
     let eye=inkEye(s,n,v,illum);
     let diff=illum.fill;
     if(mode>0.5){
         var c=(vec3f(.395,.358,.565)*diff+.14*illum.shine+edge*vec3f(.173,.132,.28));
+        if(mode>1.5&&s.kind==7u){c*=.32+.68*smoothstep(.12,.93,lines);}
         if(mode>1.5&&s.kind==1u){c*=.32+.68*smoothstep(.14,.94,min(wire.x,wire.y));}
         return c;
     }
@@ -221,7 +234,7 @@ fn photoShadow(p:vec3f,n:vec3f)->f32{
     return vec4f(pow(max(c*photo.shadow.y,vec3f(0.)),vec3f(1./2.2)),1.);
 }
 
-// Micro-pile on rigid trim, combed along each loft. The backing and strands
+// Combed pile on indexed surfaces, including sculpted and painted heads. The backing and strands
 // share the material and both lighting paths, even in a standalone game.
 struct Item { model:mat4x4f }
 struct Scale { span:f32, a:f32, b:f32, c:f32 }
@@ -235,24 +248,47 @@ fn random3(seed:u32)->vec3f{
     a^=a>>vec3u(15u);
     return vec3f(a)*(1./4294967296.);
 }
-struct Sample { p:vec3f,n:vec3f,comb:vec3f,color:vec3f,mm:f32 }
-fn pointAt(o:u32)->Sample{
+struct Sample { p:vec3f,n:vec3f,comb:vec3f,color:vec3f,mm:f32,style:vec4f,groom:f32 }
+fn pointAt(o:u32,t:f32)->Sample{
     let j=u32(table[o]);
     let a=vec3f(table[j],table[j+1u],table[j+2u]);
-    let color=unpack4x8unorm(u32(table[j+3u])).bgr;
-    let mat=u32(-table[j+4u])-2097152u;
+    var color=unpack4x8unorm(u32(table[j+3u])).bgr;
+    let n=vec3f(table[j+5u],table[j+6u],table[j+7u]);
+    var material=table[j+4u];
+    if(material>0.){
+        let b=u32(material);
+        if(table[b+8u]>0.){
+            let k=b+9u+u32(round(t*31.));
+            color=unpack4x8unorm(u32(table[k])).bgr;
+        }
+        if(table[b+1u]>=0.){
+            let side=normalize(cross(select(vec3f(0.,1.,0.),vec3f(0.,0.,1.),abs(n.y)>.98),n));
+            let dir=normalize(n+side*table[b+2u]+cross(n,side)*table[b+3u]);
+            return Sample(a,n,dir,color,table[b+1u],
+                vec4f(table[b+4u],table[b+5u],table[b+6u],table[b+7u]),1.);
+        }
+        material=table[b];
+    }
+    if(material> -2097152.){return Sample(a,n,n,color,0.,vec4f(0.,0.,0.,1.),1.);}
+    let mat=u32(-material)-2097152u;
     let xy=vec2f(f32(mat&255u),f32((mat>>8u)&255u))*(2./255.)-1.;
     let z=1.-abs(xy.x)-abs(xy.y);
     let dir=normalize(vec3f(xy-sign(xy)*max(0.,-z),z));
-    return Sample(a,vec3f(table[j+5u],table[j+6u],table[j+7u]),dir,color,f32(mat>>16u));
+    let mm=f32(mat>>16u);
+    return Sample(a,n,dir,color,select(mm,mm-96.,mm>=96.),vec4f(0.,0.,0.,1.),select(0.,1.,mm>=96.));
 }
 struct Fiber { p:vec3f, n:vec3f, c:vec3f, k:f32 }
 fn grow(i:u32,id:u32,axis:vec3f,span:f32)->Fiber {
     // An odd stride visits the entire distribution once every 16384 seeds.
-    let j=((id*10007u)&16383u)*3u;
-    let a=pointAt(j);
-    let b=pointAt(j+1u);
-    let c=pointAt(j+2u);
+    let detailed=i>=3u;
+    let local=i-min(i,3u);
+    let corner=local%6u;
+    let high=corner==2u||corner==3u||corner==5u;
+    let t=select(select(0.,1.,i==2u),(f32(local/6u)+select(0.,1.,high))*.125,detailed);
+    let j=((id*10007u)&16383u)*3u+select(0u,49152u,detailed);
+    let a=pointAt(j,t);
+    let b=pointAt(j+1u,t);
+    let c=pointAt(j+2u,t);
     let r=random3(id);
     let k=random3(id+15363u);
     let u=sqrt(r.x);
@@ -264,7 +300,7 @@ fn grow(i:u32,id:u32,axis:vec3f,span:f32)->Fiber {
     // Keep a common lay within a lock instead of a smooth radial halo.
     let cell=p*123.;
     let lean=.091*sin(vec3f(dot(cell,vec3f(2.72,.54,.39)),dot(cell,vec3f(.19,2.31,.889)),dot(cell,vec3f(.63,.928,1.97))));
-    let groom=a.mm>=96.;
+    let groom=dot(vec3f(a.groom,b.groom,c.groom),w)>.5;
     // A common tilt within a small tuft keeps the direction legible. Sparse
     // flyaways break the edges without turning the whole surface into noise.
     let tuft=vec3u(vec3i(floor(p*237.)));
@@ -272,14 +308,26 @@ fn grow(i:u32,id:u32,axis:vec3f,span:f32)->Fiber {
     let scatter=select(.041,.194,k.z>.984);
     let combed=comb+lean*.51+.143*(lock-.5)+scatter*(k-.5)+n*max(.0,.052-dot(comb,n));
     let dir=normalize(select(q+lean+.391*(k-.5)+n*(.174+.324*r.z),combed,groom));
-    let mm=a.mm*w.x+b.mm*w.y+c.mm*w.z-select(0.,96.,groom);
+    let mm=a.mm*w.x+b.mm*w.y+c.mm*w.z;
+    let style=a.style*w.x+b.style*w.y+c.style*w.z;
     let lengthFactor=smoothstep(8.,38.,mm);
     let thickness=mix(.00098,.001546,lengthFactor)*(.73+.53*r.z);
-    let width=max(select(.000213,thickness,groom),.591/span);
+    let width=max(select(.000213,thickness,groom),.591/span)*max(1.,style.w);
     let side=cross(axis,dir);
-    let t=select(0.,1.,i==2u);
-    let off=select(-1.,1.,i==1u)*width*side*inverseSqrt(max(.00001,dot(side,side)));
-    let x=p+mix(off-.00008*n,dir*mm*select(.00071+.00076*k.z,.000861+.000222*k.z+.000091*lock.y,groom),t);
+    let across=side*inverseSqrt(max(.00001,dot(side,side)));
+    let right=select(i==1u,corner==1u||corner==4u||corner==5u,detailed);
+    let off=select(-1.,1.,right)*width*across;
+    let reach=mm*select(.00071+.00076*k.z,.000861+.000222*k.z+.000091*lock.y,groom);
+    var bend=style.z*(lock-.5)*t*t*.29;
+    if(detailed){
+        let s=normalize(cross(dir,select(vec3f(0.,1.,0.),vec3f(1.,0.,0.),abs(dir.y)>.94)));
+        let phase=t*8.+lock.x*6.28;
+        bend+=style.x*.16*(s*(sin(phase)-sin(lock.x*6.28))+cross(s,dir)*(cos(phase)-cos(lock.x*6.28)));
+        bend+=style.y*.14*t*(random3(id+u32(round(t*8.))*401u)-.5);
+    }
+    let path=dir*t+bend;
+    let strand=path+n*max(0.,.016*t-dot(path,n));
+    let x=p+select(vec3f(0.),(off-.00008*n)*(1.-t)+reach*strand,r.z<style.w&&mm>.025);
     let dye=a.color*w.x+b.color*w.y+c.color*w.z;
     let nap=smoothstep(8.,26.,mm);
     // Longer locks admit less ambient light at the base. Nearby tips share

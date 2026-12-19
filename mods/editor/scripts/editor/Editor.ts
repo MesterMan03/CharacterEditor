@@ -1,3 +1,4 @@
+import { clearRelief } from "../character/sculpted.ts";
 import { Characters } from "./Characters.ts";
 import type { Swatch } from "../model/swatch.ts";
 import type { Tool } from "../model/recipe.ts";
@@ -156,6 +157,7 @@ export class Editor {
     if (!this.active) this.model.finishShape();
     if (
       !patch.offsets &&
+      !patch.headEdits &&
       (!patch.body || (!this.characters.portrait && patch.body.parts !== previous?.parts))
     )
       this.keepInFrame();
@@ -163,7 +165,11 @@ export class Editor {
   }
   resetShape() {
     if (this.body) {
-      this.editShape({ offsets: {}, levels: {} });
+      this.editShape({
+        offsets: {},
+        levels: {},
+        headEdits: clearRelief(this.model.surface.shape.headEdits),
+      });
       this.say("Cleared sculpting. Undo to restore it.");
       return;
     }
@@ -664,7 +670,7 @@ export class Editor {
       if (dab) {
         const stamp = (mx: number, my: number) => {
           const patch = dab(mx, my - 52, this.pressure);
-          if (patch.offsets) this.editShape(patch);
+          if (patch.offsets || patch.headEdits) this.editShape(patch);
         };
         this.active = { control: stamp, visual: true };
         stamp(x, y);

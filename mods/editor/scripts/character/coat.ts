@@ -279,17 +279,33 @@ export function dress(
   original: Float32Array,
   baseColor: Uint8Array,
   painted: Uint8Array,
+  previous?: { body: Body; cage: Cage },
 ) {
   const field = dyeField(body, cage),
     sample: number[] = [];
   const suit = baseOf(body.family) === "Fursuit";
   const ink = new Uint32Array(baseColor.buffer),
     current = new Uint32Array(dye.buffer);
+  const affected =
+    previous &&
+    cage.faces.map(({ corners, part, side }) => {
+      const id = socket(part, side);
+      return (
+        previous.body.parts[id].pile !== body.parts[id].pile ||
+        corners.some((k) => {
+          const a = previous.cage.nodes[k],
+            b = cage.nodes[k];
+          return a.pile !== b.pile || a.slope !== b.slope;
+        })
+      );
+    });
   for (let i = 0; i < count; i++) {
     const k = i * stride;
     const x = clamp((roots[k] + 0.5) * atlasWidth, 0, atlasWidth - 1e-7),
       y = clamp((roots[k + 1] + 0.5) * atlasHeight, 0, atlasHeight - 1e-7);
-    field(Math.floor(x) + Math.floor(y) * atlasWidth, x % 1, y % 1, sample);
+    const chart = Math.floor(x) + Math.floor(y) * atlasWidth;
+    if (affected && !affected[chart]) continue;
+    field(chart, x % 1, y % 1, sample);
     const layer = roots[k + 3],
       j = roots[k + 16],
       v = roots[k + 17],
@@ -320,6 +336,7 @@ export function dress(
       for (let q = 4; q < 9; q++) roots[k + q] = original[k + q];
       roots[k + 13] = original[k + 13];
     }
+    if (affected) continue;
     const off = i * slots;
     if (suit) {
       const rgb = sample[0] | (sample[1] << 8) | (sample[2] << 16) | 0xff000000;

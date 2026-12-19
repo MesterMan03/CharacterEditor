@@ -1,3 +1,4 @@
+import { guides } from "./sculpted.ts";
 import { rad } from "../math.ts";
 import { cross, dot, sub, unit, type Surface, type Vec } from "../model/sheet.ts";
 import { trianglePicker } from "../model/picking.ts";
@@ -29,11 +30,14 @@ function triangle(mesh: DetailMesh, index: number, u: number, v: number) {
     c = mesh.vertices[mesh.indices[index + 2]];
   const interp = (k: number): Vec =>
     [0, 1, 2].map((i) => a[i + k] * (1 - u - v) + b[i + k] * u + c[i + k] * v) as Vec;
-  const material = -a[4];
+  const length = (p: typeof a) => {
+    const mm = Math.max(0, -p[4] - 2097152) >>> 16;
+    return guides.get(p)?.groom?.[0] ?? (mm >= 96 ? mm - 96 : mm);
+  };
   return {
     p: interp(0),
     n: unit(interp(5), [0, 1, 0]),
-    pile: material >= 2097152 ? Math.floor((material - 2097152) / 65536) : 0,
+    pile: length(a) * (1 - u - v) + length(b) * u + length(c) * v,
   };
 }
 // When a component changes topology, relocate the support in local head
