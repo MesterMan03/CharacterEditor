@@ -17,9 +17,14 @@ $env:WHATEVER_BACKGROUND_TEST='1'
 $env:WHATEVER_TEST_STORAGE=$storage
 $env:WHATEVER_SCRIPT_VM='jsc-trusted'
 $p = Start-Process -FilePath (Join-Path $Bin 'Whatever.exe') -WorkingDirectory $dir -WindowStyle Hidden -ArgumentList @('--project','"whatever.wproject"') -RedirectStandardOutput (Join-Path $dir 'stdout.txt') -RedirectStandardError (Join-Path $dir 'stderr.txt') -PassThru
-if (!$p.WaitForExit(45000)) {
-  $p.Kill()
-  throw 'Desktop smoke test timed out, see .bench/split'
+$watch = [Diagnostics.Stopwatch]::StartNew()
+while (!$p.WaitForExit(1000)) {
+  $errorLines = Select-String -Path (Join-Path $dir 'std*.txt') -Pattern 'ERROR|panicked'
+  if ($errorLines -or $watch.Elapsed.TotalSeconds -gt 75) {
+    if (!$p.HasExited) { $p.Kill() }
+    if ($errorLines) { throw ($errorLines -join [Environment]::NewLine) }
+    throw 'Desktop smoke test timed out, see .bench/split'
+  }
 }
 Get-Content (Join-Path $dir 'stderr.txt') -Tail 10
 $files = Get-ChildItem -LiteralPath $storage -File -Recurse

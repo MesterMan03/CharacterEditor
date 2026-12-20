@@ -1,4 +1,5 @@
 import { Engine, Window } from "@whatever-engine/api";
+import { families } from "../../mods/editor/scripts/character/catalog.ts";
 import { launch } from "../../mods/editor/scripts/app.ts";
 
 const { editor } = launch();
@@ -10,6 +11,11 @@ Engine.on("init", () => {
   Engine.setVsync(false);
 });
 Engine.on("tick", () => {
+  if (editor.job) return;
+  if (!editor.body) {
+    if (families.length) editor.characters.create("fursuit:fursuit");
+    return;
+  }
   ++tick;
   if (tick === 10) {
     editor.resize((1920 * 720) / 1057, 1057 / 720);
@@ -64,12 +70,9 @@ Engine.on("tick", () => {
     editor.model.camera.yaw += 0.7;
     editor.dirty = true;
   }
-  if (tick === 530) editor.crowd = 10;
-  if (tick === 570) editor.crowd = 20;
-  if (tick === 620) {
-    editor.crowd = 0;
-    editor.camera(0, 90);
-  }
+  if (tick === 530) editor.characters.focus(25, 4);
+  if (tick === 570) editor.setSection(2);
+  if (tick === 620) editor.camera(0, 0);
   if (tick >= 620 && tick < 750) {
     const t = Math.abs(tick - 685) / 65;
     editor.model.camera.zoom = (16 + 230 * t) / (492 * editor.scale);

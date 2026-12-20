@@ -1,275 +1,221 @@
 import { Scene, Engine, File, Graphics, Window } from "@whatever-engine/api";
 import { launch } from "../../mods/editor/scripts/app.ts";
 import { parseRecipe } from "../../mods/editor/scripts/model/recipe.ts";
+import { handles } from "../../mods/editor/scripts/ui/proportions.ts";
+import { headMesh } from "../../mods/editor/scripts/character/head.ts";
+import { faceRegion } from "../../mods/editor/scripts/character/geometry.ts";
+import { families } from "../../mods/editor/scripts/character/catalog.ts";
+import type { Pointer } from "../../mods/editor/scripts/editor/controls.ts";
 
-const app = launch();
-let ticks = 0;
-let saved = false;
-let done = false;
+const app = launch(),
+  editor = app.editor,
+  lab = editor.model;
+const frame = (p: Pointer | null = null, keys: string[] = []) =>
+  app.frame(1 / 60, 1280, 1, p, new Set(keys));
+const click = (x: number, y: number) =>
+  frame({ x, y, inside: true, pressed: true, released: true, down: false });
+const wheel = (scroll: number, x = 840) =>
+  frame({ x, y: 310, inside: true, scroll }, ["ShiftLeft"]);
+const check = (v: unknown, why: string) => {
+  if (!v) throw Error(why + " · " + editor.notice);
+};
+const drag = (x: number, y: number, dx: number, dy: number) => {
+  frame({ x, y, inside: true, pressed: true, down: true });
+  frame({ x: x + dx, y: y + dy, inside: true, down: true });
+  frame({ x: x + dx, y: y + dy, inside: true, released: true });
+};
+const tab = (i: number) => {
+  click(editor.panelX + ((editor.panel - editor.panelX - 22) * (i + 0.5)) / 5, 124);
+  frame();
+};
+let tick = 0,
+  step = 0,
+  saved = false;
+let expected = "";
 async function roundtrip() {
   const name = "swatches/desktop-test.json";
-  const editor = app.editor;
-  const recipe = editor.model.save();
+  expected = JSON.stringify(lab.save());
   await editor.files("Save project");
   const dialog = editor.dialog;
   if (!dialog?.input || dialog.ext !== ".json") throw Error("Missing project save dialog");
   dialog.value = "desktop-test";
   await editor.save();
-  const result = parseRecipe(await File.read(name));
-  if (JSON.stringify(recipe) !== JSON.stringify(result)) throw Error("Recipe changed");
-  editor.editShape({ closed: false });
+  check(JSON.stringify(parseRecipe(await File.read(name))) === expected, "Recipe changed");
+  editor.characters.face({ iris: "#123456" });
   await editor.open("desktop-test.json");
   if (editor.dialog?.kind !== "Discard edits?" || !editor.dialog.action)
-    throw Error("Open did not protect the unsaved sheet");
+    throw Error("Open did not protect unsaved edits");
   editor.dialog.action();
   await File.writeAtomic(
     "settings.json",
     JSON.stringify({ reduceWhileEditing: true, vsync: false }),
   );
-  await app.editor.loadSettings();
-  if (!app.editor.adaptive || app.editor.vsync) throw Error("Setting was not loaded");
-  app.editor.setAdaptive(false);
-  if (JSON.parse(await File.read("settings.json")).reduceWhileEditing !== false)
-    throw Error("Setting was not saved");
+  await editor.loadSettings();
+  check(editor.adaptive && !editor.vsync, "Setting was not loaded");
+  editor.setAdaptive(false);
+  check(
+    JSON.parse(await File.read("settings.json")).reduceWhileEditing === false,
+    "Setting was not saved",
+  );
   saved = true;
 }
+
 Engine.on("tick", () => {
-  ++ticks;
-  if (ticks === 8) {
-    if (app.editor.dialog?.kind !== "New character") throw Error("Missing character chooser");
-    app.editor.close();
+  if (++tick > 900) return Window.close();
+  if (tick < 8 || editor.job || tick % 3) return;
+  if (step === 0) {
+    if (!families.length) return;
+    check(families.join() === "fursuit:fursuit", "Extra collection");
+    check(editor.dialog?.kind === "New character", "Missing character chooser");
     const scene = Scene.initialScene()!;
-    if (
-      !scene.get("coat").getComponent("core:mesh_renderer") ||
-      !scene.get("rim").getComponent("core:directional_light") ||
-      scene.get("camera").getComponent("core:camera")?.msaa !== 4 ||
-      Scene.query({ panel: "core:screen_panel" }).length < 20
-    )
-      throw Error("Missing scene patch or native panels");
-    const click = (x: number, y: number) =>
-      app.frame(
-        1 / 60,
-        1280,
-        1,
-        { x, y, inside: true, pressed: true, released: true, down: false },
-        new Set(),
-      );
-    app.frame(1 / 60, 1280, 1, null, new Set());
-    const editor = app.editor,
-      lab = editor.model;
-    if (!editor.anatomy || lab.surface.vertices.length !== 693)
-      throw Error("Missing initial sheet");
-    const zoom = lab.camera.zoom;
-    app.frame(
-      1 / 60,
-      1280,
-      1,
-      { x: 380, y: 237, inside: true, pressed: true, down: true },
-      new Set(),
+    check(
+      scene.get("coat").getComponent("core:mesh_renderer") &&
+        scene.get("rim").getComponent("core:directional_light") &&
+        scene.get("camera").getComponent("core:camera")?.msaa === 4 &&
+        Scene.query({ panel: "core:screen_panel" }).length >= 20,
+      "Missing native panels",
     );
-    if (lab.surface.shape.width < 250) throw Error("Dimension preview failed");
-    app.frame(1 / 60, 1280, 1, null, new Set(["Escape"]));
-    if (lab.surface.shape.width !== 100 || lab.strokeCount || lab.camera.zoom !== zoom)
-      throw Error("Cancelled dimension drag changed the project");
-    click(247, 326);
-    if (Math.abs(lab.surface.shape.bend - 180) > 6) throw Error("Bend slider missed");
-    click(245, 235);
-    if (lab.surface.shape.width <= 150) throw Error("Width did not change");
-    click(151, 419);
-    const coat = scene.get("coat");
-    if (
-      !lab.surface.shape.closed ||
-      !coat.hasComponent("core:mesh_renderer") ||
-      coat.getComponent("core:mesh_renderer")?.geometry?.vertices.length !== 672
-    )
-      throw Error("Join did not replace the live mesh");
-    const joined = lab.surface.shape;
-    click(151, 419);
-    if (lab.surface.shape.closed || lab.surface.shape.bend !== joined.bend)
-      throw Error("Reopen failed to restore the bend");
-    app.frame(1 / 60, 1280, 1, null, new Set(["ControlLeft", "KeyZ"]));
-    if (!lab.surface.shape.closed) throw Error("Could not undo reopening");
-    click(1110, 82);
-    if (editor.display !== 1 || editor.view.instances) throw Error("Clay view drew fur");
-    click(37, 323);
-    if (editor.tab !== 3 || editor.display !== 1) throw Error("Lighting lost the clay surface");
-    click(37, 87);
-    click(1166, 82);
-    if (Number(editor.display) !== 2) throw Error("Grid mode missed");
-    click(184, 124);
-    if (editor.section !== 1) throw Error("Cross section tab missed");
-    const px = editor.view.CX,
-      py = editor.view.CY + 52;
-    app.frame(
-      1 / 60,
-      1280,
-      1,
-      { x: px, y: py, inside: true, pressed: true, down: true },
-      new Set(),
+    frame(null, ["Escape"]);
+    frame();
+    check(
+      editor.dialog?.kind === "New character" && !editor.body,
+      "Esc exposed an empty workspace",
     );
-    app.frame(1 / 60, 1280, 1, { x: px + 36, y: py - 12, inside: true, down: true }, new Set());
-    app.frame(1 / 60, 1280, 1, { x: px + 43, y: py - 15, inside: true, released: true }, new Set());
-    if (lab.surface.shape.bands?.length !== 1 || !editor.band.x)
-      throw Error("Profile dragging failed");
+    click(212, 320);
+  } else if (step === 1) {
+    frame();
+    check(editor.body && editor.anatomy && editor.view.instances, "Missing fursuit");
+    const c = editor.characters;
+    const before = JSON.stringify(lab.save());
+    editor.active = {
+      initialZoom: lab.camera.zoom,
+      control: () => c.update({ width: c.profile.width * 1.1 }),
+      visual: true,
+    };
+    frame({ x: 380, y: 237, inside: true, down: true });
+    check(JSON.stringify(lab.save()) !== before, "Dimension preview failed");
+    frame(null, ["Escape"]);
+    check(JSON.stringify(lab.save()) === before && !lab.strokeCount, "Cancel changed the project");
+  } else if (step === 2) {
+    frame();
+    const c = editor.characters;
+    tab(1);
+    check(editor.section === 4, "Shape tab missed");
+    const arm = handles(editor).find((h) => h.bone.id === "armL")!;
+    click(arm.mid[0], arm.mid[1]);
+    frame();
+    check(c.part === "arm" && c.side === 1, "Upper arm selection failed");
+    const active = handles(editor).find((h) => h.selected)!;
+    const start = c.profile;
+    drag(active.grip[0], active.grip[1], active.nx * 8, active.ny * 8);
+    check(c.profile.width > start.width && c.profile.depth > start.depth, "Girth handle failed");
+    const h = handles(editor).find((h) => h.selected)!,
+      tip = h.path.at(-1)!;
+    drag(tip[0], tip[1], h.ux * 10, h.uy * 10);
+    check(c.profile.length > start.length && lab.strokeCount === 2, "Length handle failed");
     editor.undo();
-    if (lab.surface.shape.bands?.length) throw Error("Section gesture split");
-    click(251, 124);
+    editor.undo();
+    check(
+      c.profile.length === start.length && c.profile.width === start.width,
+      "Handle history split",
+    );
+  } else if (step === 3) {
+    frame();
+    const c = editor.characters;
+    tab(2);
+    check(editor.section === 1, "Face tab missed");
+    const mesh = headMesh(lab.surface)!;
+    const nose = mesh.vertices
+      .filter((p) => faceRegion.get(p) === "nose")
+      .sort((a, b) => b[2] - a[2])[0];
+    const [nx, ny] = editor.view.project(nose[0], nose[1], nose[2]);
+    drag(nx, ny + 52, 7, -12);
+    check(
+      c.feature === "nose" && editor.body!.face.fit?.nose?.y,
+      "Face selection failed " + c.feature,
+    );
+    editor.undo();
+    check(!editor.body!.face.fit?.nose, "Face history split");
+    tab(0);
+  } else if (step === 4) {
+    frame();
+    click(1110, 82);
+    check(
+      editor.display === 1 && !editor.view.instances,
+      "Clay view drew fur " + editor.display + " at " + editor.width,
+    );
+    click(1166, 82);
+    check(editor.display === 2, "Grid mode missed");
+    editor.setSection(2);
     editor.sculpt.size = 3;
-    if (!editor.sculpting) throw Error("Sculpt tab missed");
+    // Keep view changes, sculpting, and history in separate engine ticks.
+    // These are independent user gestures and each updates the grid.
+  } else if (step === 5) {
+    frame();
     const cx = editor.view.CX,
       cy = editor.view.CY + 52;
-    app.frame(
-      1 / 60,
-      1280,
-      1,
-      { x: cx, y: cy, inside: true, pressed: true, down: true },
-      new Set(),
+    const first = lab.strokeCount;
+    frame({ x: cx, y: cy, inside: true, pressed: true, down: true });
+    frame({ x: cx + 16, y: cy - 12, inside: true, down: true });
+    frame({ x: cx + 20, y: cy - 16, inside: true, released: true });
+    check(
+      lab.strokeCount === first + 1 && Object.keys(lab.surface.shape.offsets).length,
+      "Sculpt missed",
     );
-    const firstStamp = Object.keys(lab.surface.shape.offsets).length;
-    if (!firstStamp || lab.surface.vertices.length <= 672)
-      throw Error("Press did not refine and stamp");
-    app.frame(1 / 60, 1280, 1, { x: cx + 28, y: cy - 18, inside: true, down: true }, new Set());
-    app.frame(1 / 60, 1280, 1, { x: cx + 35, y: cy - 22, inside: true, released: true }, new Set());
-    if (Object.keys(lab.surface.shape.offsets).length <= firstStamp)
-      throw Error("Moving sculpt brush missed");
+  } else if (step === 6) {
     editor.undo();
-    if (
-      Object.keys(lab.surface.shape.offsets).length ||
-      Number(lab.surface.vertices.length) !== 672
-    )
-      throw Error("Stroke history split");
+    check(!Object.keys(lab.surface.shape.offsets).length, "Stroke history split");
     editor.redo();
-    const doc = JSON.stringify(lab.save());
-    if (
-      !parseRecipe(doc).sheet?.closed ||
-      !Object.keys(parseRecipe(doc).sheet?.levels ?? {}).length
-    )
-      throw Error("Loop lost in save");
-    editor.undo();
-    editor.undo();
-    if (lab.surface.shape.closed) throw Error("Undo did not open seam");
-    editor.undo();
-    editor.undo();
+  } else if (step === 7) {
+    frame();
     click(37, 146);
-    if (!editor.editable) throw Error("Groom tab missed");
+    check(editor.editable, "Groom tab missed");
     click(68, 692);
-    if (!app.editor.hiddenUI || app.editor.stage !== 1280 || app.editor.hits.length !== 1)
-      throw Error("Hide UI left controls on the canvas");
+    check(editor.hiddenUI && editor.stage === 1280 && editor.hits.length === 1, "Hide UI failed");
     click(1230, 24);
-    if (app.editor.hiddenUI || app.editor.hits.length < 10) throw Error("Show UI failed");
-    app.frame(1 / 60, 1280, 1, null, new Set(["KeyH"]));
-    if (!app.editor.hiddenUI) throw Error("Keyboard shortcut failed");
-    app.frame(1 / 60, 1280, 1, null, new Set());
-    app.frame(1 / 60, 1280, 1, null, new Set(["KeyH"]));
-    const wheel = (delta: number, shift: string, x = 840) =>
-      app.frame(
-        1 / 60,
-        1280,
-        1,
-        { x, y: 310, inside: true, scroll: delta },
-        new Set(shift ? [shift] : []),
-      );
-    const brush = app.editor.model.brush,
-      size = brush.size,
-      camera = app.editor.model.camera;
-    const original = JSON.stringify(camera);
-    wheel(1, "ShiftLeft");
-    if (brush.size !== size + 1) throw Error("Shift wheel did not grow brush");
-    wheel(-1, "ShiftRight");
-    wheel(2, "ShiftRight", 210);
-    if (brush.size !== size || JSON.stringify(camera) !== original)
-      throw Error("Shift wheel moved view or crossed inspector");
-    wheel(99, "ShiftLeft");
-    if (Number(brush.size) !== 45) throw Error("Brush maximum");
-    wheel(-99, "ShiftLeft");
-    if (Number(brush.size) !== 1) throw Error("Brush minimum");
-    brush.size = size;
-    wheel(1, "");
-    if (JSON.stringify(camera) === original) throw Error("Wheel failed to zoom");
-    app.editor.camera(23, 5);
-    app.editor.refresh();
-    app.editor.model.palette.groom = "Lift";
-    const [x, y] = app.editor.view.project(0, 0.08, 0);
-    const before = app.editor.model.groomRevision;
-    app.frame(
-      1 / 60,
-      1280,
-      1,
-      { x, y: y + 52, pressed: true, released: true, inside: true, down: false },
-      new Set(),
+    check(!editor.hiddenUI && editor.hits.length > 10, "Show UI failed");
+    const b = lab.brush,
+      camera = JSON.stringify(lab.camera);
+    wheel(99);
+    check(b.size === 15, "Brush maximum");
+    wheel(-99);
+    check(b.size === 0.1, "Brush minimum");
+    wheel(1);
+    check(b.size === 0.15, "Fine wheel spacing");
+    frame(null, ["BracketRight"]);
+    check(b.size === 0.2 && JSON.stringify(lab.camera) === camera, "Bracket or camera moved");
+    wheel(2, 210);
+    check(b.size === 0.2, "Scroll crossed inspector");
+    b.size = 4;
+    editor.camera(0, 0);
+    editor.setTool("Cut");
+    frame();
+    const cx = editor.view.CX,
+      cy = editor.view.CY + 52 - editor.view.K * 0.31;
+    const before = lab.strokeCount;
+    frame({ x: cx, y: cy, inside: true, pressed: true, down: true });
+    const first = lab.fiber.slice();
+    for (let i = 0; i < 6; i++) frame({ x: cx, y: cy, inside: true, down: true });
+    frame({ x: cx, y: cy, inside: true, released: true });
+    check(
+      lab.strokeCount === before + 1 && first.some((v, k) => lab.fiber[k] < v),
+      "Held scissors did not trim",
     );
-    if (app.editor.model.groomRevision === before) throw Error("Side brush missed");
-    app.editor.undo();
-    app.editor.redo();
-    if (app.editor.job || app.editor.model.strokeCount !== 1)
-      throw Error("History queued a replay");
-  }
-  if (ticks === 15) {
-    app.editor.aggressive = true;
-    app.editor.camera(0, 90);
-    app.editor.model.camera.zoom = 0.2;
-    app.editor.refresh();
-    if (app.editor.view.far || app.editor.view.meshMix <= 0 || !app.editor.view.instances)
-      throw Error("Expected a gradual transition");
-  }
-  if (ticks === 18) {
-    app.editor.model.camera.zoom = 0.02;
-    app.editor.refresh();
-    if (!app.editor.view.far || app.editor.view.instances) throw Error("Missing mesh LOD");
-  }
-  if (ticks === 20) {
-    app.editor.crowd = 20;
-    app.editor.refresh();
-    if (!app.editor.view.far) throw Error("Missing instancing");
-  }
-  if (ticks === 25) {
-    app.editor.crowd = 0;
-    app.editor.model.camera.zoom = 1;
-    app.editor.refresh();
-    if (app.editor.view.far) throw Error("Missing strands");
-  }
-  if (ticks === 26 || ticks === 27) {
-    const editor = app.editor;
-    const size = ticks === 26 ? 30 : 300;
-    editor.editShape({ width: size, length: size });
-    editor.quality = 2;
-    editor.maxCopies = 1;
-    editor.model.camera.zoom = 3;
-    editor.refresh();
-    const expected = 131072 * (size / 100) ** 2;
-    if (Math.abs(editor.view.instances / expected - 1) > 0.02)
-      throw Error("Physical root count missed at " + size + " cm: " + editor.view.instances);
-  }
-  if (ticks === 28) {
-    app.editor.quality = 1;
-    app.editor.maxCopies = 8;
-    app.editor.editShape({
-      width: 184,
-      length: 100,
-      bend: 180,
-      closed: true,
-      levels: { 335: 3, 336: 2, 319: 2, 304: 1 },
-      bands: [{ at: 0.68, radius: 24, width: 26, depth: 4, x: 4, y: 3 }],
-      offsets: { 346: [0, 0.05, 0] },
+    editor.undo();
+    editor.redo();
+    check(!editor.job && lab.strokeCount === before + 1, "History queued a replay");
+    editor.gpu.exportPng("swatches/desktop-test.png");
+    roundtrip().catch((e) => {
+      throw e;
     });
-    app.editor.camera(18, 35);
-  }
-  if (ticks === 30) {
-    app.editor.gpu.exportPng("swatches/desktop-test.png");
-    roundtrip().catch((error) => console.error(String(error)));
-  }
-  if (!done && saved && !app.editor.job && Graphics.pngStatus() === "saved") {
-    const { shape, vertices } = app.editor.model.surface;
-    if (
-      !shape.closed ||
-      shape.width !== 184 ||
-      vertices.length <= 672 ||
-      !shape.bands?.length ||
-      app.editor.model.strokeCount !== 1
-    )
-      throw Error("Opening the project failed to restore the live tube and coat");
-    done = true;
+  } else if (step === 8) {
+    if (!saved || Graphics.pngStatus() !== "saved") return;
+    check(
+      JSON.stringify(lab.save()) === expected && !lab.strokeCount,
+      "Open failed to restore character",
+    );
     File.writeAtomic("smoke.txt", "ok").then(() => Window.close());
   }
-  if (ticks === 600) Window.close();
+  Engine.log("info", "Character smoke " + step);
+  step++;
 });

@@ -1,4 +1,5 @@
 import type { Sheet, Topology, Vec, Vertex } from "../model/sheet.ts";
+import { openShell } from "./catalog.ts";
 import { buildCage, type Cage, type Quad } from "./cage.ts";
 import { clamp } from "../math.ts";
 
@@ -156,7 +157,8 @@ function plan(cage: Cage) {
     pointKey,
     adjacent,
     reflected,
-    apply: (c: Cage) => second.apply(first.apply(c.nodes.map((n) => n.p))),
+    apply: (c: Cage, neutral = false) =>
+      second.apply(first.apply(neutral && c.neutral ? c.neutral : c.nodes.map((n) => n.p))),
   };
 }
 type Plan = ReturnType<typeof plan>;
@@ -267,13 +269,79 @@ export type BodyData = {
   flow: Vec[];
 };
 
+// Pile length weights the comb at shared nodes. Recompute just the
+// affected material frames, including the neighbor across the seam.
+export function patchFlow(previous: BodyData, cage: Cage, update: (k: number, dir: Vec) => void) {
+  const changed = cage.nodes.map(({ flow }, i) => {
+    const old = previous.cage.nodes[i].flow;
+    return flow[0] !== old[0] || flow[1] !== old[1] || flow[2] !== old[2];
+  });
+  const dirty = cage.faces.map((f) => f.corners.some((i) => changed[i]));
+  if (!dirty.includes(true)) return previous.flow;
+  const flow = previous.flow.slice();
+  const { owners, positions } = previous.net;
+  for (let k = 0; k < owners.length; k++) {
+    const p = owners[k];
+    if (!dirty[p]) continue;
+    const c = positions[k];
+    const dir = flowAt(cage, p, (c % 17) / 16, Math.floor(c / 17) / 16);
+    flow[k] = dir;
+    update(k, dir);
+  }
+  return flow;
+}
+function flowAt(cage: Cage, p: number, a: number, b: number): Vec {
+  const dir: Vec = [0, 0, 0];
+  const corners = cage.faces[p].corners;
+  for (let i = 0; i < 4; i++) {
+    const w = (i === 1 || i === 2 ? a : 1 - a) * (i >= 2 ? b : 1 - b);
+    const f = cage.nodes[corners[i]].flow;
+    dir[0] += w * f[0];
+    dir[1] += w * f[1];
+    dir[2] += w * f[2];
+  }
+  return dir;
+}
+
+// Evaluate positions in either the posed or neutral subdivision. The
+// backing must be fitted before neck weights distort the lower skull.
+export function positionAt(points: Vec[], grid: Int32Array, coord: number): Vec {
+  const x = coord % 17,
+    y = Math.floor(coord / 17);
+  const ix = Math.min(3, Math.floor(x / 4)),
+    iy = Math.min(3, Math.floor(y / 4));
+  const m = ix + iy * 5;
+  // Standard level-two vertices already coincide with subdivision points.
+  if (x % 4 === 0 && y % 4 === 0) return points[grid[x / 4 + 5 * (y / 4)]];
+  else {
+    const pos: Vec = [0, 0, 0];
+    const ax = x / 4 - ix,
+      by = y / 4 - iy;
+    for (let i = 0; i < 4; i++) {
+      const right = i === 1 || i === 2,
+        low = i >= 2;
+      const w = (right ? ax : 1 - ax) * (low ? by : 1 - by);
+      const v = points[grid[m + (right ? 1 : 0) + (low ? 5 : 0)]];
+      for (let j = 0; j < 3; j++) pos[j] += v[j] * w;
+    }
+    return pos;
+  }
+}
+
 // Chart coordinates are per corner. A vertex shared by four patches still
 // has one position, one normal and one sculpt displacement.
-export function* characterMeshSteps(shape: Sheet, previous: Topology | undefined, batch: number): Generator<void, Topology> {
+export function* characterMeshSteps(
+  shape: Sheet,
+  previous: Topology | undefined,
+  batch: number,
+): Generator<void, Topology> {
   const last = previous?.body;
   const b = shape.body!;
   const same =
-    last && previous!.shape.body?.parts === b.parts && previous!.shape.body?.family === b.family;
+    last &&
+    previous!.shape.body?.parts === b.parts &&
+    previous!.shape.body?.family === b.family &&
+    openShell(previous!.shape.body) === openShell(b);
   const cage = same ? last.cage : buildCage(b);
   if (batch !== Infinity) yield;
   const mesh = (connected ??= plan(cage));
@@ -301,32 +369,13 @@ export function* characterMeshSteps(shape: Sheet, previous: Topology | undefined
     const a = x / 16,
       b = y / 16;
     if (!reuse) {
-      const grid = mesh.grids[p];
-      const ix = Math.min(3, Math.floor(x / 4)),
-        iy = Math.min(3, Math.floor(y / 4));
-      const m = ix + iy * 5;
-      const pos: Vec = [0, 0, 0],
-        dir: Vec = [0, 0, 0];
-      const corners = cage.faces[p].corners;
-      for (let i = 0; i < 4; i++) {
-        const right = i === 1 || i === 2,
-          low = i >= 2;
-        const ax = x / 4 - ix,
-          by = y / 4 - iy;
-        const w = (right ? ax : 1 - ax) * (low ? by : 1 - by);
-        const t = (right ? a : 1 - a) * (low ? b : 1 - b);
-        const v = points[grid[m + (right ? 1 : 0) + (low ? 5 : 0)]],
-          f = cage.nodes[corners[i]].flow;
-        for (let j = 0; j < 3; j++) {
-          pos[j] += v[j] * w;
-          dir[j] += f[j] * t;
-        }
-      }
-      rest.push(pos);
-      flow.push(dir);
+      rest.push(positionAt(points, mesh.grids[p], coord));
+      flow.push(flowAt(cage, p, a, b));
     }
     const pos = rest[k],
-      d = shape.offsets[keys[k]];
+      delta = shape.offsets[keys[k]];
+    const d =
+      delta && cage.pose && cage.faces[p].part === "head" ? cage.pose.vector(...delta) : delta;
     const u = ((p % atlasWidth) + a) / atlasWidth,
       v = (Math.floor(p / atlasWidth) + b) / atlasHeight;
     vertices.push([

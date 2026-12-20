@@ -6,11 +6,11 @@ import { combine, plush, tint, type Builder } from "./geometry.ts";
 
 // A concave ear. The lining, rim, outer wall and back all meet at the
 // same seam. Short and tall ears use the same bowl with a different loft.
-export function cuppedEars(g: Builder, b: Body) {
+export function cuppedEars(g: Builder, b: Body, lining?: string) {
   const [coat, bib, points] = b.colors;
   const small = b.face.ears === 5;
   const dark = small ? tint(coat, 0.93) : tint(points, 0.852);
-  const inner = small ? "#df744d" : combine(bib, "#e2dad6", 0.42);
+  const inner = lining ?? (small ? "#df744d" : combine(bib, "#e2dad6", 0.42));
   const n = 44,
     m = 26;
   const base = small ? 0.382 : 0.127,
@@ -222,6 +222,7 @@ export function crest(g: Builder, b: Body) {
 // around a shallow center groove. Past the lip the tip turns down, so its
 // underside and side silhouette are continuous with the lining.
 export function tongue(g: Builder, origin: [number, number, number], style: number, width: number) {
+  g.region("tongue");
   const out = style === 4,
     peek = style === 5;
   const [cx, cy, cz] = origin;
@@ -268,6 +269,7 @@ export function tongue(g: Builder, origin: [number, number, number], style: numb
 
 export function longMuzzle(g: Builder, b: Body) {
   foam(g, b);
+  g.region("muzzle");
   const { gap, small, gape } = paddedMuzzle(g, b);
   if (gap > 0.01)
     tongue(

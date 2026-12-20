@@ -1,20 +1,21 @@
+import { faceControls } from "./faceControls.ts";
+import { proportions } from "./proportions.ts";
 import type { Editor } from "../editor/Editor.ts";
 import {
+  channels,
   choices,
-  faceOptions,
-  expressions,
+  dimensionRange,
   familyName,
   labels,
   models,
   option,
   paired,
   parts,
-  type FaceFeature,
   type Part,
 } from "../character/catalog.ts";
 import { clamp } from "../math.ts";
 import type { Widgets } from "./widgets.ts";
-import { accent, bar, ink, mute } from "./paint.ts";
+import { accent, ink, mute } from "./paint.ts";
 import { short } from "./bodyPicker.ts";
 
 export function finishScroll(a: Editor, w: Widgets, y: number, top = 151) {
@@ -42,16 +43,16 @@ export function anatomyTabs(a: Editor, w: Widgets) {
   const x = a.panelX,
     width = a.panel - x - 22;
   const labels = a.characters.suit
-    ? ["Parts", "Face", "Sculpt", "Extras"]
-    : ["Parts", "Sculpt", "Extras"];
-  const ids = a.characters.suit ? [0, 1, 2, 3] : [0, 2, 3];
+    ? ["Parts", "Shape", "Face", "Sculpt", "Extras"]
+    : ["Parts", "Shape", "Sculpt", "Extras"];
+  const ids = a.characters.suit ? [0, 4, 1, 2, 3] : [0, 4, 2, 3];
   const size = width / labels.length;
   for (const [i, name] of labels.entries()) {
     const id = ids[i],
       left = x + i * size;
     const hot = w.hit(left, 104, size, 40, () => a.setSection(id));
     const on = id === a.section;
-    w.text(name, left + size * 0.5, 124, 14, on || hot ? ink : mute, on, 0.5);
+    w.text(name, left + size * 0.5, 124, width < 310 ? 12 : 14, on || hot ? ink : mute, on, 0.5);
     if (on) {
       w.box(left + 8, 138, size - 16, 9, accent, 5, 0, 0.08);
       w.box(left + 9, 142, size - 18, 2.5, accent, 2);
@@ -86,6 +87,7 @@ export function components(a: Editor, w: Widgets) {
     button(end - n, py, n, 25, "›", index < count - 1 ? () => set(index + 1) : null, "plain", 18);
     y += 31;
   };
+  if (a.section === 4) return finishScroll(a, w, proportions(a, w, x, y, width));
   if (!a.section) {
     title("Body parts", "Or click the model");
     const names = parts.map((p) => labels[p]);
@@ -174,8 +176,8 @@ export function components(a: Editor, w: Widgets) {
           width,
           name,
           n * q,
-          mm ? 0 : Math.ceil(base[field] * 0.65 * q),
-          mm ? 120 : Math.floor(base[field] * 1.4 * q),
+          mm ? 0 : Math.round(dimensionRange(base[field])[0] * q),
+          mm ? 120 : Math.round(dimensionRange(base[field])[1] * q),
           (v) => c.update({ [field]: v / q }),
           units,
           true,
@@ -186,7 +188,207 @@ export function components(a: Editor, w: Widgets) {
       range("width", "Width");
       range("length", c.part === "head" || c.part === "chest" ? "Height" : "Length");
       range("pile", "Fur length");
-      button(x, y, width, 26, "Reset proportions", () => c.choose(c.selection.style), "plain", 12);
+      rule();
+      title("Fabric", "Below brush paint");
+      y +=
+        grid(
+          x,
+          y,
+          width,
+          26,
+          ["Pattern", ...channels],
+          3,
+          (c.selection.fabricColor ?? -1) + 1,
+          (i) => c.update({ fabricColor: i === 0 ? undefined : i - 1 }),
+          4,
+        ) + 6;
+      const q = actual.paw;
+      if (q) {
+        const fan = q.kind === "fan",
+          hoof = q.kind === "split";
+        const update = (patch: NonNullable<typeof c.selection.paw>) =>
+          c.update({ paw: { ...c.selection.paw, ...patch } });
+        rule();
+        title(
+          fan ? "Fan" : hoof ? "Hoof" : c.part === "foot" ? "Toes" : "Fingers",
+          c.link ? "Both sides" : "One side",
+        );
+        if (q.kind) {
+          slider(
+            x,
+            y,
+            width,
+            fan ? "Feathers" : hoof ? "Lobes" : "Digits",
+            q.digits ?? 3,
+            2,
+            hoof ? 4 : 7,
+            (v) => update({ digits: v }),
+            "",
+            true,
+          );
+          y += 30;
+          slider(
+            x,
+            y,
+            width,
+            "Spread",
+            q.spread ?? 100,
+            50,
+            175,
+            (v) => update({ spread: v }),
+            "%",
+            true,
+          );
+          y += 30;
+          if (!fan && !hoof) {
+            slider(
+              x,
+              y,
+              width,
+              "Pads",
+              q.pads ?? 100,
+              0,
+              145,
+              (v) => update({ pads: v }),
+              "%",
+              true,
+            );
+            y += 30;
+          }
+        }
+        if (!fan && !hoof) {
+          if (c.part === "hand") {
+            slider(
+              x,
+              y,
+              width,
+              "Finger curl",
+              Math.round((q.curl ?? (q.kind ? 0.48 : 1)) * 100),
+              0,
+              160,
+              (v) => update({ curl: v / 100 }),
+              "%",
+              true,
+            );
+            y += 30;
+          }
+          if (q.kind) {
+            const n = q.digits ?? 3,
+              i = Math.min(n - 1, c.finger);
+            y +=
+              grid(
+                x,
+                y,
+                width,
+                25,
+                Array.from({ length: n }, (_, i) => String(i + 1)),
+                n,
+                i,
+                (j) => (c.finger = j),
+                3,
+              ) + 4;
+            const label = (c.part === "foot" ? "Toe " : "Finger ") + (i + 1);
+            slider(
+              x,
+              y,
+              width,
+              label + " length",
+              q.lengths?.[i] ?? 100,
+              65,
+              155,
+              (v) => {
+                const lengths = Array.from(
+                  { length: Math.max(n, q.lengths?.length ?? 0) },
+                  (_, j) => (j === i ? v : (q.lengths?.[j] ?? 100)),
+                );
+                update({ lengths: lengths.some((v) => v !== 100) ? lengths : undefined });
+              },
+              "%",
+              true,
+            );
+            y += 30;
+            if (c.part === "hand") {
+              slider(
+                x,
+                y,
+                width,
+                label + " curl offset",
+                Math.round(100 * (q.curls?.[i] ?? 0)),
+                -160,
+                160,
+                (v) => {
+                  const curls = Array.from({ length: Math.max(n, q.curls?.length ?? 0) }, (_, j) =>
+                    j === i ? v / 100 : (q.curls?.[j] ?? 0),
+                  );
+                  update({ curls: curls.some(Boolean) ? curls : undefined });
+                },
+                "%",
+                true,
+              );
+              y += 30;
+            }
+            if (q.pads !== 0) {
+              color(x, y, width, "Pad color", q.padColor ?? b.colors[4], (v) =>
+                update({ padColor: v }),
+              );
+              y += 34;
+              if (q.padColor) {
+                button(
+                  x,
+                  y,
+                  width,
+                  25,
+                  "Match palette",
+                  () => update({ padColor: undefined }),
+                  "plain",
+                  12,
+                );
+                y += 30;
+              }
+            }
+          }
+          slider(
+            x,
+            y,
+            width,
+            "Claw length",
+            q.clawMm,
+            0,
+            60,
+            (v) => update({ clawMm: v }),
+            " mm",
+            true,
+          );
+          y += 30;
+        }
+        if ((!fan && q.clawMm) || hoof) {
+          color(x, y, width, hoof ? "Horn" : "Claws", q.claw, (v) => update({ claw: v }));
+          y += 34;
+        }
+        title("Tip color", "Follows the palette");
+        y +=
+          grid(
+            x,
+            y,
+            width,
+            26,
+            [hoof ? "Horn" : "Match", ...channels],
+            3,
+            (q.contrast ?? -1) + 1,
+            (i) => update({ contrast: i - 1 }),
+            4,
+          ) + 6;
+      }
+      button(
+        x,
+        y,
+        width,
+        26,
+        q ? "Reset part" : "Reset proportions",
+        () => c.choose(c.selection.style),
+        "plain",
+        12,
+      );
       y += 34;
     }
     rule();
@@ -214,80 +416,57 @@ export function components(a: Editor, w: Widgets) {
       12,
     );
   } else if (a.section === 1) {
-    title("Expression", "Fixed suit head");
-    y += grid(
-      x,
-      y,
-      width,
-      29,
-      expressions,
-      width < 305 ? 3 : 4,
-      b.face.expression,
-      (i) => c.face({ expression: i }),
-      4,
-    );
-    rule();
-    const names = {
-      ears: "Ears",
-      eyes: "Eyes",
-      brows: "Eyebrows",
-      muzzle: "Muzzle",
-      nose: "Nose",
-      mouth: "Mouth",
-      fringe: "Forelock",
-      cheeks: "Cheeks",
-    };
-    const keys = [
-      "eyes",
-      "brows",
-      "muzzle",
-      "nose",
-      "mouth",
-      "ears",
-      "cheeks",
-      "fringe",
-    ] as FaceFeature[];
-    for (const key of keys) {
-      const options = faceOptions[key],
-        now = b.face[key];
-      text(names[key], x + 1, y + 16, 13, mute);
-      const shift = (delta: number) =>
-        c.face({ [key]: (now + delta + options.length) % options.length });
-      box(x + 84, y, width - 84, 33, bar, 6, 0, 0.72);
-      button(x + 85, y + 1, 32, 31, "‹", () => shift(-1), "plain", 19);
-      button(end - 33, y + 1, 32, 31, "›", () => shift(1), "plain", 19);
-      button(x + 119, y + 1, width - 154, 31, options[now], () => shift(1), "plain", 12.5);
-      y += 40;
-      if (key === "eyes") {
-        color(x + 1, y, width - 1, "Iris color", b.face.iris, (v) => c.face({ iris: v }));
-        y += 40;
-      }
-    }
-    if (option("head", b.parts.head.style).pattern) {
-      for (const [key, label] of [
-        ["cheekDepth", "Cheeks Z"],
-        ["muzzleDepth", "Snout depth"],
-        ["muzzleWidth", "Snout width"],
-      ] as const) {
-        w.slider(
+    y = faceControls(a, w, x, y, width);
+  } else {
+    title("Add an attachment", c.placing ? "Click to place" : "Pin to the surface");
+    const sections = [
+      ["Bow", "Bell", "Glasses", "Beads", "Ring", "Blossom", "Heart", "Moon", "Star"],
+      [
+        "Antler",
+        "Branch",
+        "Horn",
+        "Spiral",
+        "Sweep",
+        "Spur",
+        "Rod",
+        "Feelers",
+        "Antenna",
+        "Sprout",
+        "Tuft",
+      ],
+      ["Fan", "Feather", "Fin", "Fluke", "Sickle", "Fork", "Wing", "Vaned", "Sail"],
+      ["Flare", "Plate", "Port", "Spine", "Ridge"],
+    ];
+    const all = [...models.values()].sort((a, b) => (a.id < b.id ? -1 : 1));
+    const groups = ["Details", "Crown", "Wings", "Shell", "Other"]
+      .map((label, i) => ({
+        label,
+        items: all.filter((m) =>
+          i === 4
+            ? !sections.some((g) => g.includes(m.shape ?? ""))
+            : sections[i].includes(m.shape ?? ""),
+        ),
+      }))
+      .filter((group) => group.items.length);
+    c.accessoryGroup = Math.min(c.accessoryGroup, Math.max(0, groups.length - 1));
+    if (groups.length > 1)
+      y +=
+        grid(
           x,
           y,
           width,
-          label,
-          b.face[key] ?? 0,
-          -35,
-          35,
-          (v) => c.face({ [key]: v }),
-          " mm",
-          true,
-        );
-        y += 32;
-      }
-    }
-    y = wrap("Pick a mood first. Each feature can be changed separately.", x, y + 8, width, 12);
-  } else {
-    title("Add an attachment", c.placing ? "Click to place" : "Pin to the surface");
-    const options = [...models.values()].sort((a, b) => (a.id < b.id ? -1 : 1));
+          26,
+          groups.map((s) => s.label),
+          Math.min(4, groups.length),
+          c.accessoryGroup,
+          (i) => {
+            c.accessoryGroup = i;
+            c.cancel();
+            a.scroll = 0;
+          },
+          4,
+        ) + 5;
+    const options = groups[c.accessoryGroup]?.items ?? [];
     if (options.length)
       y += grid(
         x,
@@ -319,7 +498,8 @@ export function components(a: Editor, w: Widgets) {
       const index = clamp(c.item, 0, b.attachments.length - 1);
       c.item = index;
       const t = c.accessory!;
-      const label = models.get(t.kind)!.name;
+      const selected = models.get(t.kind)!;
+      const label = selected.name;
       button(
         x,
         y,
@@ -372,6 +552,15 @@ export function components(a: Editor, w: Widgets) {
       button(x + bw + 6, y, bw, 28, "Flip", () => c.adjust({ flip: !t.flip }), t.flip ? "on" : "");
       button(end - bw, y, bw, 28, "Remove", () => c.remove());
       y += 38;
+      check(x, y, width - 110, "Mirror pair", !!t.pair, (v) => c.adjust({ pair: v }));
+      button(end - 98, y, 98, 25, "Duplicate", () => {
+        const copy = { ...t, pair: false };
+        if (!c.edit({ attachments: [...b.attachments, copy] })) return;
+        c.item = b.attachments.length;
+        c.moving = true;
+        c.placing = "";
+      });
+      y += 32;
       slider(x, y, width, "Size", t.size, 1, 70, (v) => c.adjust({ size: v }), " cm", true);
       y += 30;
       slider(x, y, width, "Rotation", t.roll, -180, 180, (v) => c.adjust({ roll: v }), "°", true);
@@ -389,8 +578,133 @@ export function components(a: Editor, w: Widgets) {
         true,
       );
       y += 30;
+      check(x, y, width, "Align to body axes", !!t.upright, (v) => c.adjust({ upright: v }));
+      y += 30;
+      for (const [key, label] of [
+        ["pitch", "Tilt"],
+        ["yaw", "Turn"],
+        ["width", "Width"],
+        ["height", "Height"],
+        ["depth", "Depth"],
+      ] as const) {
+        const angle = key === "pitch" || key === "yaw";
+        slider(
+          x,
+          y,
+          width,
+          label,
+          t[key] ?? (angle ? 0 : 100),
+          angle ? -180 : 20,
+          angle ? 180 : 225,
+          (v) => c.adjust({ [key]: v }),
+          angle ? "°" : "%",
+          true,
+        );
+        y += 30;
+      }
+      const art = selected.shape ?? "";
+      if (
+        [
+          "Antenna",
+          "Feelers",
+          "Fan",
+          "Fin",
+          "Spiral",
+          "Beads",
+          "Glasses",
+          "Port",
+          "Plate",
+          "Flare",
+          "Sail",
+          "Spine",
+          "Sweep",
+          "Spur",
+          "Fluke",
+          "Ridge",
+          "Rod",
+          "Vaned",
+          "Sickle",
+          "Fork",
+          "Branch",
+          "Ring",
+        ].includes(art)
+      ) {
+        slider(
+          x,
+          y,
+          width,
+          art === "Port"
+            ? "Symbol"
+            : art === "Glasses"
+              ? "Squareness"
+              : art === "Ring"
+                ? "Gauge"
+                : art === "Spiral"
+                  ? "Curl"
+                  : "Bend",
+          t.bend ?? 0,
+          -100,
+          100,
+          (v) => c.adjust({ bend: v }),
+          "%",
+          true,
+        );
+        y += 30;
+      }
       color(x, y, width, "Tint", t.color, (v) => c.adjust({ color: v }));
-      y += 40;
+      y += 35;
+      if (
+        [
+          "Antenna",
+          "Feelers",
+          "Fan",
+          "Fin",
+          "Spiral",
+          "Beads",
+          "Glasses",
+          "Port",
+          "Plate",
+          "Flare",
+          "Sail",
+          "Spine",
+          "Sweep",
+          "Spur",
+          "Fluke",
+          "Ridge",
+          "Rod",
+          "Vaned",
+          "Sickle",
+          "Fork",
+          "Branch",
+        ].includes(art)
+      ) {
+        color(x, y, width, "Trim", t.trim ?? t.color, (v) => c.adjust({ trim: v }));
+        y += 34;
+      }
+      button(
+        x,
+        y,
+        width,
+        26,
+        "Reset shape and color",
+        () =>
+          c.adjust({
+            size: selected.size,
+            color: selected.color,
+            roll: 0,
+            flip: false,
+            lift: 0,
+            width: undefined,
+            height: undefined,
+            depth: undefined,
+            yaw: undefined,
+            pitch: undefined,
+            bend: undefined,
+            trim: undefined,
+          }),
+        "plain",
+      );
+      y += 35;
     } else y = wrap("Pick an item above, then click where it belongs.", x, y + 8, width, 12);
   }
   finishScroll(a, w, y);

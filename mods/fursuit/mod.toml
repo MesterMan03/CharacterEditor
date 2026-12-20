@@ -1,3 +1,6 @@
+[assets]
+root = "assets"
+
 [mod]
 id = "fursuit"
 name = "Fursuit Studio Collection"

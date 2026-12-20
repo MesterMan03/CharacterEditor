@@ -182,9 +182,17 @@ export function bodyPicker(a: Editor, w: Widgets) {
     cell = (width - gap * 2) / 3;
   const n = Math.max(1, Math.ceil(families.length / 3));
   d.page = Math.min(d.page, n - 1);
-  text("Select your body type", mid, 82, 30, ink, true, 0.5);
   text(
-    "Start with a silhouette, then mix parts from any collection.",
+    families.length === 1 ? "Create a character" : "Select your body type",
+    mid,
+    82,
+    30,
+    ink,
+    true,
+    0.5,
+  );
+  text(
+    "Start with a base, try a finished example or open a saved project.",
     mid,
     119,
     14,
@@ -192,7 +200,7 @@ export function bodyPicker(a: Editor, w: Widgets) {
     false,
     0.5,
   );
-  button(x + width - 34, 62, 34, 34, "×", () => a.close(), "plain", 23);
+  if (a.body) button(x + width - 34, 62, 34, 34, "×", () => a.close(), "plain", 23);
   const row = families.slice(d.page * 3, d.page * 3 + 3);
   for (const [i, f] of row.entries()) {
     const def = bodyTypes.get(f)!;
@@ -233,7 +241,7 @@ export function bodyPicker(a: Editor, w: Widgets) {
   if (!row.length) {
     box(x, 193, width, 253, bar, 16);
     text("No body types loaded", mid, 289, 21, ink, true, 0.5);
-    text("Enable a character mod or open a single sheet below.", mid, 327, 14, mute, false, 0.5);
+    text("Enable a character collection in the project to start.", mid, 327, 14, mute, false, 0.5);
   }
   if (n > 1) {
     button(mid - 78, 129, 32, 24, "‹", d.page ? () => d.page-- : null, "plain", 17);
@@ -270,6 +278,5 @@ export function bodyPicker(a: Editor, w: Widgets) {
     }
   }
   box(x, 602, width, 1, mute, 0, 0, 0.16);
-  button(x, 623, 136, 36, "Single sheet", () => a.modal("Coat preset"));
   button(x + width - 156, 623, 156, 36, "Open project", () => a.files("Open"), "solid");
 }

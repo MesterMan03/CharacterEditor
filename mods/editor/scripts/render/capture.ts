@@ -5,6 +5,7 @@ import { Graphics as G } from "@whatever-engine/api";
 import { type allocateCoat, coatDraws, coatShadows, ribbonPipeline, shadowSize } from "@mods/fur";
 import type { View } from "./view.ts";
 import { mainUniforms } from "./frame.ts";
+import { printSteps } from "./printDetail.ts";
 import type { Options } from "./renderer.ts";
 function sheet() {
   const vertices: number[] = [];
@@ -52,7 +53,7 @@ export function createCapture(lab: Swatch, gpu: ReturnType<typeof allocateCoat>,
   });
   const floor = meshDraw("floorShade", 36, 6),
     base = meshDraw("backing", 0, 36);
-  const photoFrame = buffer(208);
+  const photoFrame = buffer(240);
   const meshDepth = G.createRenderTarget({ width: 1024, height: 1024, format: "depth32float" });
   const positions = buffer((24576 + 2 * 65536) * 32);
   const indices = buffer(3 * 393216 * 4);
@@ -127,7 +128,8 @@ export function createCapture(lab: Swatch, gpu: ReturnType<typeof allocateCoat>,
     capturing = false,
   ) {
     const tiles = crowd > 0;
-    const { n, steps, visibleGuides, copies } = view;
+    const { n, visibleGuides, copies } = view;
+    let steps = view.steps;
     const shadowSteps = Math.min(
       reference ? steps : Math.min(steps, preview ? 3 : quality === 2 ? 6 : 4),
       Math.floor((16 << 20) / (2 * Math.max(1, n))) - 1,
@@ -184,8 +186,25 @@ export function createCapture(lab: Swatch, gpu: ReturnType<typeof allocateCoat>,
           0,
           ...u.point,
           ...u.spots,
+          u.span,
+          u.scaleLen * 1000,
+          u.density,
+          u.solo,
+          u.inspectMm,
+          lab.scene.diameterUm / 3980,
+          u.taper,
+          lab.scene.bundle * 0.01,
         ]),
       );
+    }
+
+    const details = printed && body && !mode ? gpu.printPile(photoFrame, u.span, meshDepth) : [];
+    if (printed && !mode) {
+      const reserved = details.reduce(
+        (count, draw) => count + (draw.vertexCount ?? 0) * (draw.instanceCount ?? 1),
+        object.indices!.count,
+      );
+      steps = printSteps(visibleGuides, copies, steps, reserved);
     }
 
     const nextDepth = [+!!body, ...u.key, gpu.sheet[1]].join();
@@ -255,7 +274,7 @@ export function createCapture(lab: Swatch, gpu: ReturnType<typeof allocateCoat>,
       copies,
       view.densityCopies ** -0.32,
       view.guides,
-      view.segments,
+      Math.min(view.segments, steps),
       view.densityCopies,
       n,
       ...gpu.sheet,
@@ -278,8 +297,7 @@ export function createCapture(lab: Swatch, gpu: ReturnType<typeof allocateCoat>,
     }
     if (resized || shape !== shapeKey || shapeChanged) {
       const draws: G.Draw[] = tiles ? [base] : printed ? [object] : [floor, base];
-      if (printed && body && !mode && !view.isolate)
-        draws.push(...gpu.printPile(photoFrame, u.span, meshDepth));
+      draws.push(...details);
       if (!mode)
         draws.push(
           ...coatDraws(

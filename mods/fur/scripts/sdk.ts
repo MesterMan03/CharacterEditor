@@ -29,12 +29,131 @@ export type MaskPlacement = {
   height: number;
   angle?: number;
 };
+/** Digit count excludes the thumb. Spread and pad size are percentages.
+ * Contrast is an index in the current palette, or -1 to inherit the sleeve. */
+export type PawFit = {
+  digits?: number;
+  /** Finger flexion from 0 (open) to 1.6 (cupped). */
+  curl?: number;
+  /** Per-finger offsets from the shared curl, starting next to the thumb. */
+  curls?: number[];
+  /** Finger or toe lengths in percent of the original cut. */
+  lengths?: number[];
+  /** Leave unset to follow the fifth palette color. */
+  padColor?: string;
+  spread?: number;
+  pads?: number;
+  clawMm?: number;
+  contrast?: number;
+  claw?: string;
+};
+export type PatternFit = {
+  bib?: number;
+  socks?: number;
+  scale?: number;
+  tail?: "match" | "solid" | "tip" | "bands" | "rings" | "dip" | "folds" | "brush";
+};
+export type BodySelection = {
+  /** Optional solid fabric palette slot below brush paint. */
+  fabricColor?: number;
+  paw?: PawFit;
+  style: string;
+  width?: number;
+  depth?: number;
+  length?: number;
+  pile?: number;
+  /** Local cross-section adjustment in percent, centered at peak % of the segment. */
+  volume?: number;
+  peak?: number;
+  /** Degrees from the starting pose, for arms and tails. */
+  angle?: number;
+  swing?: number;
+  /** Gravity along the tail, in percent. Keep its tip above the soles. */
+  drape?: number;
+  /** Shoulder, elbow or wrist flexion, plus wrist or foot yaw, in degrees. */
+  pitch?: number;
+  turn?: number;
+};
+/** Head inserts share the same controls as procedural face parts. Distances
+ * are millimetres. Paired X and roll point outwards on each side. */
+export type FaceRegion =
+  | "visor"
+  | "eyes"
+  | "brows"
+  | "ears"
+  | "cheeks"
+  | "muzzle"
+  | "nose"
+  | "mouth"
+  | "tongue"
+  | "fringe"
+  | "crown"
+  | "ruff"
+  | "forehead"
+  | "teeth"
+  | "whiskers";
+export type FaceFit = {
+  width?: number;
+  height?: number;
+  depth?: number;
+  x?: number;
+  y?: number;
+  z?: number;
+  roll?: number;
+  pitch?: number;
+  yaw?: number;
+  taper?: number;
+  curve?: number;
+  color?: string;
+  /** Foam relief above the underlying skull in millimetres. */
+  padding?: number;
+  /** Preserve the original cut when trying another starting coat. */
+  pile?: number;
+  shortPile?: number;
+  barePile?: number;
+  flow?: "pattern" | "down" | "out" | "up" | "back";
+  /** Display cell pitch in mm. */
+  pixel?: number;
+  hood?: number;
+  lid?: number;
+  slant?: number;
+  pupil?: number;
+  slit?: number;
+  lashes?: number;
+  lash?: number;
+  irisSize?: number;
+  gazeX?: number;
+  gazeY?: number;
+  /** Optional independent style on a paired feature. */
+  form?: number;
+  /** Ear flexion and the point where it starts. */
+  fold?: number;
+  hinge?: number;
+  inner?: string;
+  /** Color and placement of a contrasting fabric inset. */
+  patch?: string;
+  coverage?: number;
+};
+export type FaceAdjustments = {
+  teeth?: number;
+  whiskers?: number;
+  forehead?: number;
+  visor?: number;
+  fit?: Partial<Record<FaceRegion, FaceFit>>;
+  left?: Partial<Record<FaceRegion, FaceFit>>;
+  right?: Partial<Record<FaceRegion, FaceFit>>;
+  fur?: "pattern" | "short" | "bare";
+};
 export type BodyPreset = {
+  /** Optional local asset stem under assets/previews. */
+  portrait?: string;
+  description?: string;
+  /** A complete editable character file for a starter with sculpt or grooming. */
+  project?: string;
   id: string;
   name: string;
-  parts?: Partial<
-    Record<BodySlot, { style: string; width?: number; length?: number; pile?: number }>
-  >;
+  parts?: Partial<Record<BodySlot, BodySelection>>;
+  markingFit?: PatternFit;
   colors?: BodyColors;
   marking?: number;
   stamps?: MaskPlacement[];
@@ -43,14 +162,23 @@ export type BodyPreset = {
       "ears" | "eyes" | "brows" | "muzzle" | "nose" | "mouth" | "fringe" | "cheeks" | "expression",
       number
     >
-  > & { iris?: string };
+  > &
+    FaceAdjustments & {
+      iris?: string;
+      cheekDepth?: number;
+      muzzleDepth?: number;
+      muzzleWidth?: number;
+    };
 };
 export type BodyTypeDefinition = {
+  portrait?: string;
   id: string;
   name: string;
   description: string;
   base: BodyBase;
   order?: number;
+  /** Reusable base proportions before any named example is chosen. */
+  starter?: BodyPreset;
   examples?: BodyPreset[];
   /** Coordinated sets of coat, bib, points, accent and pad colors for Shuffle. */
   palettes?: BodyColors[];
@@ -115,9 +243,12 @@ export type BodyComponent = {
   sections?: [at: number, width: number, depth: number, lateralCm: number, forwardCm: number][];
   texture?: string;
   pattern?: SuitPattern;
-  /** Cuffed, curled mitt or four-toed slipper. Contrast is the palette
-   * index for fingertips. Omit it for solid feet or hands. */
-  paw?: { claw: string; clawMm: number; contrast?: number; curl?: number };
+  /** Omit kind for the fitted, curled mitt or four-toed slipper. */
+  paw?: PawFit & {
+    kind?: "round" | "tapered" | "split" | "fan" | "web";
+    claw: string;
+    clawMm: number;
+  };
   /** Optional xyz cage offsets per control in thousandths of the part's
    * width, length and depth. Mirrored parts use the positive-X order.
    * Shared edge controls are blended with the neighbouring pattern.
@@ -163,7 +294,29 @@ export type BodyAttachment = {
     | "Sprout"
     | "Tuft"
     | "Moon"
-    | "Feather";
+    | "Feather"
+    | "Spiral"
+    | "Antenna"
+    | "Feelers"
+    | "Fan"
+    | "Fin"
+    | "Glasses"
+    | "Beads"
+    | "Ring"
+    | "Port"
+    | "Plate"
+    | "Flare"
+    | "Sail"
+    | "Spine"
+    | "Sweep"
+    | "Spur"
+    | "Fluke"
+    | "Ridge"
+    | "Rod"
+    | "Vaned"
+    | "Sickle"
+    | "Fork"
+    | "Branch";
   /** Local xyz in units of size. +Y up, +Z away from the surface. Face color is optional. */
   vertices?: [number, number, number][];
   triangles?: [number, number, number, string?][];
@@ -628,13 +781,13 @@ function detailPile(transform: G.Buffer) {
     depthCompare: "less-equal",
   });
   const pass = G.createRenderPass({ draws: [] });
-  const frame = G.createBuffer({ size: 16 });
+  const frame = G.createBuffer({ size: 32 });
   let print: G.Pipeline | undefined;
   let stream: G.Buffer | undefined,
     capacity = 0,
     area = 0,
     previous = 0,
-    scale = 0;
+    scale = "";
   let detailed = 0,
     previousDetail = 0;
   function set(input: PileData) {
@@ -644,7 +797,7 @@ function detailPile(transform: G.Buffer) {
     if (
       !Number.isInteger(words) ||
       words < 49152 ||
-      words > 2 * 49152 + 131072 * 49 ||
+      words > 2 * 49152 + 131072 * 8 + 65536 * (4 * 41 + 3) ||
       !(detailed >= 0 && detailed <= 1) ||
       (detailed > 0 && words < 98304) ||
       !(input.area > 0) ||
@@ -674,14 +827,16 @@ function detailPile(transform: G.Buffer) {
     const split = Math.round(n * detailed);
     return [
       { firstVertex: 0, vertexCount: 3, instanceCount: n - split },
-      { firstVertex: 3, vertexCount: 45, instanceCount: split },
+      { firstVertex: 3, vertexCount: 48, instanceCount: split },
     ].filter((b) => b.instanceCount);
   }
-  function update(span: number) {
+  function update(span: number, params: number[] = []) {
     const n = count(span);
-    if (n && span !== scale) {
-      scale = span;
-      frame.write(new Float32Array([span, 0, 0, 0]));
+    const values = [span, ...params];
+    const key = values.join();
+    if (n && key !== scale) {
+      scale = key;
+      frame.write(new Float32Array(values));
     }
     if (n !== previous || previousDetail !== detailed) {
       pass.setDraws(
@@ -884,7 +1039,17 @@ export function allocateCoat(count: number, capacity = count, maxVertices = 0, p
     } = options;
     if (visibleGuides > n || n > capacity || n < 1 || !Number.isInteger(n))
       throw Error("Invalid guide prefix");
-    if (piled) pile!.update(solo ? 0 : span);
+    const d = dimensions(m, count);
+    if (piled)
+      pile!.update(span, [
+        d.scale * 1000,
+        d.density,
+        solo,
+        options.inspectMm ?? 0,
+        d.width / 0.00398,
+        d.taper,
+        (m.bundle ?? 0) * 0.01,
+      ]);
     const axes = basis(pose.rotation);
     const matrix = [
       ...axes.flatMap((a, i) => [...a.map((x) => x * pose.scale[i]), 0]),
@@ -902,7 +1067,6 @@ export function allocateCoat(count: number, capacity = count, maxVertices = 0, p
     const right = unit(cross(Math.abs(key[1]) > 0.999 ? [1, 0, 0] : [0, 1, 0], key));
     const up = cross(key, right);
     prepareSurface(m, revision);
-    const d = dimensions(m, count);
     const length = d.scale,
       width = d.width * widthScale;
     const segments = 4;

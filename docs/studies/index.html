@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Fursuit studies · Character Editor</title>
+<link rel="stylesheet" href="gallery.css">
+</head><body>
+<main>
+<header><div class="brand"><b aria-hidden="true">///</b> Character Editor</div>
+<nav aria-label="Collection"><button id="suits">Fursuit studies</button><button id="shape">Body builds</button><button id="hair">Face grooming</button></nav>
+</header>
+<section class="hero" aria-labelledby="name">
+<div class="studio"><button id="zoom" class="corner">Enlarge ↗</button><img id="image" alt="Selected fursuit"></div>
+<aside>
+<div class="row"><span id="counter" class="eyebrow"></span><div class="arrange"><button id="prev" aria-label="Previous project">←</button><button id="next" aria-label="Next project">→</button></div></div>
+<h1 id="name" aria-live="polite"></h1>
+<div id="caption"><span id="species"></span><ul class="dots" aria-label="Palette"></ul></div>
+<p id="detail"></p>
+<div class="tags"></div>
+<div id="views"><div class="legend">Camera</div><div class="tabs" role="group" aria-label="Camera views"></div></div>
+<a id="file" download>Download editable project <span aria-hidden="true">↓</span></a>
+<p id="credit"></p>
+</aside>
+</section>
+<section class="list"><div class="row"><h2 id="heading">All studies</h2><small class="legend">← → &nbsp; Change project</small></div>
+<div class="cards"></div></section>
+<footer><p>These are native renders of saved projects. Click an example in Character Editor to start editing. On Windows, place a downloaded JSON file in <code>%LOCALAPPDATA%&#92;Whatever&#92;character_editor&#92;editor&#92;swatches</code> and choose Open.</p>
+<p>The studies interpret construction, markings and silhouettes from the linked makers. Their photographs and original designs belong to their creators.</p></footer>
+</main>
+<dialog id="large"><button aria-label="Close">×</button><img alt="Enlarged render"></dialog>
+<script src="looks.js"></script>
+<script src="gallery.js"></script>
+</body></html>

@@ -1,6 +1,7 @@
+import { isContinuous, trimRate, coverageRate } from "../model/brush.ts";
 import { colorPages } from "./colors.ts";
 import { finishScroll } from "./components.ts";
-import { textures } from "../character/catalog.ts";
+import { regions, textures } from "../character/catalog.ts";
 import { short } from "./bodyPicker.ts";
 import type { Widgets } from "./widgets.ts";
 import type { Editor } from "../editor/Editor.ts";
@@ -179,6 +180,22 @@ export function inspector(a: Editor, w: Widgets) {
     y += 33;
   }
   if (tab < 2) {
+    if (p.faceMask) {
+      const side = p.faceSide === 1 ? "Left " : p.faceSide === -1 ? "Right " : "";
+      button(
+        x,
+        y,
+        width,
+        29,
+        side + (p.faceMask === "head" ? "Head" : regions[p.faceMask]) + " only   ·   Clear mask ×",
+        () => {
+          delete p.faceMask;
+          delete p.faceSide;
+        },
+        "on",
+      );
+      y += 34;
+    }
     const pattern = tab === 1 && p.pattern ? textures.get(p.pattern) : undefined;
     if (pattern) {
       button(
@@ -215,7 +232,31 @@ export function inspector(a: Editor, w: Widgets) {
     );
     hint(tab ? ctools[p.dye] : gtools[p.groom]);
     if (!tab) {
-      if (["Cut", "Grow"].includes(a.tool)) range(p, "clip", "Target cut", 1, 450, " mm");
+      if (isContinuous(a.tool)) {
+        const tool = a.tool;
+        const length = tool === "Cut" || tool === "Grow";
+        const down = tool === "Cut" || tool === "Thin";
+        const key =
+          tool === "Cut"
+            ? "clip"
+            : tool === "Grow"
+              ? "growLimit"
+              : tool === "Thin"
+                ? "thinLimit"
+                : "thickenLimit";
+        slider(
+          x,
+          y,
+          width,
+          down ? "Minimum" : "Maximum",
+          p[key] ?? (down ? 0 : length ? 80 : 100),
+          tool === "Grow" ? 1 : 0,
+          length ? 450 : 100,
+          (v) => (p[key] = v),
+          length ? " mm" : "%",
+        );
+        y += 29;
+      }
       if (a.tool === "Tuft") {
         slider(x, y, width, "Length", p.tuftLength ?? 80, 3, 300, (v) => (p.tuftLength = v), " mm");
         y += 29;
@@ -275,20 +316,18 @@ export function inspector(a: Editor, w: Widgets) {
       }
     }
     if (!tab || p.dye !== "Sample") {
-      heading("Brush", "Visible fibers");
-      range(b, "size", "Radius", 1, 45, " cm");
-      range(b, "strength", "Strength", 1, 100);
-      if (!pattern) range(b, "hard", "Hardness", 0, 100);
+      const flow = isContinuous(a.tool);
+      const length = a.tool === "Cut" || a.tool === "Grow";
+      const speed = length
+        ? ((trimRate * b.strength) / 100).toFixed(1) + " mm/s"
+        : (coverageRate * b.strength).toFixed(1) + "%/s";
+      heading("Brush", flow ? speed + " at center" : "Visible fibers");
+      w.radius(x, y, width, b);
+      y += 29;
+      range(b, "strength", flow ? "Speed" : "Strength", 1, 100);
+      if (!pattern) y = w.falloffControl(x, y, width, b);
       check(x, y, 86, "Mirror X", b.mirrorX, (v) => (b.mirrorX = v));
-      if (!a.body) check(x + 86, y, 85, "Mirror Z", b.mirrorY, (v) => (b.mirrorY = v));
-      check(
-        x + (a.body ? width * 0.5 : 171),
-        y,
-        100,
-        "Pressure",
-        b.pressure,
-        (v) => (b.pressure = v),
-      );
+      check(x + width * 0.5, y, 100, "Pressure", b.pressure, (v) => (b.pressure = v));
       y += 28;
     }
     heading("Inspect fibers");
@@ -357,30 +396,7 @@ export function inspector(a: Editor, w: Widgets) {
       a.setDetail(a.aggressive, 2 ** i),
     );
     heading("Distance LOD");
-    if (!a.deformed) {
-      y += grid(x, y, width, 28, ["Strands", "Aggressive"], 2, +a.aggressive, (i) =>
-        a.setDetail(i === 1, a.maxCopies),
-      );
-      if (a.aggressive) hint("Strands thin gradually over a baked coat. Guard hairs fade last.");
-      heading("Performance", "Distance preview");
-      y += grid(
-        x,
-        y,
-        width,
-        28,
-        ["Single", "100", "400"],
-        3,
-        [0, 10, 20].indexOf(a.crowd),
-        (i) => (a.crowd = [0, 10, 20][i]),
-      );
-      hint(
-        a.crowd
-          ? "Shared coat preview. Switch to Single to paint individual fibers."
-          : "Preview one shared coat on multiple distant surfaces.",
-      );
-    } else {
-      hint("This mesh keeps its shape at a distance. Strand detail adjusts as you zoom.");
-    }
+    hint("Strand detail adjusts as you zoom.");
     const v = a.view;
     text(
       v.far
@@ -398,10 +414,6 @@ export function inspector(a: Editor, w: Widgets) {
       mint,
     );
     y += 31;
-    button(x, y, width, 28, "Reset coat and strokes", () =>
-      a.replace(() => a.presetLoad(a.model.preset)),
-    );
-    y += 34;
   } else {
     heading("Key light", "World space");
     y += grid(

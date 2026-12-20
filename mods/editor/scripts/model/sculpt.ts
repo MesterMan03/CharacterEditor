@@ -1,6 +1,7 @@
-import { headMesh, edge, type HeadMesh } from "../character/head.ts";
+import { falloff } from "./brush.ts";
+import { splitSection, headMesh, edge, type HeadMesh } from "../character/head.ts";
 import { maxSplits, noRelief, type HeadEdits } from "../character/sculpted.ts";
-import { clamp, rad, smooth } from "../math.ts";
+import { clamp, rad } from "../math.ts";
 import {
   buildSheet,
   cellCount,
@@ -43,9 +44,19 @@ export type Sculpt = {
   mirror: boolean;
   pressure?: boolean;
 };
+const pickers = new WeakMap<
+  Surface | HeadMesh,
+  {
+    key: string;
+    picker: ReturnType<typeof trianglePicker>;
+  }
+>();
 export function surfacePicker(surface: Surface | HeadMesh, view: View) {
   const { B, distance } = view;
-  return trianglePicker(
+  const key = [...view.eye, ...B.r, ...B.u, ...B.v, distance, view.CX, view.CY, view.K].join();
+  const cached = pickers.get(surface);
+  if (cached?.key === key) return cached.picker;
+  const picker = trianglePicker(
     surface,
     (x, y, z) => {
       const q = view.project(x, y, z);
@@ -53,6 +64,8 @@ export function surfacePicker(surface: Surface | HeadMesh, view: View) {
     },
     distance,
   );
+  pickers.set(surface, { key, picker });
+  return picker;
 }
 
 type Dab = { hit: number[]; point: number[]; pressure: number };
@@ -190,7 +203,11 @@ function transfer(surface: Surface, result: Surface, shape: Sheet) {
   return inherited ? offsets : shape.offsets;
 }
 
+// Displacing vertices preserves connectivity. Refinement allocates new indices.
+const neighbors = new WeakMap<number[], number[][]>();
 function adjacency(mesh: Surface | HeadMesh) {
+  const cached = neighbors.get(mesh.indices);
+  if (cached) return cached;
   const graph = mesh.vertices.map(() => [] as number[]);
   const idx = mesh.indices;
   for (let k = 0; k < idx.length; k += 3)
@@ -202,7 +219,15 @@ function adjacency(mesh: Surface | HeadMesh) {
         graph[b].push(a);
       }
     }
+  neighbors.set(idx, graph);
   return graph;
+}
+
+export function prepareSculpt(surface: Surface, view: View) {
+  surfacePicker(surface, view);
+  adjacency(surface);
+  const head = headMesh(surface);
+  if (head) surfacePicker(head, view);
 }
 
 // Freeze the stroke's reference surface. New samples follow the cursor,
@@ -307,14 +332,17 @@ export function startSculpt(initial: Surface, view: View, brush: Sculpt, x: numb
         const front = pick.hit(sx, sy);
         if (front && front[2] - dot(p, B.v) > Math.max(0.0015, r * 0.06)) continue;
         for (const q of graph[k]) if (!seen.has(q)) queue.push(q);
-        const w =
-          smooth((1 - d) / Math.max(0.02, 1 - (brush.hard ?? 20) * 0.01)) * strength * dab.pressure;
+        const w = falloff(d, brush.hard ?? 25) * strength * dab.pressure;
         const delta = brushDelta(tool, p, r, d, diff, n, move);
         const angle =
           ((p[3] - 0.5) * (shape.closed ? 360 : shape.bend) - shape.twist * (p[4] - 0.5)) * rad;
         const cs = Math.cos(angle),
           sn = Math.sin(angle);
-        const change = [delta[0] * cs - delta[1] * sn, delta[0] * sn + delta[1] * cs, delta[2]];
+        const pose = base.body?.cage.pose;
+        const change =
+          pose && base.body!.cage.faces[base.body!.net.owners[k]].part === "head"
+            ? pose.undo(delta[0], delta[1], delta[2])
+            : [delta[0] * cs - delta[1] * sn, delta[0] * sn + delta[1] * cs, delta[2]];
         const mirror = base.body
           ? base.body.net.mirror[k]
           : base.lookup.get(latticeId((1 - p[3]) * columns, p[4] * rows));
@@ -416,6 +444,7 @@ function startHead(
   y: number,
 ) {
   const { B, K, distance } = view,
+    pose = head.pose,
     { tool, mirror } = brush;
   const r = brush.size * 0.01,
     spacing = Math.max(1, r * K * 0.24),
@@ -434,7 +463,7 @@ function startHead(
     const point = [0, 0, 0],
       normal = [0, 0, 0];
     for (let j = 0; j < 3; j++) {
-      const p = head.vertices[head.indices[hit[3] + j]],
+      const p = (head.local ?? head.vertices)[head.indices[hit[3] + j]],
         w = j ? hit[3 + j] : 1 - hit[4] - hit[5];
       for (let q = 0; q < 3; q++) {
         point[q] += w * p[q];
@@ -447,19 +476,22 @@ function startHead(
   type Contact = NonNullable<ReturnType<typeof contact>>;
   const first = contact(x, y)!;
   let base = head;
+  const visibility = new WeakMap<number[], number>();
+  const scratch: number[] = [];
   const zero: Vec = [0, 0, 0];
   function split(dabs: Contact[]) {
     if (budget <= 0 || tool === "Restore" || tool === "Smooth" || r > 0.065) return;
     const target = Math.max(0.0015, r * 0.45) ** 2;
     for (let pass = 0; pass < 3; pass++) {
-      let changed = false;
+      let changed = false,
+        remaining = budget;
       const ref = { ...reference },
         next = { ...edits };
       for (const { id, start, first, last, end } of base.sections) {
         const cuts = new Set<number>();
         const near = new Uint8Array(end - start);
         for (let k = start; k < end; k++) {
-          const p = base.vertices[k];
+          const p = (base.local ?? base.vertices)[k];
           for (const { point } of dabs) {
             const dx = mirror ? Math.abs(p[0]) - Math.abs(point[0]) : p[0] - point[0];
             if (dx * dx + (p[1] - point[1]) ** 2 + (p[2] - point[2]) ** 2 < (r + 0.012) ** 2) {
@@ -478,33 +510,13 @@ function startHead(
             if (dot(d, d) > target) cuts.add(edge(a - start, b - start));
           }
         if (!cuts.size) continue;
-        if (cuts.size > budget) return;
-        budget -= cuts.size;
+        if (cuts.size > remaining) return;
+        remaining -= cuts.size;
         changed = true;
-        const prev = ref[id] ?? noRelief(),
-          current = next[id] ?? prev;
-        const splits = prev.splits.slice(),
-          offsets = { ...prev.offsets },
-          work = { ...current.offsets };
-        const guides = { ...prev.guides };
-        let mid = end - start;
-        for (const pair of cuts) {
-          const a = Math.floor(pair / 131072),
-            b = pair % 131072;
-          splits.push(a, b);
-          for (const map of [offsets, work])
-            if (map[a] || map[b]) {
-              const l = map[a] ?? zero,
-                h = map[b] ?? zero;
-              map[mid] = [(l[0] + h[0]) * 0.5, (l[1] + h[1]) * 0.5, (l[2] + h[2]) * 0.5];
-            }
-          if (guides[a] || guides[b]) guides[mid] = guides[a] ?? guides[b];
-          mid++;
-        }
-        ref[id] = { splits, offsets, guides };
-        next[id] = { splits, offsets: work, guides };
+        splitSection(base, id, start, end, cuts, ref, next);
       }
       if (!changed) break;
+      budget = remaining;
       edits = next;
       reference = ref;
       base = headMesh(initial, reference)!;
@@ -543,27 +555,28 @@ function startHead(
         const e = next[id] ?? noRelief();
         let offsets: typeof e.offsets | undefined;
         for (let i = start; i < end; i++) {
-          const p = base.vertices[i],
+          const p = (base.local ?? base.vertices)[i],
             sign = mirror && point[0] * p[0] < 0 ? -1 : 1;
           if (Math.abs(p[1] - point[1]) >= r || Math.abs(p[2] - point[2]) >= r) continue;
           const diff = sub(p, point);
           diff[0] = p[0] * sign - point[0];
           const d = Math.sqrt(dot(diff, diff)) / r;
           if (d >= 1) continue;
-          const [sx, sy] = view.screen(
-            ...(view.project(p[0] * sign, p[1], p[2]) as [number, number]),
-          );
-          const z = dot(p, B.v) + (sign - 1) * p[0] * B.v[0];
-          const visible = Math.max(
-            front.hit(sx, sy)?.[2] ?? -Infinity,
-            body.hit(sx, sy)?.[2] ?? -Infinity,
-          );
-          if (visible - z > Math.max(0.003, 0.13 * r)) continue;
-          const w =
-            smooth((1 - d) / Math.max(0.02, 1 - (brush.hard ?? 20) * 0.01)) *
-            pressure *
-            brush.strength *
-            0.01;
+          let state = visibility.get(p) ?? 0;
+          const bit = sign === 1 ? 1 : 2;
+          if (!(state & bit)) {
+            const local: Vec = [p[0] * sign, p[1], p[2]];
+            const world = pose ? pose.world(local) : local;
+            const projected = view.project(...world);
+            const [sx, sy] = view.screen(projected[0], projected[1]);
+            const limit = dot(world, B.v) + Math.max(0.003, 0.13 * r);
+            state |= bit;
+            if (front.hit(sx, sy, scratch, limit) || body.hit(sx, sy, scratch, limit))
+              state |= bit << 2;
+            visibility.set(p, state);
+          }
+          if (state & (bit << 2)) continue;
+          const w = falloff(d, brush.hard ?? 25) * pressure * brush.strength * 0.01;
           const k = i - start;
           const old = e.offsets[k] ?? zero;
           const key =
@@ -577,7 +590,7 @@ function startHead(
               d,
               diff,
               n,
-              move,
+              pose ? pose.undo(...move) : move,
             );
             value = old.map((a, j) => {
               let step = delta[j] * (j === 0 ? sign : 1);

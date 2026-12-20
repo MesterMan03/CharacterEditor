@@ -89,9 +89,18 @@ export function installPack(source: string, data: CharacterPack) {
       );
     if (b.marking !== undefined)
       requireValue(Number.isInteger(b.marking) && within(b.marking, 0, markings.length - 1));
+    if (b.portrait !== undefined) requireValue(local(b.portrait));
     const names = new Set<string>();
-    for (const v of b.examples ?? []) {
+    for (const v of [...(b.starter ? [b.starter] : []), ...(b.examples ?? [])]) {
       requireValue(local(v.id) && validName(v.name) && !names.has(v.id));
+      if (v.portrait !== undefined) requireValue(local(v.portrait));
+      if (v.description !== undefined) requireValue(validName(v.description));
+      if (v.project !== undefined)
+        requireValue(
+          typeof v.project === "string" &&
+            v.project.length > 0 &&
+            v.project.length <= 8 * 1024 * 1024,
+        );
       names.add(v.id);
       for (const [p, c] of Object.entries(v.parts ?? {}))
         requireValue(data.components.some((item) => item.id === c.style && item.slot === p));
@@ -118,8 +127,22 @@ export function installPack(source: string, data: CharacterPack) {
           isColor(c.paw.claw) &&
           within(c.paw.clawMm, 0, 60) &&
           within(c.paw.curl ?? 1, 0, 1.6) &&
+          (c.paw.curls === undefined ||
+            (Array.isArray(c.paw.curls) &&
+              c.paw.curls.length <= 7 &&
+              c.paw.curls.every((v) => within(v, -1.6, 1.6)))) &&
+          (c.paw.lengths === undefined ||
+            (Array.isArray(c.paw.lengths) &&
+              c.paw.lengths.length <= 7 &&
+              c.paw.lengths.every((v) => within(v, 65, 155)))) &&
+          (c.paw.padColor === undefined || isColor(c.paw.padColor)) &&
+          (!c.paw.kind || ["round", "tapered", "split", "fan", "web"].includes(c.paw.kind)) &&
+          within(c.paw.spread ?? 100, 50, 175) &&
+          within(c.paw.pads ?? 100, 0, 145) &&
+          Number.isInteger(c.paw.digits ?? 3) &&
+          within(c.paw.digits ?? 3, 2, 7) &&
           (c.paw.contrast === undefined ||
-            (Number.isInteger(c.paw.contrast) && within(c.paw.contrast, 0, 4))),
+            (Number.isInteger(c.paw.contrast) && within(c.paw.contrast, -1, 4))),
       );
     }
     if (c.lining || c.guideMap) {
@@ -351,18 +374,20 @@ export function installPack(source: string, data: CharacterPack) {
         ),
       ]),
     );
-    const examples = b.examples?.map((v) => ({
+    const bind = (v: NonNullable<typeof b.starter>) => ({
       ...v,
       parts: Object.fromEntries(
         Object.entries(v.parts ?? {}).map(([p, a]) => [p, { ...a, style: namespaced(a.style) }]),
       ),
       stamps: v.stamps?.map((t) => ({ ...t, mask: namespaced(t.mask) })),
-    }));
+    });
+    const examples = b.examples?.map(bind);
     families.push(id);
     bodyTypes.set(id, {
       ...b,
       id,
       defaults,
+      starter: b.starter ? bind(b.starter) : undefined,
       examples,
       texture: b.texture ? namespaced(b.texture) : undefined,
     });

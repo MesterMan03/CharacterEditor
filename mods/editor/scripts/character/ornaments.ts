@@ -1,3 +1,8 @@
+import { rod, branch, blade, vanes } from "./extensions.ts";
+import { plate, flare, crook, ridges, sail } from "./shellwork.ts";
+import { port } from "./display.ts";
+import { antenna, beads, coil, glasses, membrane, ring } from "./trims.ts";
+import type { Accessory } from "./catalog.ts";
 import type { BodyAttachment } from "@mods/fur";
 import { clamp, mix } from "../math.ts";
 import { combine, matte, metal, plush, tint, velvet, type Builder } from "./geometry.ts";
@@ -225,8 +230,46 @@ function bell(g: Builder, color: string) {
   ]);
   g.sweep(loop, color, metal, 10, 20);
 }
-export function ornament(g: Builder, d: BodyAttachment, c: string) {
+export function ornament(g: Builder, d: BodyAttachment, c: string, a: Accessory) {
   switch (d.shape) {
+    case "Rod":
+      return rod(g, a);
+    case "Branch":
+      return branch(g, a);
+    case "Vaned":
+      return vanes(g, a);
+    case "Sickle":
+    case "Fork":
+      return blade(g, a, d.shape === "Fork");
+    case "Plate":
+      return plate(g, a);
+    case "Flare":
+      return flare(g, a);
+    case "Sweep":
+    case "Spur":
+      return crook(g, a, d.shape === "Spur");
+    case "Spine":
+    case "Ridge":
+      return ridges(g, a, d.shape === "Spine");
+    case "Sail":
+    case "Fluke":
+      return sail(g, a, d.shape === "Fluke");
+    case "Port":
+      return port(g, c, a.trim ?? "#77e7ff", a.bend ?? 0);
+    case "Spiral":
+      return coil(g, a);
+    case "Antenna":
+    case "Feelers":
+      return antenna(g, a, d.shape === "Feelers");
+    case "Fan":
+    case "Fin":
+      return membrane(g, a, d.shape === "Fin");
+    case "Glasses":
+      return glasses(g, a);
+    case "Beads":
+      return beads(g, a);
+    case "Ring":
+      return ring(g, a);
     case "Heart":
       return charm(g, c, true);
     case "Star":

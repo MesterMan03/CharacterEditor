@@ -1,6 +1,7 @@
+import { coverageRate, falloff, isContinuous, radiusAt, radiusStep, trimRate } from "./brush.ts";
 import { headMesh } from "../character/head.ts";
 import { headBrush, sampleHead, type HeadTarget } from "./headBrush.ts";
-import { projectedIndex } from "./projected.ts";
+import { projectedIndex, projectedIndexSteps } from "./projected.ts";
 import type { Projection, Recipe, Palette, Stroke, Tool, Point } from "./recipe.ts";
 import type { TiledLayout } from "../render/layout.ts";
 import { clamp, mix, smooth, hex, rgb } from "../math.ts";
@@ -19,8 +20,16 @@ import {
 } from "./recipe.ts";
 import { initializeSteps, makeRamp } from "./presets.ts";
 import { history } from "./history.ts";
-import { buildSheet, buildSheetSteps, flat, square, type Sheet } from "./sheet.ts";
-import { baseOf, validateBody, textures, sockets, type Body } from "../character/catalog.ts";
+import { changePile, buildSheet, buildSheetSteps, flat, square, type Sheet } from "./sheet.ts";
+import {
+  baseOf,
+  validateBody,
+  openShell,
+  textures,
+  sockets,
+  type Body,
+} from "../character/catalog.ts";
+import { chartAt } from "../character/surface.ts";
 import { buildCage } from "../character/cage.ts";
 import { stampMask } from "../character/pattern.ts";
 import { dressSteps } from "../character/coat.ts";
@@ -62,7 +71,9 @@ export function createSwatch(id = 0, layout: TiledLayout, initialize = true) {
     dragAngle: 22,
     clip: 96,
   };
-  let preset = id, origF: Float32Array, origC: Uint8Array;
+  let preset = id,
+    origF: Float32Array,
+    origC: Uint8Array;
   const changes = history(layout, fiber, colors);
   type Entry =
     | (ReturnType<typeof changes.finish> & { head?: Sheet["headEdits"] })
@@ -71,8 +82,15 @@ export function createSwatch(id = 0, layout: TiledLayout, initialize = true) {
   let surface = buildSheet(square());
   function* applyDefaults(batch = Infinity) {
     yield* dressSteps(
-      surface.shape.body!, surface.body!.cage, fiber, colors, origF, origC, changes.painted,
-      undefined, batch,
+      surface.shape.body!,
+      surface.body!.cage,
+      fiber,
+      colors,
+      origF,
+      origC,
+      changes.painted,
+      undefined,
+      batch,
     );
     layout.all();
     cached = undefined;
@@ -86,12 +104,17 @@ export function createSwatch(id = 0, layout: TiledLayout, initialize = true) {
       surface = buildSheet(next, surface);
       return;
     }
-    const same = b.parts === prev.parts && b.family === prev.family;
+    const sameCap = openShell(b) === openShell(prev);
+    const same = b.parts === prev.parts && b.family === prev.family && sameCap;
     const sameSkin =
+      sameCap &&
+      b.face.fur === prev.face.fur &&
+      !!b.face.visor === !!prev.face.visor &&
       b.stamps === prev.stamps &&
       b.colors === prev.colors &&
       b.texture === prev.texture &&
       b.marking === prev.marking &&
+      b.markingFit === prev.markingFit &&
       b.seed === prev.seed &&
       b.family === prev.family;
     const sameSculpt = old.offsets === next.offsets && old.levels === next.levels;
@@ -102,14 +125,32 @@ export function createSwatch(id = 0, layout: TiledLayout, initialize = true) {
       sockets.every((k) => {
         const a = b.parts[k],
           c = prev.parts[k];
-        return a === c || (a.style === c.style && a.width === c.width && a.length === c.length);
+        return (
+          a === c ||
+          (a.style === c.style &&
+            a.width === c.width &&
+            a.length === c.length &&
+            a.depth === c.depth &&
+            a.volume === c.volume &&
+            a.peak === c.peak &&
+            a.pitch === c.pitch &&
+            a.turn === c.turn &&
+            a.angle === c.angle &&
+            a.swing === c.swing &&
+            a.drape === c.drape &&
+            a.paw === c.paw &&
+            a.fabricColor === c.fabricColor)
+        );
       })
     ) {
       const body = surface.body!;
       const cage = buildCage(b);
-      surface = { ...surface, shape: next, body: { ...body, cage } };
-      dressSteps(b, cage, fiber, colors, origF, origC, changes.painted, { body: prev, cage: body.cage }).next();
-      layout.all("groom");
+      surface = changePile(surface, next, cage);
+      dressSteps(b, cage, fiber, colors, origF, origC, changes.painted, {
+        body: prev,
+        cage: body.cage,
+        dirty: (x, y) => layout.markRoot("groom", x, y),
+      }).next();
       cached = undefined;
       changed("groom");
       return;
@@ -120,7 +161,10 @@ export function createSwatch(id = 0, layout: TiledLayout, initialize = true) {
       !sameSkin ||
       (!same &&
         sockets.some(
-          (k) => b.parts[k].style !== prev.parts[k].style || b.parts[k].pile !== prev.parts[k].pile,
+          (k) =>
+            b.parts[k].style !== prev.parts[k].style ||
+            b.parts[k].fabricColor !== prev.parts[k].fabricColor ||
+            b.parts[k].pile !== prev.parts[k].pile,
         ))
     )
       applyDefaults().next();
@@ -171,7 +215,8 @@ export function createSwatch(id = 0, layout: TiledLayout, initialize = true) {
       delete options.tuftLength;
       delete options.spread;
     }
-    options.clip = (options.clip * 25) / scene.lengthMm;
+    const limit = surface.body && tool === "Grow" ? (options.growLimit ?? 80) : options.clip;
+    options.clip = (limit * 25) / scene.lengthMm;
     const physical = tool === "Roots" || tool === "Tips" || tool === "Band";
     return {
       tool,
@@ -183,13 +228,37 @@ export function createSwatch(id = 0, layout: TiledLayout, initialize = true) {
       ...(physical ? { mmPerUnit: scene.lengthMm / 25 } : {}),
     };
   }
-  let cached: { sheet?: Sheet; key: string; index: ReturnType<typeof projectedIndex> } | undefined;
-  function pick(projection: Projection, coat: number) {
+  let cached:
+    | {
+        sheet?: Sheet;
+        key: string;
+        steps: ReturnType<typeof projectedIndexSteps>;
+        index?: ReturnType<typeof projectedIndex>;
+      }
+    | undefined;
+  function picking(projection: Projection, coat: number) {
     const { sheet, ...camera } = projection;
     const key = JSON.stringify([groomRevision, camera, coat]);
     if (cached?.key !== key || cached.sheet !== sheet)
-      cached = { key, sheet, index: projectedIndex(fiber, projection, coat, surface) };
-    return cached.index;
+      cached = { key, sheet, steps: projectedIndexSteps(fiber, projection, coat, surface) };
+    return cached;
+  }
+  function advancePick(entry: NonNullable<typeof cached>) {
+    const step = entry.steps.next();
+    if (step.done) entry.index = step.value;
+  }
+  function pick(projection: Projection, coat: number) {
+    const entry = picking(projection, coat);
+    while (!entry.index) advancePick(entry);
+    return entry.index;
+  }
+  // Prepare only immutable projection data. A press can finish the same
+  // work synchronously, so even a click during a camera change is exact.
+  function prepareBrush(tool: Tool, projection: Projection) {
+    const p = tool === "Tuft" ? { ...projection, tip: 0, height: 0 } : projection;
+    const entry = picking(p, palette.coat);
+    if (!entry.index) advancePick(entry);
+    return !!entry.index;
   }
   function prep(op: Stroke) {
     let t = op.tool,
@@ -220,8 +289,28 @@ export function createSwatch(id = 0, layout: TiledLayout, initialize = true) {
     const mask = op.pattern ? stampMask(textures.get(op.pattern)!, op.angle ?? 0) : null;
     const index = op.projection ? pick(op.projection, op.coat) : null;
     const mesh = op.fill ? headMesh(surface) : index?.getHead();
-    const shell = mesh ? headBrush(mesh, index, op, scene.lengthMm / 25) : undefined;
-    return { op, lut, indices, mask, index, shell, initial: surface.shape.headEdits };
+    const shell = mesh ? headBrush(mesh, index, op) : undefined;
+    // The scalp and neck are welded to the body rather than being
+    // separate facial panels. Use the same filter for flood and stroke.
+    const region = op.faceMask;
+    const backing =
+      region === "head" || region === "crown" ? "head" : region === "ruff" ? "neck" : null;
+    const onBody = !region || !!backing;
+    const accepts = (i: number) =>
+      !backing ||
+      surface.body?.cage.faces[chartAt(fiber[i * stride], fiber[i * stride + 1])]?.part === backing;
+    return {
+      op,
+      lut,
+      indices,
+      mask,
+      index,
+      shell,
+      onBody,
+      accepts,
+      bodyTouched: false,
+      initial: surface.shape.headEdits,
+    };
   }
   function changeHead(headEdits: Sheet["headEdits"]) {
     if (headEdits !== surface.shape.headEdits) setShape({ ...surface.shape, headEdits });
@@ -244,7 +333,34 @@ export function createSwatch(id = 0, layout: TiledLayout, initialize = true) {
       baseF = head?.original ?? origF,
       baseC = head?.base ?? origC;
     if (t === "Speckle" && f[n + 18] > r.pepper / 100) return;
-    if (!head) changes.capture(i, r.kind);
+    if (surface.body && isContinuous(t)) {
+      // For flow tools w includes the time spent under this dab. Only the
+      // stop is absolute. Never lengthen a short hair while trimming it.
+      const cutting = t === "Cut",
+        thinning = t === "Thin";
+      const length = cutting || t === "Grow";
+      const sign = cutting || thinning ? -1 : 1;
+      const field = n + (length ? 2 : 13);
+      const old = f[field];
+      const limit = length
+        ? r.clip
+        : (thinning ? (r.thinLimit ?? 0) : (r.thickenLimit ?? 100)) / 100;
+      const speed = length ? (trimRate * 25) / scene.lengthMm : coverageRate;
+      const remaining = sign * (limit - old);
+      if (remaining <= 0) return;
+      const next = Math.fround(old + sign * Math.min(remaining, speed * w));
+      if (next === old) return;
+      if (!head) {
+        changes.capture(i, "groom");
+        o.bodyTouched = true;
+      }
+      f[field] = next;
+      return;
+    }
+    if (!head) {
+      o.bodyTouched = true;
+      changes.capture(i, r.kind);
+    }
     if (r.kind === "dye") {
       const base = i * slots * 4,
         from = t === "Restore" ? baseC : o.lut,
@@ -296,7 +412,19 @@ export function createSwatch(id = 0, layout: TiledLayout, initialize = true) {
         set(4, x);
         set(5, z);
       };
-    if (t === "Comb") dir(ax * 1.5 + f[n + 16] * 0.28, az * 1.5 + f[n + 17] * 0.28);
+    if (t === "Comb") {
+      dir(ax * 1.5 + f[n + 16] * 0.28, az * 1.5 + f[n + 17] * 0.28);
+      if (surface.body) {
+        set(6, 0);
+        set(7, 0);
+        set(8, 0);
+      }
+    }
+    if (t === "Uncurl") set(6, 0);
+    if (t === "Tame") set(7, 0);
+    if (t === "Direction") dir(baseF[n + 4], baseF[n + 5]);
+    if (t === "Length") set(2, baseF[n + 2]);
+    if (t === "Density") set(13, baseF[n + 13]);
     if (t === "Flatten") dir(ax * 5 + f[n + 16] * 0.45, az * 5 + f[n + 17] * 0.45);
     if (t === "Lift") dir(f[n + 16] * 0.17, f[n + 17] * 0.17);
     if (t === "Part") {
@@ -315,9 +443,9 @@ export function createSwatch(id = 0, layout: TiledLayout, initialize = true) {
     if (t === "Curl") set(6, 0.92);
     if (t === "Frizz") set(7, 1);
     if (t === "Smooth") {
-      set(6, 0.015);
-      set(7, 0.015);
-      set(8, 0.05);
+      set(6, surface.body ? 0 : 0.015);
+      set(7, surface.body ? 0 : 0.015);
+      set(8, surface.body ? 0 : 0.05);
     }
     if (t === "Thin" || t === "Thicken") set(13, t === "Thin" ? 0 : 1.55);
     if (t === "Grow" || t === "Cut") set(2, (t === "Grow" ? Math.max : Math.min)(f[n + 2], r.clip));
@@ -345,17 +473,42 @@ export function createSwatch(id = 0, layout: TiledLayout, initialize = true) {
             (target, w) => hit(o, 0, w, 0, 0, 0, 1, target),
           ),
         );
+      if (!o.onBody) return;
       for (let i = 0; i < count; i++)
-        if (!r.coat || fiber[i * stride + 3] === r.coat - 1) hit(o, i, st, 0, 0, 0, 1);
+        if ((!r.coat || fiber[i * stride + 3] === r.coat - 1) && o.accepts(i))
+          hit(o, i, st, 0, 0, 0, 1);
       return;
     }
     if (o.index) {
       const index = o.index;
       const flatDirection = r.projection!.sheet ? null : index.local(0, dx, dz);
-      for (const [cx, cy, sx, sz] of index.centers(x, z, b)) {
+      const centers = index.centers(x, z, b);
+      for (const [j, [cx, cy, sx, sz]] of centers.entries()) {
+        // Treat mirrored copies as a single brush. In the overlap apply
+        // only the nearer disk, so the centerline is never cut twice.
+        const owns = (rx: number, ry: number) => {
+          if (centers.length < 2 || !surface.body || o.mask) return true;
+          const other = centers[1 - j];
+          if (!other) return true;
+          const d = (cx + rx - other[0]) ** 2 + (cy + ry - other[1]) ** 2 - rx * rx - ry * ry;
+          return j ? d > 1e-14 : d >= -1e-14;
+        };
         if (o.shell) {
+          let dirX = dx * sx,
+            dirY = dz * sz;
+          const pose = surface.body?.cage.pose;
+          if (pose && sx < 0) {
+            // Reflect drag in the projected head midline. A head tilt
+            // rotates this line independently of the camera horizon.
+            const up = pose.vector(0, 1, 0);
+            const a = up.reduce((s, x, i) => s + x * index.r[i], 0),
+              b = up.reduce((s, x, i) => s + x * index.u[i], 0);
+            const f = (2 * (a * dx + b * dz)) / Math.max(1e-8, a * a + b * b);
+            dirX = f * a - dx;
+            dirY = f * b - dz;
+          }
           const root = r.tool === "Tuft" && index.facePoint(cx, cy);
-          const aim = root && tuftTarget(root, r, dx * sx, dz * sz, index.r, index.u);
+          const aim = root && tuftTarget(root, r, dirX, dirY, index.r, index.u);
           let d = 0;
           changeHead(
             o.shell(
@@ -363,19 +516,25 @@ export function createSwatch(id = 0, layout: TiledLayout, initialize = true) {
               cx,
               cy,
               reach,
-              dx * sx,
-              dz * sz,
+              dirX,
+              dirY,
               (rx, ry, frame) => {
+                if (!owns(rx, ry)) return 0;
                 if (root) {
                   d = Math.hypot(frame[0] - root[0], frame[1] - root[1], frame[2] - root[2]) / R;
-                  return st * smooth((1 - d) / Math.max(0.12, 0.52 - b.hard * 0.004));
+                  return (
+                    st *
+                    (surface.body
+                      ? falloff(d, b.hard)
+                      : smooth((1 - d) / Math.max(0.12, 0.52 - b.hard * 0.004)))
+                  );
                 }
                 if (r.tool === "Tuft") return 0;
                 return (
                   st *
                   (o.mask
                     ? o.mask((rx * sx) / R, (ry * sz) / R)
-                    : smooth((1 - Math.hypot(rx, ry) / R) / Math.max(0.001, 1 - b.hard * 0.01)))
+                    : falloff(Math.hypot(rx, ry) / R, b.hard))
                 );
               },
               (t, w, u, v, ax, az, frame) => {
@@ -385,52 +544,62 @@ export function createSwatch(id = 0, layout: TiledLayout, initialize = true) {
             ),
           );
         }
+        if (!o.onBody) continue;
         const [u, v] = index.plane(cx, cy, r.projection!.height);
         const mesh = index.surface();
         const lock = r.tool === "Tuft";
         const origin = lock ? (mesh ? mesh.sample(u, v) : [u, 0, v, 0, 1, 0]) : null;
         const target = origin && tuftTarget(origin, r, dx * sx, dz * sz, index.r, index.u);
         const basis: number[] = [];
-        index.visit(cx, cy, reach, (i, q, rx, ry) => {
-          if (target && origin) {
-            const k = i * stride;
-            const frame = mesh
-              ? mesh.sample(fiber[k], fiber[k + 1], basis)
-              : [fiber[k], 0, fiber[k + 1], 0, 1, 0, 1, 0, 0, 0, 0, 1];
-            const d =
-              Math.hypot(frame[0] - origin[0], frame[1] - origin[1], frame[2] - origin[2]) / R;
-            if (d >= 1) return;
-            const weight = st * smooth((1 - d) / Math.max(0.12, 0.52 - b.hard * 0.004));
-            tuft(i, frame, target, weight, d, r);
-            return;
-          }
-          const w =
-            st *
-            (o.mask
-              ? o.mask((rx * sx) / R, (ry * sz) / R)
-              : smooth((1 - Math.sqrt(q) / R) / Math.max(0.001, 1 - b.hard * 0.01)));
-          if (w <= 0) return;
-          layout.markRoot(r.kind, fiber[i * stride], fiber[i * stride + 1]);
-          const [ax, az] = flatDirection ?? index.local(i, dx * sx, dz * sz);
-          if (r.projection?.sheet?.body && ["Whorl", "Part", "Pinch"].includes(r.tool)) {
-            // These brushes need a local offset, not the difference between
-            // two chart addresses on opposite sides of a socket.
-            const [a, b] = index.local(i, rx, ry);
-            hit(
-              o,
-              i,
-              w,
-              fiber[i * stride] - a * Math.sqrt(q),
-              fiber[i * stride + 1] - b * Math.sqrt(q),
-              ax,
-              az,
-            );
-            return;
-          }
-          // Across a closed seam the material coordinates 0 and 1 coincide.
-          const center = r.projection!.sheet?.closed ? u + Math.round(fiber[i * stride] - u) : u;
-          hit(o, i, w, center, v, flatDirection ? ax * sx : ax, flatDirection ? az * sz : az);
-        });
+        index.visit(
+          cx,
+          cy,
+          reach,
+          (i, q, rx, ry) => {
+            if (!owns(rx, ry) || !o.accepts(i)) return;
+            if (target && origin) {
+              const k = i * stride;
+              const frame = mesh
+                ? mesh.sample(fiber[k], fiber[k + 1], basis)
+                : [fiber[k], 0, fiber[k + 1], 0, 1, 0, 1, 0, 0, 0, 0, 1];
+              const d =
+                Math.hypot(frame[0] - origin[0], frame[1] - origin[1], frame[2] - origin[2]) / R;
+              if (d >= 1) return;
+              const weight =
+                st *
+                (surface.body
+                  ? falloff(d, b.hard)
+                  : smooth((1 - d) / Math.max(0.12, 0.52 - b.hard * 0.004)));
+              tuft(i, frame, target, weight, d, r);
+              return;
+            }
+            const w =
+              st *
+              (o.mask ? o.mask((rx * sx) / R, (ry * sz) / R) : falloff(Math.sqrt(q) / R, b.hard));
+            if (w <= 0) return;
+            layout.markRoot(r.kind, fiber[i * stride], fiber[i * stride + 1]);
+            const [ax, az] = flatDirection ?? index.local(i, dx * sx, dz * sz);
+            if (r.projection?.sheet?.body && ["Whorl", "Part", "Pinch"].includes(r.tool)) {
+              // These brushes need a local offset, not the difference between
+              // two chart addresses on opposite sides of a socket.
+              const [a, b] = index.local(i, rx, ry);
+              hit(
+                o,
+                i,
+                w,
+                fiber[i * stride] - a * Math.sqrt(q),
+                fiber[i * stride + 1] - b * Math.sqrt(q),
+                ax,
+                az,
+              );
+              return;
+            }
+            // Across a closed seam the material coordinates 0 and 1 coincide.
+            const center = r.projection!.sheet?.closed ? u + Math.round(fiber[i * stride] - u) : u;
+            hit(o, i, w, center, v, flatDirection ? ax * sx : ax, flatDirection ? az * sz : az);
+          },
+          !o.mask && !lock,
+        );
       }
       return;
     }
@@ -455,7 +624,7 @@ export function createSwatch(id = 0, layout: TiledLayout, initialize = true) {
                 st *
                 (o.mask
                   ? o.mask(((fiber[n] - u) * sx) / R, ((v - fiber[n + 1]) * sz) / R)
-                  : smooth((1 - Math.sqrt(q) / R) / Math.max(0.001, 1 - b.hard * 0.01)));
+                  : falloff(Math.sqrt(q) / R, b.hard));
               if (w > 0) hit(o, i, w, u, v, dx * sx, dz * sz);
             }
       }
@@ -544,7 +713,9 @@ export function createSwatch(id = 0, layout: TiledLayout, initialize = true) {
   }
   function commit(op: Stroke, head?: Sheet["headEdits"]) {
     if (!op.points.length) return;
-    log.push({ ...changes.finish(op), head });
+    const delta = changes.finish(op);
+    if (surface.body && !delta.words.length && head === surface.shape.headEdits) return;
+    log.push({ ...delta, head });
     redo.length = 0;
   }
   function* resetSteps(next: number, batch = Infinity) {
@@ -573,6 +744,8 @@ export function createSwatch(id = 0, layout: TiledLayout, initialize = true) {
   }
   function* characterSteps(b: Body, remember = false, batch = Infinity) {
     validateBody(b);
+    delete palette.faceMask;
+    delete palette.faceSide;
     const next = yield* buildSheetSteps({ ...square(), body: b }, undefined, batch);
     if (batch !== Infinity) yield;
     const suit = baseOf(b.family) === "Fursuit";
@@ -587,8 +760,8 @@ export function createSwatch(id = 0, layout: TiledLayout, initialize = true) {
       lengthMm: 25,
       diameterUm: suit ? 3980 : 760,
       tipUm: suit ? 16 : 110,
-      bundle: suit ? 94 : 0,
-      variation: suit ? 91 : 54,
+      bundle: suit ? 74 : 0,
+      variation: suit ? 47 : 54,
       guides: count,
       rough: suit ? 81 : 63,
       sheen: suit ? 26 : 49,
@@ -600,23 +773,28 @@ export function createSwatch(id = 0, layout: TiledLayout, initialize = true) {
       tint: "#fff4ec",
       rim: 112,
       power: 137,
-      fill: 14,
+      fill: 21,
       shadow: 91,
       lamp: 185,
     });
     Object.assign(camera, { yaw: 12, tilt: 4, zoom: 0.43, x: 0, y: 0 });
-    Object.assign(brush, { size: 7, hard: 62, strength: 80, mirrorY: false });
+    Object.assign(brush, { size: 4, hard: 45, strength: 65, mirrorY: false });
     Object.assign(palette, {
       pattern: "",
       spacing: 0,
       angle: 0,
       dye: "Solid",
       pigment: b.colors[1],
-      clip: 20,
+      clip: 1,
+      growLimit: 80,
+      thinLimit: 0,
+      thickenLimit: 100,
       bandA: 10,
       bandB: 21,
       fade: 2,
       coat: 0,
+      faceMask: undefined,
+      faceSide: 0,
     });
     yield* applyDefaults(batch);
   }
@@ -624,6 +802,8 @@ export function createSwatch(id = 0, layout: TiledLayout, initialize = true) {
     characterSteps(b, remember).next();
   }
   function* restoreCharacter(p: Recipe, batch: number) {
+    delete palette.faceMask;
+    delete palette.faceSide;
     surface = yield* buildSheetSteps(p.sheet!, surface, batch);
     changes.painted.fill(0);
     for (const [target, source] of [
@@ -634,6 +814,13 @@ export function createSwatch(id = 0, layout: TiledLayout, initialize = true) {
     ])
       Object.assign(target, source);
     if (batch !== Infinity) yield;
+    // Older character saves had a 45 cm slider and a shared cut/grow target.
+    brush.size = radiusAt(radiusStep(brush.size));
+    brush.mirrorY = false;
+    palette.growLimit = p.palette.growLimit ?? 80;
+    palette.thinLimit = p.palette.thinLimit ?? 0;
+    palette.thickenLimit = p.palette.thickenLimit ?? 100;
+    palette.clip = clamp(palette.clip, 0, 450);
     yield* applyDefaults(batch);
     if (batch !== Infinity) yield;
     decodeEdits(p.edits ?? "", changes.painted, fiber, colors);
@@ -678,7 +865,7 @@ export function createSwatch(id = 0, layout: TiledLayout, initialize = true) {
       index = -1;
     if (projection) {
       const picker = pick(projection, coat);
-      const color = sampleHead(picker, surface.shape, x, z, bandA);
+      const color = sampleHead(picker, surface.shape, x, z, (bandA * 25) / scene.lengthMm, coat);
       if (color) return color;
       picker.visit(x, z, 0.05, (i, d) => {
         if (d < dist && picker.active(i)) {
@@ -714,10 +901,14 @@ export function createSwatch(id = 0, layout: TiledLayout, initialize = true) {
     const o = current!.paint,
       b = o.op.brush;
     if (Math.max(Math.abs(x), Math.abs(z)) > (o.op.projection ? 3 : 0.501) + b.size / 100) return;
-    const p = [x, z, dx, dz, pr].map((v) => Math.round(v * 100000) / 100000) as Point;
-    o.op.points.push(p);
+    const p: Point = surface.body
+      ? [x, z, dx, dz, pr]
+      : ([x, z, dx, dz, pr].map((v) => Math.round(v * 100000) / 100000) as Point);
+    // Character history stores exact guide deltas, so long holds need one marker only.
+    if (!surface.body || !o.op.points.length) o.op.points.push(p);
+    o.bodyTouched = false;
     stamp(o, p);
-    changed(o.op.kind);
+    if (o.bodyTouched || !surface.body || o.op.tool === "Tuft") changed(o.op.kind);
   }
   function checkPointer(x: number, z: number, pressure: number) {
     if (![x, z, pressure].every(Number.isFinite) || pressure < 0 || pressure > 1)
@@ -745,12 +936,33 @@ export function createSwatch(id = 0, layout: TiledLayout, initialize = true) {
     if (projection) op.projection = projection;
     current = { paint: prep(op), u: x, v: z };
     if (!["Comb", "Flatten", "Part"].includes(tool))
-      addPoint(x, z, 0, tool === "Tuft" ? 0 : 1, pressure);
+      addPoint(
+        x,
+        z,
+        0,
+        tool === "Tuft" ? 0 : 1,
+        surface.body && isContinuous(tool) ? pressure / 30 : pressure,
+      );
   }
-  function* dragSteps(u: number, v: number, pressure = 1) {
+  function* dragSteps(u: number, v: number, pressure = 1, seconds = 1 / 60) {
     if (!current) throw Error("No active stroke");
     checkPointer(u, v, pressure);
     const a = current;
+    if (surface.body && isContinuous(a.paint.op.tool)) {
+      // Distribute a frame's elapsed time over the swept segment. Dropped
+      // frames and a motionless pointer must give the same total at rest.
+      const dt = clamp(seconds, 0, 0.12);
+      if (!(dt > 0)) return;
+      const span = Math.hypot(u - a.u, v - a.v);
+      const steps = clamp(Math.ceil(span / (a.paint.op.brush.size * 0.004)), 1, 32);
+      for (let j = 0; j < steps; j++) {
+        const t = (j + 0.5) / steps;
+        addPoint(mix(a.u, u, t), mix(a.v, v, t), 0, 1, (pressure * dt) / steps);
+      }
+      a.u = u;
+      a.v = v;
+      return;
+    }
     if (a.paint.op.tool === "Tuft") {
       const op = a.paint.op;
       changeHead(a.paint.initial);
@@ -763,7 +975,7 @@ export function createSwatch(id = 0, layout: TiledLayout, initialize = true) {
     const d = Math.hypot(u - a.u, v - a.v),
       delta = a.paint.mask
         ? Math.max(0.002, (a.paint.op.spacing ?? 0) * 0.01)
-        : Math.max(0.002, Math.min(0.025, a.paint.op.brush.size * 0.0021));
+        : Math.max(surface.body ? 0.00025 : 0.002, Math.min(0.025, a.paint.op.brush.size * 0.0021));
     if (d >= delta || (!a.paint.op.points.length && d > 0.001)) {
       const n = Math.min(80, Math.max(1, Math.floor(d / delta))),
         ax = (u - a.u) / d,
@@ -911,6 +1123,7 @@ export function createSwatch(id = 0, layout: TiledLayout, initialize = true) {
     resetSteps,
     loadSteps,
     save,
+    prepareBrush,
     beginStroke,
     dragSteps,
     endStroke,

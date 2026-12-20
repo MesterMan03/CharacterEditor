@@ -23,6 +23,17 @@ fn materialVertex(clip:vec4f,p:vec3f,n:vec3f,uv:vec2f)->Vertex {
     var kind=u32(-uv.y);
     let code=u32(round(fract(-uv.y)*8.));
     var coord=vec2f(f32(code&1u),f32(code>>1u));
+    // Fractional trim codes share the existing eight-float vertex stream.
+    if(kind==3u && code>0u) {
+        let q = code - 1u;
+        return Vertex(clip,p,n,pow(color,vec3f(2.2)),vec2f(f32(q&1u),f32(q>>1u)),17u);
+    }
+    if(kind==5u && code>0u) {
+        return Vertex(clip,p,n,pow(color,vec3f(2.2)),coord,select(16u,18u,code==2u));
+    }
+    if(kind==4u && code==1u) {
+        return Vertex(clip,p,n,pow(color,vec3f(2.2)),coord,19u);
+    }
     if(kind==7u){
         let a=vec3f(1.)-min(abs(vec3f(uv.x)-vec3f(0.,1.,2.)),vec3f(1.));
         let b=vec2f(1.)-min(abs(vec2f(uv.x)-vec2f(3.,4.)),vec2f(1.));
@@ -33,7 +44,7 @@ fn materialVertex(clip:vec4f,p:vec3f,n:vec3f,uv:vec2f)->Vertex {
         let k=kind-8u;
         kind=8u+(k>>18u);
         coord=vec2f(f32(k&511u),f32((k>>9u)&511u));
-        coord=select(coord*(2./511.)-1.,(coord-256.)/73.,kind>=10u);
+        coord=select(coord*(2./511.)-1.,(coord-256.)/73.,kind==10u||kind==11u);
     }
     return Vertex(clip,p,n,pow(color,vec3f(2.2)),coord,kind);
 }
@@ -91,6 +102,37 @@ fn inkEye(s:Vertex,n:vec3f,v:vec3f,illum:Lighting)->vec3f {
     let fw=max(.007,fwidth(d));
     let cell=uv*vec2f(16.,17.);
     let mask=1.-smoothstep(.18,.54,max(fwidth(cell).x,fwidth(cell).y));
+    if(s.kind>=12u){
+        // Convex acrylic and printed buckram share an iris, a rolled dark
+        // limbus and highlights in one light direction across both eyes.
+        let glass=s.kind==12u;
+        let bead=s.kind==15u;
+        let dome=glass||bead;
+        let r=length(uv*select(vec2f(1.34,.9),vec2f(1.06,1.),dome));
+        let limbus=select(.773,.953,dome);
+        let edge=vec3f(.009,.005,.014);
+        let ring=select(.48,select(.624,.83,bead),dome);
+        let spoke=.938+.062*sin(atan2(uv.x,uv.y)*38.+r*5.);
+        let lower=smoothstep(-.48,.76,-uv.y);
+        let rim=smoothstep(ring-.01,ring+.088,r)*(1.-smoothstep(limbus-.162,limbus,r));
+        let base=select(s.dye,s.dye*.26,bead);
+        let hue=base*(.27+1.34*lower)*spoke+vec3f(.021,.012,.019)*lower;
+        let pupil=edge+.015*base+.016*lower;
+        let white=vec3f(.937,.907,.874)*(.74+.26*lower);
+        var lens=mix(pupil,hue,rim);
+        if(!dome){lens=mix(lens,white,smoothstep(limbus-fw,limbus+fw,r));}
+        let grain=1.-smoothstep(.17,.28,length(fract(cell)-.5));
+        lens*=1.-select(.17,.031,dome)*mask*grain;
+        lens*=.57+.46*illum.fill;
+        // The soft upper reflection follows the lens. The two tiny
+        // reflected softboxes stay above the pupil even at reduced LOD.
+        let glow=1.-smoothstep(.082,.57,length((uv-vec2f(-.053,.485))*vec2f(.77,1.56)));
+        lens+=vec3f(.116,.141,.184)*glow + illum.shine*select(.04,.119,dome);
+        let spot=1.-smoothstep(.125-fw,.137+fw,length(uv-vec2f(-.241,.341)));
+        let spark=1.-smoothstep(.045-fw,.055+fw,length(uv-vec2f(-.062,.484)));
+        let bottom=1.-smoothstep(.042-fw,.074+fw,length(uv-vec2f(.326,-.441)));
+        return mix(lens,vec3f(1.),saturate(spot+.87*spark+.81*bottom));
+    }
     if(s.kind>=10u){return insetEye(uv,s.dye,s.kind==11u,illum,fw);}
     let blink=1.-smoothstep(.65,.98,uv.y);
     let white=vec3f(.917,.881,.849)*(.846+.154*blink);
@@ -122,6 +164,26 @@ fn triangleLines(weights:vec3f)->f32{
     let width=select(vec3f(2.),abs(weights)/max(d,vec3f(1e-6)),d>vec3f(1e-6));
     return min(width.x,min(width.y,width.z));
 }
+// Broad studio strip lights reflected by a polished convex surface.
+// The highlights travel over the curved shell as the camera moves.
+fn gloss(s:Vertex,n:vec3f,v:vec3f,illum:Lighting,edge:f32)->vec3f{
+    let r=reflect(-v,n);
+    let uv=vec2f(atan2(r.x,r.z+.00001),r.y);
+    let glass=s.kind==16u;
+    let u=uv.x+.31*uv.y;
+    let w=uv.y+.082*cos(u*1.6);
+    let top=(1.-smoothstep(.056,.076,abs(w-.871)))*(1.-smoothstep(.78,.89,abs(u+.51)));
+    let strip=(1.-smoothstep(.031,.061,abs(u-1.11)))*(1.-smoothstep(.4,.506,abs(w-.34)));
+    let left=(1.-smoothstep(.115,.148,abs(u+1.246)))*(1.-smoothstep(.356,.428,abs(w-.329)));
+    let lower=1.-smoothstep(.063,.293,abs(w+.536));
+    let horizon=smoothstep(.04,.43,w);
+    let bounce=vec3f(.166,.216,.336)*horizon+vec3f(.043,.024,.094)*lower;
+    let lamp=vec3f(.82,.88,1.)*(.324*top+.23*strip+.128*left);
+    let lit=select(s.dye*(.248+.368*illum.fill),s.dye*(.398+.328*illum.fill),glass);
+    let varnish=select(.16,.029,glass)+.237*edge;
+    let metal=select(.231,.036,glass);
+    return lit+varnish*bounce+lamp*select(.38,.159,glass)+metal*illum.shine+edge*vec3f(.123,.159,.229);
+}
 fn shade(s:Vertex,n:vec3f,v:vec3f,illum:Lighting,mode:f32)->vec3f {
     let edge=pow(1.-saturate(dot(n,v)),3.);
     let grain=hash(floor(s.p*vec3f(1130.,968.,1102.)));
@@ -129,6 +191,7 @@ fn shade(s:Vertex,n:vec3f,v:vec3f,illum:Lighting,mode:f32)->vec3f {
     let last=1.-dot(s.dye,vec3f(1.))-s.uv.x-s.uv.y;
     let lines=min(triangleLines(s.dye),triangleLines(vec3f(s.uv,last)));
     let eye=inkEye(s,n,v,illum);
+    let pitch=length(fwidth(s.uv));
     let diff=illum.fill;
     if(mode>0.5){
         var c=(vec3f(.395,.358,.565)*diff+.14*illum.shine+edge*vec3f(.173,.132,.28));
@@ -136,10 +199,20 @@ fn shade(s:Vertex,n:vec3f,v:vec3f,illum:Lighting,mode:f32)->vec3f {
         if(mode>1.5&&s.kind==1u){c*=.32+.68*smoothstep(.14,.94,min(wire.x,wire.y));}
         return c;
     }
+    if(s.kind==16u||s.kind==19u){return gloss(s,n,v,illum,edge);}
+    if(s.kind==18u){return s.dye*1.36+.134*sqrt(s.dye);}
+    if(s.kind==17u){
+        let d=distance(s.uv,vec2f(.5));
+        let footprint=min(.33,.51*pitch);
+        let core=1.-smoothstep(.352-footprint,.43+footprint,d);
+        let haze=1.-smoothstep(.16,.702,d);
+        let amount=mix(core,.63,smoothstep(.36,1.27,pitch));
+        return s.dye*(.088+2.55*amount+.39*haze)+vec3f(.113,.176,.215)*amount+.005;
+    }
     if(s.kind>=8u){return eye;}
     let metal=s.kind==4u;
     let strand=s.kind==6u;
-    let pile=s.kind==2u||s.kind==5u||strand;
+    let pile=s.kind==2u||s.kind==5u||strand||(s.kind==1u && s.uv.y>1.5);
     let fuzz=select(select(1.,.72+.27*grain,pile),s.uv.x,strand);
     let spec=select(select(select(.011,.024,pile),.045,s.kind==5u),.91,metal);
     var c=s.dye*diff*fuzz;
@@ -179,11 +252,15 @@ fn shade(s:Vertex,n:vec3f,v:vec3f,illum:Lighting,mode:f32)->vec3f {
     if(weDebugLights()){return vec4f(weLightHeatmap(s.clip),1.);}
     return lit;
 }
+struct Scale {
+    span:f32, lengthScale:f32, density:f32, solo:f32,
+    inspect:f32, width:f32, taper:f32, bundle:f32,
+}
 struct Print {
     right:vec3f, span:f32, up:vec3f, depth:f32, eye:vec3f, fill:f32,
     center:vec2f, size:vec2f, sun:vec3f, power:f32, tint:vec3f, rim:f32, base:vec3f, mode:f32,
     shadow:vec4f, point:vec4f, bulb:vec4f,
-    box:vec4f, edge:vec4f, flux:vec4f,
+    box:vec4f, edge:vec4f, flux:vec4f, pile:Scale,
 }
 @group(1) @binding(0) var<uniform> photo:Print;
 @vertex fn printSheet(@location(0) p:vec3f,@location(1) uv:vec2f,@location(2) n:vec3f)->Vertex{
@@ -237,7 +314,6 @@ fn photoShadow(p:vec3f,n:vec3f)->f32{
 // Combed pile on indexed surfaces, including sculpted and painted heads. The backing and strands
 // share the material and both lighting paths, even in a standalone game.
 struct Item { model:mat4x4f }
-struct Scale { span:f32, a:f32, b:f32, c:f32 }
 @group(1) @binding(0) var<uniform> scale:Scale;
 @group(1) @binding(2) var<storage,read> table:array<f32>;
 @group(1) @binding(1) var<uniform> item:Item;
@@ -249,15 +325,24 @@ fn random3(seed:u32)->vec3f{
     return vec3f(a)*(1./4294967296.);
 }
 struct Sample { p:vec3f,n:vec3f,comb:vec3f,color:vec3f,mm:f32,style:vec4f,groom:f32 }
-fn pointAt(o:u32,t:f32)->Sample{
+fn pointAt(o:u32,t:f32,layer:u32)->Sample{
     let j=u32(table[o]);
     let a=vec3f(table[j],table[j+1u],table[j+2u]);
     var color=unpack4x8unorm(u32(table[j+3u])).bgr;
     let n=vec3f(table[j+5u],table[j+6u],table[j+7u]);
     var material=table[j+4u];
     if(material>0.){
-        let b=u32(material);
-        if(table[b+8u]>0.){
+        var b=u32(material);
+        material=table[b];
+        let flags=u32(table[b+8u]);
+        if((flags&2u)!=0u){
+            let offset=u32(table[b+9u+32u*(flags&1u)+layer]);
+            if(offset!=0u){
+                b=offset;
+                color=unpack4x8unorm(u32(table[b])).bgr;
+            }
+        }
+        if((u32(table[b+8u])&1u)!=0u){
             let k=b+9u+u32(round(t*31.));
             color=unpack4x8unorm(u32(table[k])).bgr;
         }
@@ -267,7 +352,6 @@ fn pointAt(o:u32,t:f32)->Sample{
             return Sample(a,n,dir,color,table[b+1u],
                 vec4f(table[b+4u],table[b+5u],table[b+6u],table[b+7u]),1.);
         }
-        material=table[b];
     }
     if(material> -2097152.){return Sample(a,n,n,color,0.,vec4f(0.,0.,0.,1.),1.);}
     let mat=u32(-material)-2097152u;
@@ -278,7 +362,7 @@ fn pointAt(o:u32,t:f32)->Sample{
     return Sample(a,n,dir,color,select(mm,mm-96.,mm>=96.),vec4f(0.,0.,0.,1.),select(0.,1.,mm>=96.));
 }
 struct Fiber { p:vec3f, n:vec3f, c:vec3f, k:f32 }
-fn grow(i:u32,id:u32,axis:vec3f,span:f32)->Fiber {
+fn grow(i:u32,id:u32,axis:vec3f,settings:Scale)->Fiber {
     // An odd stride visits the entire distribution once every 16384 seeds.
     let detailed=i>=3u;
     let local=i-min(i,3u);
@@ -286,9 +370,13 @@ fn grow(i:u32,id:u32,axis:vec3f,span:f32)->Fiber {
     let high=corner==2u||corner==3u||corner==5u;
     let t=select(select(0.,1.,i==2u),(f32(local/6u)+select(0.,1.,high))*.125,detailed);
     let j=((id*10007u)&16383u)*3u+select(0u,49152u,detailed);
-    let a=pointAt(j,t);
-    let b=pointAt(j+1u,t);
-    let c=pointAt(j+2u,t);
+    // Choose once per root, independent of geometry tessellation, display
+    // mode and active layer. All three corners sample the same layer.
+    let noise=random3(id+72411u);
+    let layer=select(select(0u,1u,noise.x>=.42),2u,noise.x>=.78);
+    let a=pointAt(j,t,layer);
+    let b=pointAt(j+1u,t,layer);
+    let c=pointAt(j+2u,t,layer);
     let r=random3(id);
     let k=random3(id+15363u);
     let u=sqrt(r.x);
@@ -308,11 +396,12 @@ fn grow(i:u32,id:u32,axis:vec3f,span:f32)->Fiber {
     let scatter=select(.041,.194,k.z>.984);
     let combed=comb+lean*.51+.143*(lock-.5)+scatter*(k-.5)+n*max(.0,.052-dot(comb,n));
     let dir=normalize(select(q+lean+.391*(k-.5)+n*(.174+.324*r.z),combed,groom));
-    let mm=a.mm*w.x+b.mm*w.y+c.mm*w.z;
+    let uncut=(a.mm*w.x+b.mm*w.y+c.mm*w.z)*settings.lengthScale;
+    let mm=select(uncut,min(uncut,settings.inspect),settings.inspect>0.);
     let style=a.style*w.x+b.style*w.y+c.style*w.z;
     let lengthFactor=smoothstep(8.,38.,mm);
-    let thickness=mix(.00098,.001546,lengthFactor)*(.73+.53*r.z);
-    let width=max(select(.000213,thickness,groom),.591/span)*max(1.,style.w);
+    let thickness=mix(.000488,.000816,lengthFactor)*(.73+.53*r.z);
+    let width=max(select(.000306,thickness,groom)*settings.width*(.72+.30*settings.bundle),.591/settings.span)*max(1.,style.w);
     let side=cross(axis,dir);
     let across=side*inverseSqrt(max(.00001,dot(side,side)));
     let right=select(i==1u,corner==1u||corner==4u||corner==5u,detailed);
@@ -327,27 +416,30 @@ fn grow(i:u32,id:u32,axis:vec3f,span:f32)->Fiber {
     }
     let path=dir*t+bend;
     let strand=path+n*max(0.,.016*t-dot(path,n));
-    let x=p+select(vec3f(0.),(off-.00008*n)*(1.-t)+reach*strand,r.z<style.w&&mm>.025);
+    let allowed=settings.solo<.5 || u32(settings.solo)==layer+1u;
+    let present=allowed && noise.y<min(1.,style.w*settings.density) && mm>.025;
+    let taper=select(1.-t,1.-t*settings.taper,detailed);
+    let x=p+select(vec3f(0.),(off-.00008*n)*taper+reach*strand,present);
     let dye=a.color*w.x+b.color*w.y+c.color*w.z;
     let nap=smoothstep(8.,26.,mm);
     // Longer locks admit less ambient light at the base. Nearby tips share
     // their luster instead of flickering independently as the view changes.
-    let mantle=mix((.509+.683*t)*(.809+.491*lock.x+.133*r.z),
-        (.115+1.12*t)*(.029+2.03*lock.x+.13*r.z),nap);
-    let bright=select(.364+.331*k.x+.592*t+.34*r.z,mantle,groom);
+    let mantle=mix((.708+.453*t)*(.843+.261*lock.x+.093*r.z),
+        (.357+.826*t)*(.495+.913*lock.x+.105*r.z),nap);
+    let bright=select(.615+.211*k.x+.408*t+.173*r.z,mantle,groom);
     let normal=select(n+.36*(k-.5)+.12*dir,
         n+(.113+.738*nap)*(lock-.5)+(.138+.108*nap)*(k-.5)+.067*dir,groom);
     return Fiber(x,normalize(normal),pow(dye,vec3f(2.2)),bright);
 }
 @vertex fn worldPile(@builtin(vertex_index) i:u32,@builtin(instance_index) id:u32)->Vertex{
     let axis=normalize((vec4f(camera.position-item.model[3].xyz,0.)*item.model).xyz);
-    let f=grow(i,id,axis,scale.span);
+    let f=grow(i,id,axis,scale);
     let p=item.model*vec4f(f.p,1.);
     let n=(item.model*vec4f(f.n,0.)).xyz;
     return Vertex(camera.vp*p,p.xyz,n,f.c,vec2f(f.k,0.),6u);
 }
 @vertex fn printPile(@builtin(vertex_index) i:u32,@builtin(instance_index) id:u32)->Vertex{
-    let f=grow(i,id,photo.eye,photo.span);
+    let f=grow(i,id,photo.eye,photo.pile);
     let xy=(vec2f(dot(f.p,photo.right),dot(f.p,photo.up))*photo.span+photo.center)*(2./photo.size)-1.;
     let clip=vec4f(xy,0.5-0.285*photo.depth*dot(f.p,photo.eye),1.);
     return Vertex(clip,f.p,f.n,f.c,vec2f(f.k,0.),6u);

@@ -158,11 +158,20 @@ export function paint() {
         : { background: tint(c, alpha) }),
     });
   }
-  function line(x: number, y: number, x2: number, y2: number, c: string, t = 1.6) {
+  function line(x: number, y: number, x2: number, y2: number, c: string, t = 1.6, alpha = 1) {
     const dx = x2 - x,
       dy = y2 - y;
     if (!dx || !dy) {
-      box(Math.min(x, x2) - t / 2, Math.min(y, y2) - t / 2, Math.abs(dx) + t, Math.abs(dy) + t, c);
+      box(
+        Math.min(x, x2) - t / 2,
+        Math.min(y, y2) - t / 2,
+        Math.abs(dx) + t,
+        Math.abs(dy) + t,
+        c,
+        0,
+        0,
+        alpha,
+      );
       return;
     }
     const px = Math.min(x, x2) - t,
@@ -182,6 +191,7 @@ export function paint() {
       ],
       c,
       t,
+      alpha,
     );
   }
   function text(

@@ -4,8 +4,6 @@ id = "character_editor"
 mods = [
     "mods/core",
     "mods/fur",
-    "mods/human",
-    "mods/furry",
     "mods/fursuit",
     "mods/editor",
 ]
@@ -17,4 +15,5 @@ company = "Mester"
 version = "0.1.0"
 
 [build.numbers]
-windows-x86_64 = 3
+web-wasm32 = 10
+windows-x86_64 = 6

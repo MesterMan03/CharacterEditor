@@ -1,11 +1,23 @@
 import { Engine } from "@whatever-engine/api";
+import { watchCharacterLibrary } from "@mods/fur";
+import { installPack } from "../../mods/editor/scripts/character/library.ts";
+import { families, newBody } from "../../mods/editor/scripts/character/catalog.ts";
 import { workbench } from "../../mods/editor/scripts/app.ts";
 import { uiCases } from "./ui-suite.ts";
 
 const { frame, editor: e } = workbench();
 let next = 0,
   i = 0;
+Engine.on("init", () => {
+  watchCharacterLibrary((id, pack) => installPack(id, pack));
+});
 Engine.on("tick", () => {
+  if (!families.length) return;
+  if (!e.body) {
+    e.model.character(newBody("fursuit:fursuit"));
+    e.characters.reset();
+    e.camera(0, 0);
+  }
   const { name, frames, warmup, height } = uiCases[next];
   let p: import("../../mods/editor/scripts/editor/controls.ts").Pointer = {
       x: 200,

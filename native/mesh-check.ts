@@ -16,7 +16,7 @@ import {
 } from "../mods/editor/scripts/model/sheet.ts";
 import { trianglePicker } from "../mods/editor/scripts/model/picking.ts";
 import { projectedIndex } from "../mods/editor/scripts/model/projected.ts";
-import { startSculpt } from "../mods/editor/scripts/model/sculpt.ts";
+import { prepareSculpt, startSculpt, surfacePicker } from "../mods/editor/scripts/model/sculpt.ts";
 import { makeView, fitSheet } from "../mods/editor/scripts/render/view.ts";
 import { createSwatch } from "../mods/editor/scripts/model/swatch.ts";
 import { tiledLayout } from "../mods/editor/scripts/render/layout.ts";
@@ -211,6 +211,13 @@ const before = lab.colors.slice();
 const center = (tilt: number) => {
   const v = makeView({ yaw: 0, tilt, zoom: 1, x: 0, y: 0 }, 850, 640, { free: true });
   const projection = { ...v.projection(0.004, 0.95), sheet: lab.surface.shape };
+  // A press can interrupt preparation, including after a camera change.
+  assert.equal(lab.prepareBrush("Solid", { ...projection, yaw: 36 }), false);
+  assert.equal(lab.prepareBrush("Solid", projection), false);
+  if (tilt < 0) {
+    for (let i = 0; i < 10 && !lab.prepareBrush("Solid", projection); i++) {}
+    assert.ok(lab.prepareBrush("Solid", projection));
+  }
   lab.beginStroke("Solid", 0, 0, 1, projection);
   lab.endStroke();
 };
@@ -292,6 +299,10 @@ console.log(
 
 // A stroke enters several new patches, with no direct topology controls.
 const fine = { tool: "Ridge", size: 2, strength: 80, mirror: false, hard: 22 } as const;
+prepareSculpt(initial, view);
+const ready = surfacePicker(initial, view);
+assert.equal(surfacePicker(initial, { ...view }), ready);
+assert.notEqual(surfacePicker(initial, underside), ready);
 const draw = startSculpt(initial, view, fine, view.CX, view.CY)!;
 const firstStamp = draw(view.CX, view.CY);
 assert.ok(firstStamp.offsets![346][1] > 0);

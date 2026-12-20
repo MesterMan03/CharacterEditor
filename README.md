@@ -1,17 +1,33 @@
 # Character Editor
 
-Create an editable character in Whatever Engine. Choose **Human**, **Furry** or **Fursuit** at startup. The **Chase** and **Apex** examples use the same parts, material and brush system as other suits. Use **Single sheet** for the original swatch workflow.
+This build opens the fursuit gallery. Choose **Start building** for a fresh suit or click one of 16 portraits. The Human and Furry collections are disabled in this test project. Their source folders remain available. See the [rendered studies and references](docs/studies/README.md) for all 14 new projects and the face grooming comparison.
 
 ## Build a character
 
-1. Use **Anatomy → Parts** to pick a region on the model, swap its profile, then set dimensions in centimetres and pile in millimetres. Turn off linked sides to change one limb. Use the leg controls to switch between digitigrade and plantigrade stances.
-2. Use **Sculpt** to brush across the joined surface. **Head** frames the face. Only the fursuit family has a static **Face** panel. Pick an expression first, then refine the features. Fitted heads also have cheek depth and muzzle controls.
-3. Under **Grooming**, click with **Tuft** to lift a lock or drag to aim it. **Shift + wheel** changes brush radius. **Fibers → Plush locks** changes the taper and lighting of each bundle.
-4. **Colors → Coat** sets the base palette and markings. Under **Patterns**, choose a mask, pigment and angle, then click on the coat. Positive spacing repeats stamps as you drag. Use **Restore** to reveal the underlying coat.
-5. Under **Extras**, place a decoration on the surface and drag it to move it. You can adjust its size, color, offset and orientation. Decorations are rigid.
-6. **Randomize** starts a new look in the selected family. Undo restores the previous look. Press **H** to hide or restore the interface and **Ctrl+N** to open the picker.
+1. **Anatomy → Parts** swaps one of twelve body regions. Unlink the pair to change a single limb. For gloves and footwear with separate digits, set the count, spread and pad size, then choose a digit to vary its length. Hands have a shared curl and an offset for each finger.
+2. **Shape** shows the proportion bones. Click a segment, drag the gold end to stretch it, or drag the teal side grip to resize it all around. The sliders separate width, depth, fullness and where the bulge sits. Try **Build & pose → Athletic** for shoulders, chest and upper arms in one step. Pick a starting pose, then adjust the head, elbows, wrists or legs. These controls pose the construction cage. The saved project has no animation timeline or exported skin weights.
+3. **Face** frames the head. Pick a region on the model or in the panel. Drag it into place. Click the style name to see all its cuts. Use **Shape**, **Position** and **Coat** to adjust one feature at a time. Unlink paired features for a folded ear, asymmetric brows or mismatched eyes. **Visor** turns the facial features into lights. Switch it off to bring back the soft face.
+4. **Sculpt** refines the visible surface. A stroke stays on the surface where it starts. Fine head brushes add local detail. **Clear sculpt** preserves groom and dye.
+5. **Grooming** changes the fur. **Colors** changes the palette, markings and dye. Under **Patterns**, choose a mask, pigment and angle. Click for a single print or drag with positive spacing for repeats. Use **Restore** to reveal the coat below.
+6. **Extras** pins an accessory to the suit. Drag to move it. Match a pair, duplicate a piece, or adjust the fit and color of a single one. Mirrored body pieces follow their respective sleeves.
+7. **Randomize** starts a new look. Undo brings back your previous work. Use **Ctrl+N** for the gallery, **Ctrl+S** to save an editable project and **Ctrl+O** to open one. **PNG** exports a picture of the current view.
 
-Save a project to keep editable parts and authored brush data. Keep its content mods installed. History stays in the current session. See [character mods and offline baking](docs/character-mods.md) to add a collection or ship a baked actor without the editor.
+Keep the project's content mods installed. History stays in the current session. See [character mods and offline baking](docs/character-mods.md) to add a collection or ship a baked actor without the editor.
+
+## Run in a browser
+
+The Web target in the sibling Whatever checkout compiles client scripts to JavaScript functions. The browser runs them directly alongside the WebAssembly engine and WebGPU renderer. Only include trusted mods. They can access the page, its storage and browser APIs.
+
+Use **Web (WebGPU)** in a rebuilt Studio or run the following from CharacterEditor with the matching exporter. The first export can rebuild the player kit.
+
+```powershell
+../Whatever/target/character-editor/debug/wmod.exe package . --target web --output builds/Web-Browser
+bun ../Whatever/tools/serve-web.ts builds/Web-Browser 8140
+```
+
+Open [the local editor](http://127.0.0.1:8140/). Right drag orbits, middle drag pans and the wheel zooms. Publish the entire site directory or upload the ZIP. Keep the scripts, assets and player from the same build together.
+
+For a repeatable local comparison, run `node native/web-check.cjs builds/Web-Browser` on Windows with Edge and `playwright-core` available. The test uses an isolated browser profile, measures 25 input samples per drag and checks the saved camera, grooming and sculpt edits after a reload. Timings cover CPU work in the player frame call, including any catch-up ticks. GPU completion and display latency are outside the measurement.
 
 ## Run on Windows x64
 
@@ -21,30 +37,21 @@ The launcher selects the newest complete editor and player pair under the siblin
 
 From CharacterEditor run `pwsh -File run.ps1 -Editor`, then choose **Play client** or press F5. Run `pwsh -File run.ps1` to start the player directly. Open the project in Studio or run `../Whatever/target/debug/wmod.exe project bind-sdk .` to refresh the ignored TypeScript SDK paths.
 
-## Make a hollow tube
-
-1. Open **Anatomy → Shape**. In **Grid** view the two sides that can join are purple. Increase **Base width** to about 180 cm and choose **Half turn** to see the open curve.
-2. Choose **Connect edges**. The sides now share a row of vertices. Both rims stay open. Choose **End** to look through the tube, or **Reopen seam** to return to the previous bend. Width becomes circumference while the seam is closed.
-3. Adjust **Sideways curve** and **Vertical arch** for the overall silhouette. In **Profile**, click the surface to place a cross section. Drag to shift it, or change the width, depth and falloff radius in the panel. Add a section close to either end for a taper or combine several for a more complex outline.
-4. In **Sculpt**, hold the left button and move to paint. **Build** and **Carve** add and subtract material. **Inflate** and **Deflate** follow individual normals. **Pinch**, **Spread**, **Crease** and **Ridge** shape lines. **Flatten**, **Smooth** and **Restore** clean up local edits. **Grab** pulls one patch with the cursor. Enable **Mirror** to work on both sides. Shift + wheel changes the radius.
-5. Switch between **Clay**, **Grid** and **Fur**. The left rail opens **Grooming**, **Colors**, **Fibers** and **Lighting**. Right drag orbits, Shift + drag pans and the wheel zooms. **F** frames the mesh, **H** hides the UI and **R** in Anatomy resets the shape. Esc cancels an active mesh edit. Each completed drag, seam change or reset is one undo step.
-
-Ctrl+S saves the editable mesh and coat together. Ctrl+O opens a project or an old swatch. PNG exports the selected view without the UI. The surface starts as a thin, two-sided 32 by 20 grid. Fine brushes automatically subdivide nearby patches, including over the seam. **Grid** shows the changing detail. **Clear sculpting** removes both the offsets and the extra detail while keeping the profile. The mesh can still fold through itself under strong pulls. Refinement is bounded to four levels per patch and 8,192 cells across the object.
-
 ### Physical sizes
 
 One local engine unit is one metre. Dimensions, section offsets, falloff and brush radius use centimetres. Pile length, cut targets, dye boundaries and temporary inspection lengths use millimetres. Root and tip diameters use micrometres. The pile length is a reference for the preset, so the undercoat and guard hairs keep their different lengths. A cut target uses the current pile scale. Resizing the pile later scales the groom. Dye bands use each individual shaft's length at paint time. Gradient stops are shared from root to tip and show their position at the reference length.
 
-Strength, hardness and light response remain dimensionless. **Fibers > Density** sets the target number of base fibers per square metre. The panel shows the measured area and the resulting target before grooming, distance LOD, surface contact and optional fine fluff. A 300 cm square covers 100 times the area of a 30 cm square. At the same density it has 100 times the target population.
+Strength, inner radius percentage and light response remain dimensionless. **Fibers > Density** sets the target number of base fibers per square metre. The panel shows the measured area and the resulting target before grooming, distance LOD, surface contact and optional fine fluff. A 300 cm square covers 100 times the area of a 30 cm square. At the same density it has 100 times the target population.
 
 The editor keeps 131,072 stable grooming guides. It measures triangle area relative to UV area, thins compressed regions and generates additional roots on stretched triangles. Changing tessellation alone leaves the density unchanged. Generated roots inherit their guide's color, shape and contact limit. The order buffer holds up to 1,572,864 base candidates, enough for a 320 cm square at maximum density. More extreme deformations use a representative subset. This measures the authored mesh before any game entity transform.
 
-Existing projects use the previous guide value as the density for one square metre. The editor converts version 1 project sizes on import and retains the original interpretation of past strokes. Saving writes version 2.
+Character projects store the fitted body, shape edits, accessories and brush data together. The original flat and curved swatch formats remain available to offline rendering and conversion tools. The character picker and project loader accept character projects only.
 
 ## Mod layout
 
 - [core](mods/core/mod.toml) owns the [initial scene](mods/core/scenes/studio.wscene), camera, backing mesh and ambient light. It has no dependencies or script.
 - [fur](mods/fur/mod.toml) publishes the [renderer SDK](mods/fur/scripts/sdk.ts) and [strand shader](mods/fur/assets/shaders/coat.wgsl). It starts no workbench and creates no camera, lights or panels.
+- [fursuit](mods/fursuit/mod.toml) registers the twelve-slot wardrobe, face styles, editable examples, material masks and attachments.
 - [editor](mods/editor/mod.toml) depends directly on core and fur. Its [scene patch](mods/editor/changes/patch/core/scenes/studio.wscene) adds the studio backdrop, key and rim lights and enables camera MSAA. The [client](mods/editor/scripts/app.ts) supplies indexed geometry to the existing coat entity. The native ScreenPanel widgets use rounded fills, vector icons, retained clipping groups and [Inter](mods/editor/assets/fonts/Inter-LICENSE).
 
 The main coat draws camera-facing ribbons in the engine scene depth buffer. It reads the active camera, mesh world pose and the engine's ambient, directional and point light uniform. The first directional light supplies the strand self-shadow map. The standard uniform covers four directional lights and eight point lights. Clustered spots, baked probes and engine shadow sampling are outside this path.
@@ -87,17 +94,19 @@ For shaped coats the GPU checks four segments along each guide against a hierarc
 
 Choose **Hide UI** in the status bar or press **H** for a full-width inspection view. Drag to orbit, use the wheel to zoom and choose **Show UI** or press **H** to resume editing. Whatever Studio also has its own **Hide UI** toggle in the viewport toolbar. Disable **VSync** under **Settings** for uncapped profiling.
 
-Choose a coat preset. **Grooming** changes the pile and **Colors** paints the whole coat or a selected layer. Moonrise replays 27 editable strokes. Right drag or Space orbits, middle drag or Shift pans, and the wheel zooms. Shift + wheel changes brush size over the canvas, as do the bracket keys. Use Ctrl+Z and Ctrl+Y for history. Two contacts pinch and pan.
+Right drag or Space orbits, middle drag or Shift pans, and the wheel zooms. Two contacts pinch and pan. **Shift + wheel**, the bracket keys and the radius slider use the same 0.1–15 cm scale. Steps start at 0.05 cm and increase at 2, 5 and 10 cm. **Inner radius** sets the full-strength disk inside the outer brush ring. The gap between rings fades smoothly to zero.
+
+Hold **Cut**, **Grow**, **Thin** or **Thicken** over an area. The setting is a stop, so a light tap makes a small adjustment. Full strength at the center trims or grows 18 mm per second, or changes coverage by 60 percentage points per second. A stroke never reverses strands that are already beyond its stop. **Ctrl+Z** and **Ctrl+Y** undo and redo whole gestures.
+
+**Comb** aims and straightens the pile. **Tame** removes frizz, **Uncurl** undoes waves, **Separate** loosens clumps and **Smooth** relaxes all three. **Direction**, **Length** and **Density** restore one property to its base value. **Reset** restores all groom properties in the patch and preserves dye.
+
+In **Face → Coat**, use **Groom here** or **Dye here** to limit the brush to a panel. Use **Groom head** for the whole head. Clear the mask to work on the rest of the suit. **Original**, **Short** (4 mm) and **Bare** change the starting lengths while preserving brush work. The cheek and forelock padding control changes the fabric below the strands. Underfur, awn and guard layers can each be brushed or dyed independently. Lenses and hard surfaces have no pile.
 
 The circular brush uses a projected spatial index frozen at the start of each drag. Top view targets roots. Lower angles use a point along each curved shaft and a coarse depth test to avoid painting through the pile. The picker approximates visibility, so the outline cannot predict every moving tip. The projection is recorded with new strokes for repeatable saves. Older strokes still replay in root space.
 
 At close range, Studio targets 98,304 base samples per square metre and eight segments before the material mask. **Fibers > Fine fluff** sets the maximum fibers per guide in Fine. The default cap is 8x. The 16x option reaches its full density at a projected width of 3,440 pixels. When moving, Fine tapers toward 2x over 90 ms. After 160 ms of inactivity, the children return over another 160 ms. Child fibers inherit the guide's dye, mix the lean with a compatible neighbor when available, and vary root position, length, splay, tone and curl phase. Brush edits and picking still operate on the guides. The visible count is submitted instances, including candidates rejected for density or layer isolation.
 
-For flat swatches, **Fibers > Distance LOD > Aggressive** gradually thins the coat as it shrinks on screen. Each fiber has a stable fade interval. Guard hairs and edge fibers tend to survive longest. Curve vertices move into place as segments are added, and the shader tapers newly generated fibers. The baked surface fades in underneath the pile and smoothly blends between its four texture resolutions.
-
-For a standard coat viewed from above, strands alone cover the old 192-pixel switch. The mesh starts contributing below 155 projected pixels. Its full height and opacity arrive at 58 pixels, with the remaining wisps tapering away by 28 pixels. Long coats and grazing angles keep detail longer. The zoom range extends down to 0.01x for testing. Brush strokes, isolation, tip inspection and PNG exports use the strand path. The 100 and 400 previews share one mesh draw in Aggressive mode. The regular previews share a rendered texture. Choose **Single** to paint.
-
-**Settings** can further reduce guide counts and tessellation during interaction. PNGs use a separate orthographic camera for the indexed sheet and any visible coat. Framing, light selection and edge coverage may differ from the scene.
+**Settings** can further reduce guide counts and tessellation during interaction. PNGs use a separate orthographic camera for the character, attached items and visible coat. Framing, light selection and edge coverage may differ from the scene.
 
 ### Game LOD
 
@@ -107,15 +116,20 @@ For a distant crowd, group placements sharing a surface and material. Create `di
 
 ### Project files
 
-Editable JSON recipes live under `%LOCALAPPDATA%\Whatever\character_editor\editor\swatches`. Copy older recipes from `core\swatches` into the editor folder to open them. The file stores the current mesh, coat settings and strokes. Strokes made before reshaping share the surface they were painted on for reproducible replay. Mesh undo history stays in memory. Undo and redo swap affected records directly. Large sessions still consume memory and loading a work file replays its strokes.
+Editable JSON recipes live under `%LOCALAPPDATA%\Whatever\character_editor\editor\swatches`. Copy a character JSON into that folder to open a shared project. The examples in the gallery already include their saved work. The file stores the current mesh, coat settings and strokes. Strokes made before reshaping share the surface they were painted on for reproducible replay. Mesh undo history stays in memory. Undo and redo swap affected records directly. Large sessions still consume memory and loading a work file replays its strokes.
 
 ## Checks
+
+- `bun native/studies-check.ts` opens the gallery projects, checks surface anchors and mesh indices, and verifies a pose edit, undo and save round trip for each project.
+- `bun native/groom-check.ts` checks timed limits, inverse tools, head masks and millimetre-scale brushes on each layer.
+- `bun native/proportion-check.ts`, `bun native/pose-check.ts` and `bun native/paw-check.ts` test the skeleton, bilateral edits, wrist orientation, thumb placement and finger curl.
+- `bun native/head-check.ts` and `bun native/seam-check.ts` check fitted fabric, sculpting, retained paint and continuity through style changes.
 
 - `bun native/check.ts` checks the browser fixtures against the model, projected brushes, replay, history, touch and LOD.
 - `bun native/mesh-check.ts` checks seam topology, framing, sculpt tools, hidden walls, brush selection, undo and saved projects.
 - `bun ../Whatever/node_modules/typescript/bin/tsc --noEmit` checks the client and SDK.
 - `pwsh -File native/smoke.ps1` checks the patched scene, native panels, shaping, sculpting, side painting, undo and redo, files and PNG export.
-- `pwsh -File native/smoke.ps1 -Standalone` bakes Moonrise and a sculpted tube and runs the separate game without the editor. Both tests use non-activating background mode and isolated storage. Add `-Bin ../Whatever/target/character-editor/debug` for the separate Studio build.
+- `pwsh -File native/smoke.ps1 -Standalone` bakes a fitted character, Moonrise and a sculpted tube, then runs the separate game without the editor. Both tests use non-activating background mode and isolated storage. Add `-Bin ../Whatever/target/character-editor/debug` for the separate Studio build.
 - [Density and distance measurements](docs/native/distance.md) cover the current rasterizer. Use `native/optics.ps1` for controlled PNGs.
 - [Earlier measured results](docs/native/scene-profile.md) include idle, Studio and Fine comparisons. [Scene profiling](native/profile.ps1) runs an isolated, offscreen 1920 by 1057 player. Run `./native/profile.ps1 -Bin ../Whatever/target/character-editor/debug` then `bun native/profile-report.ts (Get-ChildItem .bench/split/profile/latest -Recurse -Filter capture.json).FullName`. The report separates presentations of the cached frame from fresh world submissions.
 - [Rendering and simulation research](docs/fur-research.md) links the local text library and future work.

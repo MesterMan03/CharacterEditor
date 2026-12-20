@@ -12,22 +12,36 @@ export function trianglePicker(
   const points = vertices.map((p) => project(p[0], p[1], p[2]));
   const side = 48;
   const bins: number[][] = Array.from({ length: side * side }, () => []);
-  let reach = 0.1;
-  for (const p of points) reach = Math.max(reach, Math.abs(p[0]), Math.abs(p[1]));
-  const cell = (x: number) => clamp(Math.floor((x / reach + 1) * 0.5 * side), 0, side - 1);
+  // Bin in the projected mesh's own bounds. A head can sit far from
+  // the origin and otherwise occupy only a handful of overloaded bins.
+  let left = Infinity,
+    bottom = Infinity,
+    right = -Infinity,
+    top = -Infinity;
+  for (const p of points) {
+    left = Math.min(left, p[0]);
+    right = Math.max(right, p[0]);
+    bottom = Math.min(bottom, p[1]);
+    top = Math.max(top, p[1]);
+  }
+  const sx = side / Math.max(0.001, right - left);
+  const sy = side / Math.max(0.001, top - bottom);
+  const col = (x: number) => clamp(Math.floor((x - left) * sx), 0, side - 1);
+  const row = (y: number) => clamp(Math.floor((y - bottom) * sy), 0, side - 1);
   for (let k = 0; k < indices.length; k += 3) {
     const a = points[indices[k]],
       b = points[indices[k + 1]],
       c = points[indices[k + 2]];
-    const x0 = cell(Math.min(a[0], b[0], c[0])),
-      x1 = cell(Math.max(a[0], b[0], c[0]));
-    const y0 = cell(Math.min(a[1], b[1], c[1])),
-      y1 = cell(Math.max(a[1], b[1], c[1]));
+    const x0 = col(Math.min(a[0], b[0], c[0])),
+      x1 = col(Math.max(a[0], b[0], c[0]));
+    const y0 = row(Math.min(a[1], b[1], c[1])),
+      y1 = row(Math.max(a[1], b[1], c[1]));
     for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) bins[y * side + x].push(k);
   }
-  function hit(x: number, y: number, out: number[] = []) {
+  function hit(x: number, y: number, out: number[] = [], behind?: number) {
+    if (x < left - 1e-7 || x > right + 1e-7 || y < bottom - 1e-7 || y > top + 1e-7) return null;
     let front = -Infinity;
-    for (const k of bins[cell(y) * side + cell(x)]) {
+    for (const k of bins[row(y) * side + col(x)]) {
       const a = points[indices[k]],
         b = points[indices[k + 1]],
         c = points[indices[k + 2]];
@@ -45,6 +59,11 @@ export function trianglePicker(
         l = v / (distance - c[2]);
       const scale = 1 / (i + j + l),
         depth = distance - scale;
+      // Occlusion needs any closer face, without UVs or the closest hit.
+      if (behind !== undefined) {
+        if (depth > behind) return out;
+        continue;
+      }
       if (depth <= front) continue;
       front = depth;
       if ("faceU" in surface) {

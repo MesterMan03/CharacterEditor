@@ -1,6 +1,6 @@
 import { type Sheet, validateSheet } from "./sheet.ts";
 import { decodeEdits } from "../character/edits.ts";
-import { textures } from "../character/catalog.ts";
+import { textures, regions } from "../character/catalog.ts";
 import { PI } from "../math.ts";
 export const count = 131072,
   stride = 20,
@@ -51,7 +51,7 @@ export const presets = [
   "Undyed pile",
 ];
 export const gtools = {
-  Comb: "Drag to lay fibers in the direction of your stroke. Repeated passes deepen the part.",
+  Comb: "Drag to aim the pile. Each pass also straightens curls, frizz and clumps.",
   Lift: "Stand the pile up. This keeps the cut length and relaxes its lean.",
   Flatten: "Press the pile down in the direction you drag. Use Lift to bring it back.",
   Part: "Drag a line to brush fibers away from both sides of the stroke.",
@@ -59,13 +59,18 @@ export const gtools = {
   Pinch: "Pull the tips together at the center of the brush.",
   Clump: "Bind nearby fibers into small locks, while keeping their roots in place.",
   Separate: "Release the small locks produced by Clump.",
-  Curl: "Add a wave along the shaft. Inspect the shape from the side.",
-  Frizz: "Increase random bending and break up the surface.",
+  Curl: "Add waves. Use Uncurl to straighten waves alone.",
+  Uncurl: "Remove waves without changing frizz, clumps or direction.",
+  Frizz: "Add flyaways. Use Tame to remove frizz alone.",
+  Tame: "Smooth flyaways without changing curl, clumps or direction.",
   Smooth: "Relax curls, stray hairs and clumps. Direction and cut length stay intact.",
-  Cut: "Shorten hairs toward a length in millimeters. Shorter hairs stay as they are.",
-  Grow: "Extend hairs toward a length in millimeters. Longer hairs stay as they are.",
-  Thin: "Remove a stable subset of roots. Density does not flicker when the camera moves.",
-  Thicken: "Restore or increase the number of active roots in the stroke.",
+  Cut: "Hold to trim a little at a time. Stops at the minimum. Shorter fibers stay short.",
+  Grow: "Hold to extend fibers up to the maximum. Longer fibers stay long.",
+  Thin: "Hold to reduce coverage down to the minimum. Thicken brings it back.",
+  Thicken: "Hold to restore coverage up to the maximum. Thin reduces it again.",
+  Direction: "Return the lay to its original direction. Keep length and texture.",
+  Length: "Restore the original pile length. Keep direction, texture and density.",
+  Density: "Restore the original root coverage. Keep length and texture.",
   Reset: "Restore the preset’s original grooming in this patch. Dye stays intact.",
   Tuft: "Click for a raised tuft. Drag from its roots to aim the tip. The radius sets the width of the lock.",
 };
@@ -159,12 +164,18 @@ export function validate(data: unknown): Recipe {
     num = (v: number, l: number, h: number) => assert(Number.isFinite(v) && v >= l && v <= h),
     color = (s: unknown) => assert(typeof s === "string" && /^#[a-fA-F0-9]{6}$/.test(s)),
     checkBrush = (b: Brush) => {
-      num(b.size, 0.5, 45);
+      num(b.size, 0.1, 45);
       num(b.strength, 1, 100);
       num(b.hard, 0, 100);
       for (let t of ["pressure", "mirrorX", "mirrorY"] as const) assert(typeof b[t] === "boolean");
     };
   function options(r: Pigment) {
+    if (r.faceMask !== undefined)
+      assert(
+        r.faceMask === "head" ||
+          (typeof r.faceMask === "string" && Object.hasOwn(regions, r.faceMask)),
+      );
+    if (r.faceSide !== undefined) assert([-1, 0, 1].includes(r.faceSide));
     if (r.tuftLength !== undefined) num(r.tuftLength, 3, 300);
     if (r.spread !== undefined) num(r.spread, 0, 100);
     if (r.pattern) {
@@ -178,7 +189,10 @@ export function validate(data: unknown): Recipe {
     num(r.bandB, 0.01, 450);
     num(r.fade, 0, 180);
     num(r.pepper, 1, 100);
-    num(r.clip, 0.001, 54000);
+    num(r.clip, 0, 54000);
+    if (r.growLimit !== undefined) num(r.growLimit, 1, 450);
+    if (r.thinLimit !== undefined) num(r.thinLimit, 0, 100);
+    if (r.thickenLimit !== undefined) num(r.thickenLimit, 0, 100);
     num(r.dragAngle, -80, 80);
     color(r.pigment);
     assert(
@@ -303,6 +317,8 @@ export type Brush = {
   pressure: boolean;
 };
 export type Pigment = {
+  faceMask?: import("@mods/fur").FaceRegion | "head";
+  faceSide?: number;
   tuftLength?: number;
   spread?: number;
   pattern?: string;
@@ -317,6 +333,9 @@ export type Pigment = {
   coat: number;
   dragAngle: number;
   clip: number;
+  growLimit?: number;
+  thinLimit?: number;
+  thickenLimit?: number;
 };
 export type Palette = Pigment & { groom: keyof typeof gtools; dye: keyof typeof ctools };
 export type Tool = Palette["groom" | "dye"];

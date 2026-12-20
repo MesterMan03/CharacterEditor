@@ -1,6 +1,11 @@
-import type { BodyPreset } from "@mods/fur";
+import { parseRecipe } from "../model/recipe.ts";
+import { beginProportion } from "../ui/proportions.ts";
+import { changeFit, faceFit } from "../character/fit.ts";
+import type { BodyPreset, FaceRegion, FaceFit } from "@mods/fur";
 import {
   baseOf,
+  dual,
+  faceLimits,
   familyName,
   moods,
   newBody,
@@ -33,6 +38,16 @@ export class Characters {
   group = 0;
   featured = 0;
   portrait = false;
+  showBones = true;
+  feature: FaceRegion = "eyes";
+  featureSide: Side = 1;
+  linkFace = true;
+  facePage = 0;
+  faceStyles = false;
+  shapePage = 0;
+  poseSide: Side = 1;
+  accessoryGroup = 0;
+  finger = 0;
   looks = 0;
   coatPage = 0;
   constructor(private readonly editor: Editor) {}
@@ -59,6 +74,12 @@ export class Characters {
     a.crowd = a.scroll = a.inspect = 0;
     a.stop = 0;
     a.spin = a.isolate = false;
+    this.feature = "eyes";
+    this.featureSide = 1;
+    this.linkFace = true;
+    this.facePage = 0;
+    this.faceStyles = false;
+    this.shapePage = this.finger = this.accessoryGroup = 0;
     this.item = -1;
     this.part = "chest";
     this.side = 1;
@@ -71,6 +92,15 @@ export class Characters {
     const a = this.editor;
     a.replace(() => {
       const make = function* () {
+        if (preset?.project) {
+          const file = parseRecipe(preset.project);
+          if (file.format !== "whatever-character" || file.sheet?.body?.family !== family)
+            throw Error("The starter file belongs to a different collection");
+          yield;
+          yield* a.model.loadSteps(file, a.guideBatch);
+          yield;
+          return;
+        }
         const b = newBody(family, preset);
         validateBody(b);
         yield;
@@ -102,8 +132,14 @@ export class Characters {
   }
   edit(patch: Partial<Body>) {
     const b = { ...this.body!, ...patch };
-    validateBody(b);
+    try {
+      validateBody(b);
+    } catch (e) {
+      this.editor.say(e instanceof Error ? e.message : String(e));
+      return false;
+    }
     this.editor.editShape({ body: b });
+    return true;
   }
   choose(style: string) {
     this.update({ style }, true);
@@ -132,6 +168,11 @@ export class Characters {
       },
     });
   }
+  fit(patch: Partial<FaceFit> | null) {
+    this.edit({
+      face: changeFit(this.body!.face, this.feature, this.featureSide, this.linkFace, patch),
+    });
+  }
   adjust(patch: Partial<Accessory>) {
     this.edit({
       attachments: this.body!.attachments.map((a, i) => (i === this.item ? { ...a, ...patch } : a)),
@@ -150,7 +191,8 @@ export class Characters {
   }
   begin(x: number, y: number) {
     const a = this.editor;
-    if (a.section === 1 || a.section === 2) return false;
+    if (a.section === 2) return false;
+    if (a.section === 4 && beginProportion(a, x, y)) return true;
     const s = a.model.surface,
       extras = a.section === 3;
     const pick = mountPicker(
@@ -160,8 +202,53 @@ export class Characters {
       extras ? placedItems(a.model) : undefined,
     );
     const result = pick(...a.view.screen(x, y - 52), extras && !this.placing && !this.moving);
+    if (a.section === 1) {
+      if (!result.feature && (result.part?.part === "neck" || result.part?.part === "head")) {
+        this.feature = result.part.part === "neck" ? "ruff" : "crown";
+        this.faceStyles = false;
+        this.facePage = 2;
+        a.scroll = 0;
+        a.dirty = true;
+        return true;
+      }
+      if (result.part?.part !== "head" && !result.feature) return false;
+      this.faceStyles = false;
+      const key = (this.feature = result.feature ?? "crown");
+      const side = (this.featureSide = (result.anchor?.support?.position[0] ?? 1) < 0 ? -1 : 1);
+      const value = faceFit(this.body!.face, key, side);
+      const { K, B } = a.view,
+        pose = s.body!.cage.pose;
+      const outward = dual(key) ? side : 1;
+      a.dirty = true;
+      a.scroll = 0;
+      a.active = {
+        initialZoom: a.model.camera.zoom,
+        visual: true,
+        control: (mx, my) => {
+          if (
+            mx < a.left ||
+            my < 52 ||
+            my > 676 ||
+            (!a.model.shaping && Math.hypot(mx - x, my - y) < 2)
+          )
+            return;
+          const vec = (k: number) => (((mx - x) * B.r[k] - (my - y) * B.u[k]) * 1000) / K;
+          const local = pose?.undo(vec(0), vec(1), vec(2));
+          const motion = (k: number) => (local ? local[k] : vec(k));
+          const step = (name: "x" | "y" | "z", v: number) =>
+            clamp(Math.round((value[name] ?? 0) + v), faceLimits[name][0], faceLimits[name][1]);
+          this.fit({
+            x: step("x", outward * motion(0)),
+            y: step("y", motion(1)),
+            z: step("z", motion(2)),
+          });
+        },
+      };
+      return true;
+    }
     if (!extras) {
       if (!result.part) return false;
+      this.shapePage = 0;
       this.part = result.part.part;
       this.side = result.part.side || 1;
       a.scroll = 0;
@@ -173,7 +260,12 @@ export class Characters {
     else if (!result.anchor) return false;
     else if (this.placing) {
       const attachments = [...this.body!.attachments, newAccessory(this.placing, result.anchor)];
-      validateBody({ ...this.body!, attachments });
+      try {
+        validateBody({ ...this.body!, attachments });
+      } catch (e) {
+        a.say(e instanceof Error ? e.message : String(e));
+        return true;
+      }
       this.item = attachments.length - 1;
       a.model.shape({ body: { ...this.body!, attachments } });
     } else if (this.moving && this.accessory) {
@@ -206,14 +298,30 @@ export class Characters {
     if (yaw !== undefined) c.yaw = (yaw + 360) % 360;
     if (tilt !== undefined) c.tilt = clamp(tilt, -90, 90);
     const basis = axes(c.yaw, c.tilt);
-    const long = this.suit && this.body!.face.ears === 3;
-    const top = h.chin + h.height * (long ? 1.86 : this.suit ? 1.34 : 1);
-    const bottom = h.chin - h.height * 0.246;
+    const bottom = h.chin - h.height * 0.223;
+    let top = h.chin + h.height,
+      span = h.width * 1.12;
+    if (this.suit) {
+      // Only include head-mounted accessories in the portrait. A high
+      // wingtip or raised forearm should not zoom the face back out.
+      const fit = (v: number[]) => {
+        if (v[1] < h.chin - h.height * 0.09) return;
+        top = Math.max(top, v[1]);
+        span = Math.max(span, 2 * Math.abs(v[0]), 2 * Math.abs(v[2] - h.z - h.depth * 0.143));
+      };
+      for (const v of detailParts(a.model).head.vertices) fit(v);
+      const { mesh, ends, anchors } = placedItems(a.model);
+      for (let i = 0; i < ends.length; i++) {
+        if (anchors[i][1] < h.chin - h.height * 0.1) continue;
+        for (let j = ends[i - 1] ?? 0; j < ends[i]; j++) fit(mesh.vertices[mesh.indices[j]]);
+      }
+      top += 0.066;
+    }
     const p = [0, (top + bottom) * 0.5, h.z + h.depth * 0.143];
     const unit = Math.min(a.stage * 0.68, 640 * 0.76);
     if (!keep)
       c.zoom = clamp(
-        Math.min((a.stage * 0.842) / (h.width * 1.66), 479 / (top - bottom)) / unit,
+        Math.min((a.stage * 0.842) / (span + 0.105), 479 / (top - bottom)) / unit,
         0.01,
         7,
       );

@@ -1,3 +1,6 @@
+import { surfacePicker } from "../mods/editor/scripts/model/sculpt.ts";
+import { headMesh, isFabric } from "../mods/editor/scripts/character/head.ts";
+import { makeView } from "../mods/editor/scripts/render/view.ts";
 import { installCollections } from "./library.ts";
 import { bodyTypes, newBody } from "../mods/editor/scripts/character/catalog.ts";
 import { createSwatch } from "../mods/editor/scripts/model/swatch.ts";
@@ -74,13 +77,35 @@ installCollections();
 const family = "fursuit:fursuit";
 const editor = createSwatch(0, tiledLayout());
 editor.character(newBody(family, bodyTypes.get(family)!.examples![0]));
+// Bake a real head edit. A default suit alone never exercises detailed guide data.
+const view = makeView({ yaw: 0, tilt: 0, x: 0, y: 0, zoom: 1 }, 1280, 640, { free: true });
+const head = headMesh(editor.surface)!;
+const cheek = head.sections.find((s) => s.id.includes("/1cheek/"))!;
+const picker = surfacePicker(head, view);
+const visible = head.vertices.slice(cheek.start, cheek.end).filter((v) => {
+  if (!isFabric(v) || v[7] < 0.7) return false;
+  const [mx, my] = view.project(v[0], v[1], v[2]);
+  const hit = picker.hit(...view.screen(mx, my));
+  return hit && Math.abs(hit[2] - v[2]) < 0.00001;
+});
+const p = visible[Math.floor(visible.length / 2)];
+const [x, y] = view.screen(...view.project(p[0], p[1], p[2]));
+Object.assign(editor.brush, { size: 6, strength: 100, hard: 60 });
+Object.assign(editor.palette, { pigment: "#1467ba", bandA: 5, coat: 0 });
+editor.beginStroke("Tips", x, y, 1, {
+  ...view.projection(0.001, 1),
+  sheet: editor.surface.shape,
+  areaDensity: true,
+});
+editor.endStroke();
+if (!editor.surface.shape.headEdits) throw Error("Missed head dye stroke");
 const outfit = join(out, "character.json");
 await Bun.write(outfit, JSON.stringify(editor.save()));
 await bake(outfit, join(game, "assets/actor"), join(game, "scripts/actor.json"));
 const actor = await Bun.file(join(game, "scripts/actor.json")).json();
 if (
   !actor.character ||
-  !actor.pile ||
+  !(actor.pile?.detailed > 0) ||
   Bun.file(join(game, "assets/actor.pile.bin")).size !== 4 * actor.pile.words
 )
   throw Error("Incomplete baked character");

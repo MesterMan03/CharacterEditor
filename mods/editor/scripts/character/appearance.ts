@@ -40,7 +40,11 @@ export function* undercoatSteps(lab: Swatch, batch = Infinity): Generator<void, 
     sample: number[] = [];
   const mixed = new Float32Array(s.vertices.length * 4);
   const hit: number[] = [];
-  const shade = baseOf(s.shape.body!.family) === "Human" ? 1 : 0.89;
+  const base = baseOf(s.shape.body!.family);
+  // Shaved fursuit fabric has the same fine grain on both sides of
+  // a seam. The upper parity bit distinguishes it from exposed skin.
+  const cloth = base === "Fursuit";
+  const shade = cloth ? 0.965 : base === "Human" ? 1 : 0.89;
   const vertices: Vertex[] = [];
   for (let i = 0; i < s.vertices.length; i++) {
     if (i && i % batch === 0) yield;
@@ -61,7 +65,7 @@ export function* undercoatSteps(lab: Swatch, batch = Infinity): Generator<void, 
     const code =
       (Math.round((net.positions[i] % 17) / step) & 1) +
       2 * (Math.round(Math.floor(net.positions[i] / 17) / step) & 1);
-    vertices.push([p[0], p[1], p[2], rgb, -1 - code * 0.125, p[5], p[6], p[7]]);
+    vertices.push([p[0], p[1], p[2], rgb, -1 - (code + (cloth ? 4 : 0)) * 0.125, p[5], p[6], p[7]]);
   }
   for (let i = 0; i < count; i++) {
     if (i && i % (4 * batch) === 0) yield;
@@ -129,12 +133,19 @@ export function detailParts(lab: Swatch) {
   const pawKey = JSON.stringify([
     b.family,
     sockets,
+    parts.armL.pitch,
+    parts.armR.pitch,
+    parts.forearmL.pitch,
+    parts.forearmR.pitch,
+    parts.forearmL.turn,
+    parts.forearmR.turn,
     parts.handL,
     parts.handR,
     parts.footL,
     parts.footR,
     b.colors,
     b.marking,
+    b.markingFit?.socks,
     pawEdits,
   ]);
   if (old?.head === head && old.pawKey === pawKey) {

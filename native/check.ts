@@ -1,4 +1,6 @@
 import assert from "node:assert/strict";
+import { printSteps } from "../mods/editor/scripts/render/printDetail.ts";
+import { gtools as legacyGroom } from "../fur-lab/src/recipe.mjs";
 import { createSwatch as webModel } from "../fur-lab/src/swatch.mjs";
 import { createSwatch } from "../mods/editor/scripts/model/swatch.ts";
 import {
@@ -90,7 +92,7 @@ for (const coat of [web, mod]) {
   Object.assign(coat.palette, { pigment: "#49a104", coat: 2 });
 }
 for (const name of [
-  ...Object.keys(gtools).filter((name) => name !== "Tuft"),
+  ...Object.keys(legacyGroom).filter((name) => Object.hasOwn(gtools, name)),
   ...Object.keys(ctools),
 ] as Tool[]) {
   if (name === "Sample") {
@@ -443,6 +445,15 @@ for (const size of [small.length, count, localOrder.length, big.length, populati
       );
       const cost = draws.reduce((v, d) => v + d.vertexCount! * d.instanceCount!, 0);
       assert.ok(cost + 147456 <= 32 << 20);
+      // A large portrait combines fitted pile with an indexed character
+      // and the full physical coat in one pass. Check both kinds of strips.
+      for (const reserved of [147456, 384000 + 287000 * 3, 3 * 393216 + 287000 * 48]) {
+        const steps = printSteps(result.n, result.copies, result.steps, reserved);
+        const total = (s: number) =>
+          reserved + result.n * 2 * (s + 1 + (result.copies - 1) * (Math.min(s, 5) + 1));
+        assert.ok(steps >= 1 && steps <= result.steps && total(steps) <= 32 << 20);
+        if (steps < result.steps) assert.ok(total(steps + 1) > 32 << 20);
+      }
       assert.ok(draws.every((d) => d.vertexCount! * d.instanceCount! <= 16 << 20));
     }
 }

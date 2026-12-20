@@ -3,7 +3,6 @@ import type { Widgets } from "./widgets.ts";
 import type { Editor } from "../editor/Editor.ts";
 import { ink, mute, mint, accent, edge, bar, paper } from "./paint.ts";
 import { hex, rgb } from "../math.ts";
-import { coats } from "../editor/Editor.ts";
 import { swatches } from "./inspector.ts";
 
 export function dialog(a: Editor, w: Widgets) {
@@ -13,7 +12,6 @@ export function dialog(a: Editor, w: Widgets) {
   if (kind === "New character") return bodyPicker(a, w);
   const h = {
     Settings: 240,
-    "Coat preset": 354,
     Color: 315,
     Open: 410,
     Shortcuts: 365,
@@ -48,22 +46,6 @@ export function dialog(a: Editor, w: Widgets) {
     );
     button(x + 22, y + 184, 157, 34, "Keyboard shortcuts", () => a.modal("Shortcuts"));
     button(x + 287, y + 184, 91, 34, "Done", () => a.close(), "solid");
-  } else if (kind === "Coat preset") {
-    const colors = ["#d77332", "#9796a0", "#f5f2e7", "#875235", "#339d9e", "#b6a597", "#6c73c5"];
-    coats.forEach((s, i) => {
-      const b = y + 58 + i * 40;
-      button(
-        x + 22,
-        b,
-        356,
-        34,
-        s + (i === 6 ? "  ·  27 strokes" : ""),
-        () => a.replace(() => a.presetLoad(i)),
-        i === a.preset ? "on" : "",
-        13,
-      );
-      box(x + 34, b + 8, 18, 18, colors[i], 5);
-    });
   } else if (kind === "Color") {
     const valid = d.value.length === 6;
     const c = "#" + d.value.padEnd(6, "0"),
@@ -108,7 +90,7 @@ export function dialog(a: Editor, w: Widgets) {
       button(x + 22, y + 319, 42, 24, "<", d.page ? () => d.page-- : null);
       button(x + 72, y + 319, 42, 24, ">", d.page * 7 + 7 < d.names.length ? () => d.page++ : null);
     }
-    text("Copy project or swatch JSON files into", x + 22, y + 361, 12, mute);
+    text("Copy character JSON files into", x + 22, y + 361, 12, mute);
     text(
       "%LOCALAPPDATA% / Whatever / character_editor / editor / swatches",
       x + 22,
@@ -141,7 +123,7 @@ export function dialog(a: Editor, w: Widgets) {
       box(x + 22, ty + 16, 356, 1, edge);
     });
     wrap(
-      "F frames the mesh. H hides the controls. In Anatomy, R restores the square and Esc cancels a drag.",
+      "F frames the mesh. H hides the controls. In Anatomy, R clears sculpting and Esc cancels a drag.",
       x + 22,
       y + 279,
       352,

@@ -17,33 +17,32 @@ const layout = tiledLayout(),
   model = createSwatch(0, layout),
   gpu = createRenderer(model, layout, true);
 const cases = [
-  ["fox", 2, -18, 3, false],
-  ["portrait", 2, -27, 3, true],
-  ["side", 2, 82, 1, true],
-  ["front", 2, 0, 0, true],
-  ["smile", 2, 20, 2, true],
-  ["happy", 2, -25, 4, true],
-  ["wink", 2, -13, 1, true],
-  ["sad", 2, 6, 1, true],
-  ["chase", 2, -16, 3, false],
-  ["chase-close", 2, 30, 0, true],
-  ["chase-body", 2, 0, 0, false],
-  ["chase-front", 2, 0, 0, true],
-  ["chase-side", 2, 68, 3, true],
-  ["chase-rear", 2, 142, 0, true],
-  ["chase-profile", 2, 90, 0, true],
-  ["shadow-off", 2, 24, 5, true],
-  ["shadow-left", 2, 24, 5, true],
-  ["shadow-right", 2, 24, 5, true],
-  ["apex", 2, -18, 4, false],
-  ["apex-close", 2, 30, 0, true],
-  ["apex-body", 2, 0, 0, false],
-  ["apex-front", 2, 0, 0, true],
-  ["apex-profile", 2, 90, 0, true],
-  ["apex-rear", 2, 142, 0, true],
-  ["digi", 1, 75, 0, false],
-  ["planti", 1, 75, 0, false],
-  ["human", 0, 8, 3, false],
+  ["fox", -18, 3, false],
+  ["portrait", -27, 3, true],
+  ["side", 82, 1, true],
+  ["front", 0, 0, true],
+  ["smile", 20, 2, true],
+  ["happy", -25, 4, true],
+  ["wink", -13, 1, true],
+  ["sad", 6, 1, true],
+  ["chase", -16, 3, false],
+  ["chase-close", 30, 0, true],
+  ["chase-body", 0, 0, false],
+  ["chase-front", 0, 0, true],
+  ["chase-side", 68, 3, true],
+  ["chase-rear", 142, 0, true],
+  ["chase-profile", 90, 0, true],
+  ["shadow-off", 24, 5, true],
+  ["shadow-left", 24, 5, true],
+  ["shadow-right", 24, 5, true],
+  ["apex", -18, 4, false],
+  ["apex-close", 30, 0, true],
+  ["apex-body", 0, 0, false],
+  ["apex-front", 0, 0, true],
+  ["apex-profile", 90, 0, true],
+  ["apex-rear", 142, 0, true],
+  ["digi", 75, 0, false],
+  ["planti", 75, 0, false],
   ...["chase", "apex"].flatMap((id) =>
     [
       "happy",
@@ -58,7 +57,7 @@ const cases = [
       "cheeks",
       "muzzle",
       "fringe",
-    ].map((variation, j) => [id + "-test-" + variation, 2, j > 5 ? 18 : 6, 0, true] as const),
+    ].map((variation, j) => [id + "-test-" + variation, j > 5 ? 18 : 6, 0, true] as const),
   ),
 ] as const;
 let tick = 0,
@@ -79,7 +78,7 @@ Engine.on("tick", () => {
     return;
   }
   if (tick < 6 || i >= cases.length) return;
-  if (families.length < 3) {
+  if (!families.includes("fursuit:fursuit")) {
     if (tick === 180) throw Error("No body packs: " + seen.join());
     return;
   }
@@ -100,14 +99,14 @@ Engine.on("tick", () => {
       return;
     }
   }
-  const [name, type, yaw, tilt, head] = cases[i];
+  const [name, yaw, tilt, head] = cases[i];
   if (phase === 2) {
     gpu.exportPng(name + ".png");
     waiting = true;
     phase = 0;
     return;
   }
-  const family = families[type];
+  const family = "fursuit:fursuit";
   const example = bodyTypes
     .get(family)
     ?.examples?.find(
@@ -149,10 +148,17 @@ Engine.on("tick", () => {
       (!example &&
         (i === 0 ||
           body.family !== model.surface.shape.body?.family ||
+          name === "digi" ||
           name === "planti" ||
           (head && i >= 4))))
   ) {
-    model.character(name === "planti" ? setStance(body, "plantigrade") : body);
+    model.character(
+      name === "planti"
+        ? setStance(body, "plantigrade")
+        : name === "digi"
+          ? setStance(body, "digitigrade")
+          : body,
+    );
     phase = 1;
     return;
   }

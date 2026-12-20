@@ -27,7 +27,7 @@ Engine.on("tick", () => {
   const c = e.characters,
     model = e.model;
   if (step === 0) {
-    if (families.length < 3) return;
+    if (!families.includes("fursuit:fursuit")) return;
     requireState(e.dialog?.kind === "New character", "Missing picker");
     click(348, 552);
   } else if (step === 1) {

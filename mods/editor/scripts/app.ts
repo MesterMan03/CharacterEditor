@@ -3,6 +3,7 @@ import { installPack } from "./character/library.ts";
 import type { Pointer } from "./editor/controls.ts";
 import { Engine, Window, Input, Display, Platform } from "@whatever-engine/api";
 import { createSwatch } from "./model/swatch.ts";
+import { prepareSculpt } from "./model/sculpt.ts";
 import { createRenderer } from "./render/renderer.ts";
 import { tiledLayout } from "./render/layout.ts";
 import { Editor } from "./editor/Editor.ts";
@@ -16,6 +17,7 @@ export function workbench(initialize = true) {
   const editor = new Editor(model, createRenderer(model, layout));
   const painter = paint();
   let presentJob: "refresh" | "paint" | undefined;
+  let brushReady = false;
 
   function frame(
     dt: number,
@@ -33,7 +35,8 @@ export function workbench(initialize = true) {
     if (width !== editor.width || scale !== editor.scale || fit !== editor.fit)
       editor.resize(width, scale, fit);
     const web = Platform.runtime === "web";
-    if (presentJob === "refresh" || (!editor.view && !editor.job)) {
+    if (!editor.body && !editor.job && !editor.dialog) editor.modal("New character");
+    if (editor.body && (presentJob === "refresh" || (!editor.view && !editor.job))) {
       editor.refresh();
       if (presentJob === "refresh") presentJob = "paint";
       if (web) {
@@ -54,15 +57,31 @@ export function workbench(initialize = true) {
       if (!editor.job) presentJob = "refresh";
       return;
     }
-    if (!editor.job && presentJob !== "paint") {
+    if (editor.body && !editor.job && presentJob !== "paint") {
       if (editor.dirty || editor.crowd) editor.refresh();
       else editor.gpu.sync();
     }
     presentJob = undefined;
     if (editor.dirty) {
+      brushReady = false;
       drawUI(editor, painter);
       editor.dirty = !!editor.reflow;
       editor.reflow = false;
+    } else if (
+      editor.body &&
+      !brushReady &&
+      !editor.moving &&
+      !editor.active &&
+      !editor.dialog &&
+      !editor.hiddenUI &&
+      !editor.job
+    ) {
+      if (editor.sculpting) {
+        prepareSculpt(model.surface, editor.view);
+        brushReady = true;
+      } else if (editor.editable && !editor.mode) {
+        brushReady = model.prepareBrush(editor.tool, editor.projection);
+      }
     }
   }
   return { editor, frame };
@@ -81,10 +100,7 @@ export function launch() {
     });
     app.editor.gpu.attach();
     const editor = app.editor;
-    editor.defer(editor.model.resetSteps(0, editor.guideBatch), "Preparing sheet", () => {
-      editor.saved = JSON.stringify(editor.model.save());
-      editor.modal("New character");
-    });
+    editor.modal("New character");
     Window.setTitle("Character Editor");
     app.editor.loadSettings();
     Window.setInputMode("pointer");

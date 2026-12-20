@@ -13,6 +13,7 @@ const fixture = {
   profile: "profile",
   optics: "optics",
   characters: "characters",
+  showcase: "showcase",
   wardrobe: "wardrobe",
   interaction: "interaction",
   variations: "variations",
@@ -23,8 +24,7 @@ const editor = "mods/editor";
 await mkdir(out, { recursive: true });
 await cp(join(root, "mods/core"), join(out, "mods/core"), { recursive: true });
 await cp(join(root, "mods/fur"), join(out, "mods/fur"), { recursive: true });
-for (const name of ["human", "furry", "fursuit"])
-  await cp(join(root, "mods", name), join(out, "mods", name), { recursive: true });
+await cp(join(root, "mods/fursuit"), join(out, "mods/fursuit"), { recursive: true });
 await cp(join(root, editor), join(out, editor), { recursive: true });
 // Keep test-only scripts out of the shipped game. Their imports must stay
 // inside the mod sandbox when staged alongside the real client entry.

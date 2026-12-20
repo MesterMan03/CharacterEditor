@@ -67,8 +67,9 @@ export function projection(p: Projection, existing?: Surface) {
     if (brush.mirrorX || brush.mirrorY) {
       const h = facePoint(x, y);
       if (h) {
-        if (brush.mirrorX && Math.abs(h[0]) > 0.00001) {
-          const q = project(-h[0], h[1], h[2]);
+        const pose = mesh?.body?.cage.pose;
+        if (brush.mirrorX && Math.abs(pose ? pose.local(h)[0] : h[0]) > 0.00001) {
+          const q = pose ? project(...pose.reflect(h)) : project(-h[0], h[1], h[2]);
           if (!occluded(q)) points.push([q[0], q[1], -1, 1]);
         }
         return points;
@@ -102,10 +103,8 @@ export function projection(p: Projection, existing?: Surface) {
   }
   const scratch: number[] = [];
   function occluded(q: number[]) {
-    const hit = picker?.hit(q[0], q[1], scratch);
-    if (hit && hit[2] > q[2] + 0.001) return true;
-    const h = shell?.hit(q[0], q[1], scratch);
-    return !!h && h[2] > q[2] + 0.001;
+    const depth = q[2] + 0.001;
+    return !!(picker?.hit(q[0], q[1], scratch, depth) || shell?.hit(q[0], q[1], scratch, depth));
   }
   return {
     project,
@@ -117,7 +116,9 @@ export function projection(p: Projection, existing?: Surface) {
     u,
     v,
     facePoint,
+    hasBody: (x: number, y: number) => !!picker?.hit(x, y),
     getHead: () => head,
+    bodyPoints: () => picker?.points,
     headPoints: () => shell?.points,
   };
 }
@@ -125,17 +126,17 @@ export function projection(p: Projection, existing?: Surface) {
 // A brush normally touches only a few of the 640 quads. Bound each one
 // by its longest possible shaft and project the guides there on first use.
 // Each quad is visited once, before any of its guides can be modified.
-function pendingCells(
+function* pendingCells(
   surface: Surface,
   f: Float32Array,
   p: Projection,
   view: ReturnType<typeof projection>,
 ) {
   const { vertices, starts, cells: patches, indices, cols: columns, lines: rows } = surface;
-  const projected = vertices.map((q) => view.project(q[0], q[1], q[2]));
-  const cells = Array.from({ length: columns * rows * 3 }, (_, k) => {
+  const projected = view.bodyPoints()!;
+  const cells = [];
+  for (let j = 0; j < columns * rows; j++) {
     // Underfur has a much shorter reach than the sparse guard layer.
-    const j = Math.floor(k / 3);
     let x0 = Infinity,
       y0 = Infinity,
       x1 = -Infinity,
@@ -154,18 +155,22 @@ function pendingCells(
       y1 = Math.max(y1, q[1]);
       front = Math.max(front, q[2]);
     }
-    return {
-      x0,
-      y0,
-      x1,
-      y1,
-      front,
-      t: p.tip * smooth(1 - Math.max(0, facing)) * 0.82,
-      reach: 0,
-      ids: [] as number[],
-    };
-  });
+    // The three layers share geometry, but have different shaft lengths.
+    for (let layer = 0; layer < 3; layer++)
+      cells.push({
+        x0,
+        y0,
+        x1,
+        y1,
+        front,
+        t: p.tip * smooth(1 - Math.max(0, facing)) * 0.82,
+        reach: 0,
+        ids: [] as number[],
+      });
+  }
+  yield;
   for (let i = 0; i < count; i++) {
+    if (i && (i & 32767) === 0) yield;
     const k = i * stride;
     const x = Math.min(columns - 1, Math.floor((f[k] + 0.5) * columns));
     const y = Math.min(rows - 1, Math.floor((f[k + 1] + 0.5) * rows));
@@ -200,8 +205,21 @@ function pendingCells(
 // Evaluate the same lean, curl, frizz and lock terms as curve() in coat.wgsl.
 // At the top the brush paints roots. As the view lowers, track the exposed shaft.
 export function projectedIndex(f: Float32Array, p: Projection, coat: number, existing?: Surface) {
+  const steps = projectedIndexSteps(f, p, coat, existing);
+  let step = steps.next();
+  while (!step.done) step = steps.next();
+  return step.value;
+}
+
+export function* projectedIndexSteps(
+  f: Float32Array,
+  p: Projection,
+  coat: number,
+  existing?: Surface,
+) {
   const view = projection(p, existing);
   const surface = view.surface();
+  if (surface) yield;
   const extent = surface ? Math.max(1, surface.reach + 0.3) : 1;
   const side = 256,
     scale = side / (2 * extent);
@@ -216,7 +234,7 @@ export function projectedIndex(f: Float32Array, p: Projection, coat: number, exi
   const out: number[] = [],
     basis: number[] = [];
   const frame = surface ? new Float32Array(count * 6) : undefined;
-  const pending = surface ? pendingCells(surface, f, p, view) : null;
+  const pending = surface ? yield* pendingCells(surface, f, p, view) : null;
   // One guide controls all siblings. Old projections retain their original
   // visibility threshold so replaying an existing stroke remains deterministic.
   function active(i: number) {
@@ -291,17 +309,30 @@ export function projectedIndex(f: Float32Array, p: Projection, coat: number, exi
     }
     resolved![j] = 1;
   }
-  if (!pending) for (let i = 0; i < count; i++) add(i);
+  if (!pending)
+    for (let i = 0; i < count; i++) {
+      if (i && (i & 8191) === 0) yield;
+      add(i);
+    }
   function visit(
     x: number,
     y: number,
     radius: number,
     apply: (i: number, d2: number, dx: number, dy: number) => void,
+    snap = false,
   ) {
+    // At very small radii a brush may fit between two visible guides.
+    // Use the nearest guide under the same surface only when the disk
+    // would otherwise miss. Never transfer an empty-space click.
+    const seek = snap && radius < 0.005 && !!surface?.body;
+    const search = seek ? 0.006 : radius;
+    let nearest = -1,
+      near = search * search,
+      found = false;
     if (pending) {
       // A whole extra depth bin ensures a neighbour just beyond the
       // brush disk can still occlude a sample within it.
-      const r = radius + 1 / scale;
+      const r = search + 1 / scale;
       for (let j = pending.length - 1; j >= 0; --j) {
         const patch = pending[j];
         if (patch.x0 > x + r || patch.y0 > y + r || patch.x1 < x - r || patch.y1 < y - r) continue;
@@ -310,10 +341,10 @@ export function projectedIndex(f: Float32Array, p: Projection, coat: number, exi
         pending.pop();
       }
     }
-    const left = cell(x - radius),
-      right = cell(x + radius),
-      bottom = cell(y - radius),
-      top = cell(y + radius);
+    const left = cell(x - search),
+      right = cell(x + search),
+      bottom = cell(y - search),
+      top = cell(y + search);
     for (let row = bottom; row <= top; row++)
       for (let col = left; col <= right; col++) {
         const j = row * side + col;
@@ -321,9 +352,17 @@ export function projectedIndex(f: Float32Array, p: Projection, coat: number, exi
         for (let i = head[j]; i !== -1; i = next[i]) {
           if (pos[3 * i + 2] < front[j] - 0.08) continue;
           const d2 = (pos[3 * i] - x) ** 2 + (pos[3 * i + 1] - y) ** 2;
-          if (d2 < radius * radius) apply(i, d2, pos[3 * i] - x, pos[3 * i + 1] - y);
+          if (d2 < radius * radius) {
+            found = true;
+            apply(i, d2, pos[3 * i] - x, pos[3 * i + 1] - y);
+          } else if (seek && !found && d2 < near) {
+            nearest = i;
+            near = d2;
+          }
         }
       }
+    if (!found && nearest >= 0 && !view.facePoint(x, y) && view.hasBody(x, y))
+      apply(nearest, 0, 0, 0);
   }
   // Convert the screen drag to the local U,V frame at each affected root.
   function local(i: number, dx: number, dy: number) {

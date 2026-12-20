@@ -1,16 +1,17 @@
+import { isContinuous, radiusAt, radiusStep } from "../model/brush.ts";
 import { clearRelief } from "../character/sculpted.ts";
 import { Characters } from "./Characters.ts";
 import type { Swatch } from "../model/swatch.ts";
-import type { Tool } from "../model/recipe.ts";
+import type { Recipe, Tool } from "../model/recipe.ts";
 import type { Renderer } from "../render/renderer.ts";
 import type { View } from "../render/view.ts";
+import { detailParts, placedItems } from "../character/appearance.ts";
 import { fitSheet, levels } from "../render/view.ts";
-import { Engine, File, Graphics, Platform, Window } from "@whatever-engine/api";
-import { gtools, ctools, presets, parseRecipe } from "../model/recipe.ts";
-import { flat, square, type Band, type Sheet } from "../model/sheet.ts";
-import { startSculpt, surfacePicker, type Sculpt } from "../model/sculpt.ts";
+import { Engine, File, Graphics, Platform, Profiler, Window } from "@whatever-engine/api";
+import { gtools, ctools, parseRecipe } from "../model/recipe.ts";
+import { flat, type Sheet } from "../model/sheet.ts";
+import { startSculpt, type Sculpt } from "../model/sculpt.ts";
 import { clamp } from "../math.ts";
-import moonrise from "../model/Moonrise.json";
 import type { Gesture, Pointer, Hit } from "./controls.ts";
 
 type DialogKind =
@@ -21,7 +22,6 @@ type DialogKind =
   | "Color"
   | "Discard edits?"
   | "New character"
-  | "Coat preset"
   | "Shortcuts";
 type Dialog = {
   kind: DialogKind;
@@ -39,7 +39,6 @@ type Job = { it: Iterator<unknown>; message: string; done?: () => void };
 const outside: Pointer = { x: 0, y: 0, inside: false };
 
 const wrap = (a: number) => ((a % 360) + 360) % 360;
-export const coats = [...presets, "Moonrise"];
 export const tabs = ["Grooming", "Colors", "Fibers", "Lighting", "Anatomy"];
 export const modes = ["Brush", "Orbit", "Pan", "Light"];
 export const qualities = levels.map((level) => level.name);
@@ -79,46 +78,12 @@ export class Editor {
   }
   sculpt: Sculpt = {
     tool: "Build",
-    size: 10,
+    size: 5,
     strength: 60,
     hard: 25,
     mirror: false,
     pressure: true,
   };
-  bandIndex = -1;
-  bandAt = 0.5;
-  get band(): Band {
-    return (
-      this.model.surface.shape.bands?.[this.bandIndex] ?? {
-        at: this.bandAt,
-        radius: Math.max(4, Math.round(this.model.surface.shape.length * 0.22)),
-        width: 0,
-        depth: 0,
-        x: 0,
-        y: 0,
-      }
-    );
-  }
-  newBand(at = this.band.at) {
-    this.bandAt = clamp(at);
-    this.bandIndex = -1;
-    this.dirty = true;
-  }
-  editBand(patch: Partial<Band>) {
-    const bands = [...(this.model.surface.shape.bands ?? [])];
-    const b = { ...this.band, ...patch };
-    if (!bands[this.bandIndex]) this.bandIndex = bands.length;
-    bands[this.bandIndex] = b;
-    this.bandAt = b.at;
-    this.editShape({ bands });
-  }
-  removeBand() {
-    const bands = [...(this.model.surface.shape.bands ?? [])];
-    if (!bands[this.bandIndex]) return;
-    bands.splice(this.bandIndex, 1);
-    this.newBand();
-    this.editShape({ bands });
-  }
   get anatomy() {
     return this.tab === 4;
   }
@@ -140,7 +105,7 @@ export class Editor {
     if (this.body) {
       this.setMeshView(section === 2 ? 1 : 0);
       if (section === 1) this.characters.focus(17, 3);
-      else if (section === 0 && this.characters.portrait) this.frameMesh();
+      else if ((section === 0 || section === 4) && this.characters.portrait) this.frameMesh();
     } else if (section > 0 && !this.meshView) this.setMeshView(2);
     this.mode = 1;
     this.scroll = 0;
@@ -158,26 +123,23 @@ export class Editor {
     if (
       !patch.offsets &&
       !patch.headEdits &&
-      (!patch.body || (!this.characters.portrait && patch.body.parts !== previous?.parts))
+      (!patch.body ||
+        (!this.characters.portrait &&
+          (patch.body.parts !== previous?.parts ||
+            patch.body.attachments !== previous?.attachments ||
+            patch.body.face !== previous?.face)))
     )
       this.keepInFrame();
     this.dirty = true;
   }
   resetShape() {
-    if (this.body) {
-      this.editShape({
-        offsets: {},
-        levels: {},
-        headEdits: clearRelief(this.model.surface.shape.headEdits),
-      });
-      this.say("Cleared sculpting. Undo to restore it.");
-      return;
-    }
-    const changed = this.deformed;
-    this.newBand(0.5);
-    this.editShape(square());
-    this.camera(23, 43);
-    if (changed) this.say("Restored the square. Undo to bring your shape back.");
+    if (!this.body) return;
+    this.editShape({
+      offsets: {},
+      levels: {},
+      headEdits: clearRelief(this.model.surface.shape.headEdits),
+    });
+    this.say("Cleared sculpting. Undo to restore it.");
   }
   private keepInFrame() {
     const c = this.model.camera;
@@ -191,9 +153,13 @@ export class Editor {
     camera.x = camera.y = 0;
     const s = this.model.scene;
     const padding = this.body ? 0.057 : this.display ? 0 : Math.min(0.6, (40 * s.lengthMm) / 25000);
+    const parts = this.body ? detailParts(this.model) : undefined;
+    const details = parts
+      ? [parts.head.vertices, parts.paw.vertices, placedItems(this.model).mesh.vertices]
+      : [];
     camera.zoom =
       this.showingMesh || this.deformed
-        ? Math.min(limit, fitSheet(surface, camera, this.stage, this.left, padding))
+        ? Math.min(limit, fitSheet(surface, camera, this.stage, this.left, padding, details))
         : 1;
     this.frameLimit = limit;
     this.guidedZoom = camera.zoom;
@@ -207,7 +173,6 @@ export class Editor {
   crowd = 0;
   spin = false;
   time = 0;
-  preset = 0;
   stop = 0;
   pointer = outside;
   hits: Hit[] = [];
@@ -326,7 +291,7 @@ export class Editor {
     return this.tab === 1 ? p.dye : p.groom;
   }
   get name() {
-    return this.customName || coats[this.preset];
+    return this.customName || "Character";
   }
   get editable() {
     return this.tab < 2 && !this.crowd;
@@ -408,40 +373,18 @@ export class Editor {
   }
   replace(action: () => void) {
     this.close();
-    if (this.saved !== JSON.stringify(this.model.save())) this.modal("Discard edits?", { action });
+    if (this.body && this.saved !== JSON.stringify(this.model.save()))
+      this.modal("Discard edits?", { action });
     else action();
   }
-  presetLoad(i: number, recipe?: unknown, name?: string) {
+  private loadCharacter(recipe: Recipe, name: string) {
     this.close();
-    this.spin = false;
-    const wasBody = !!this.body;
-    const finish = () => {
-      if (this.body || wasBody) this.characters.reset();
-      if (recipe) this.newBand(0.5);
-      this.preset = i;
+    this.defer(this.model.loadSteps(recipe, this.guideBatch), "Loading character", () => {
+      this.characters.reset();
       this.customName = name;
-      this.stop = 0;
-      this.isolate = false;
-      this.inspect = 0;
-      this.scroll = 0;
       this.saved = JSON.stringify(this.model.save());
       this.say(this.name + " loaded");
-    };
-    if (recipe || i === 6)
-      this.defer(
-        this.model.loadSteps(
-          recipe || { ...moonrise, sheet: this.body ? square() : this.model.surface.shape },
-          this.guideBatch,
-        ),
-        "Replaying strokes",
-        finish,
-      );
-    else if (this.guideBatch !== Infinity)
-      this.defer(this.model.resetSteps(i, this.guideBatch), "Preparing sheet", finish);
-    else {
-      this.model.reset(i);
-      finish();
-    }
+    });
   }
   undo() {
     const last = this.model.surface;
@@ -475,12 +418,7 @@ export class Editor {
         this.dirty = true;
         return;
       }
-      const suggested =
-        this.showingMesh && !this.body && !this.customName
-          ? this.model.surface.shape.closed
-            ? "Hollow tube"
-            : "Sheet"
-          : this.name;
+      const suggested = this.name;
       const root = suggested.replace(/[^A-Za-z0-9 _-]/g, "").slice(0, 28) || "Coat";
       let name = root;
       for (let i = 2; names.some((n) => n.toLowerCase() === (name + ext).toLowerCase()); i++)
@@ -496,7 +434,8 @@ export class Editor {
     this.busy = true;
     try {
       const recipe = parseRecipe(await File.read("swatches/" + name));
-      this.replace(() => this.presetLoad(recipe.preset, recipe, name.slice(0, -5)));
+      if (recipe.format !== "whatever-character") throw Error("Choose a character project.");
+      this.replace(() => this.loadCharacter(recipe, name.slice(0, -5)));
     } catch (e) {
       this.say(e instanceof Error ? e.message : e);
     } finally {
@@ -600,8 +539,9 @@ export class Editor {
   }
   private resizeBrush(delta: number) {
     const b = this.sculpting ? this.sculpt : this.model.brush;
-    const step = this.sculpting ? 0.5 : 1;
-    b.size = clamp(b.size + step * delta, step, 45);
+    b.size = radiusAt(
+      radiusStep(b.size) + Math.sign(delta) * Math.max(1, Math.round(Math.abs(delta))),
+    );
     this.dirty = true;
   }
   applyColor() {
@@ -638,45 +578,6 @@ export class Editor {
       this.characters.begin(x, y)
     )
       return;
-    if (
-      !this.body &&
-      this.anatomy &&
-      this.section === 1 &&
-      this.display &&
-      p.pressed &&
-      !p.secondary &&
-      !p.middle &&
-      !this.alt &&
-      !this.shift &&
-      !this.hiddenUI
-    ) {
-      const contact = surfacePicker(this.model.surface, this.view).hit(
-        ...this.view.screen(x, y - 52),
-      );
-      if (contact) {
-        this.newBand(contact[1] + 0.5);
-        const { length, bands = [] } = this.model.surface.shape;
-        let nearest = Math.min(3, length * 0.03);
-        bands.forEach((band, i) => {
-          const d = Math.abs(band.at - this.bandAt) * length;
-          if (d < nearest) {
-            nearest = d;
-            this.bandIndex = i;
-          }
-        });
-        const { B, K, distance } = this.view;
-        const start = this.band,
-          cm = (100 * (1 - contact[2] / distance)) / K;
-        const move = (mx: number, my: number) => {
-          if (Math.hypot(mx - x, my - y) < 2 && this.bandIndex === -1) return;
-          const shift = (q: number, v: number) =>
-            clamp(Math.round(v + cm * ((mx - x) * B.r[q] + (y - my) * B.u[q])), -100, 100);
-          this.editBand({ x: shift(0, start.x), y: shift(1, start.y) });
-        };
-        this.active = { control: move, visual: true, initialZoom: this.model.camera.zoom };
-      }
-      return;
-    }
     if (
       this.sculpting &&
       p.pressed &&
@@ -722,7 +623,7 @@ export class Editor {
     }
     this.active = a;
   }
-  drag(p: Pointer) {
+  drag(p: Pointer, dt: number) {
     const a = this.active!;
     if (a.control) {
       a.control(p.x, p.y);
@@ -743,7 +644,7 @@ export class Editor {
       scene.az = wrap(a.az + dx * 0.7 + 180) - 180;
       scene.alt = clamp(a.alt - dy * 0.42, 2, 90);
     } else {
-      this.pending = this.model.dragSteps(...this.view.screen(p.x, p.y - 52), this.pressure);
+      this.pending = this.model.dragSteps(...this.view.screen(p.x, p.y - 52), this.pressure, dt);
       if (this.pending.next().done) this.pending = null;
     }
   }
@@ -773,7 +674,12 @@ export class Editor {
     if (this.job) {
       const j = this.job;
       try {
-        if (j.it.next().done) {
+        // A browser can finish many guide batches within one frame. Keep
+        // yielding between batches on slower devices and during long loads.
+        const deadline = Platform.runtime === "web" ? Profiler.now() + 5 : 0;
+        let result = j.it.next();
+        while (!result.done && deadline && Profiler.now() < deadline) result = j.it.next();
+        if (result.done) {
           this.job = null;
           j.done?.();
           this.dirty = true;
@@ -838,7 +744,16 @@ export class Editor {
       }
     }
     if (!this.active && start && p.inside) this.start(p);
-    else if (this.active && moved) this.drag(p);
+    else if (this.active) {
+      const flow = this.active.mode === 0 && isContinuous(this.tool);
+      if (flow) {
+        if (p.down && p.inside && p.x >= this.left && p.y >= 52 && p.y < 676 && dt > 0) {
+          this.drag(p, dt);
+          this.dirty = true;
+          this.interact();
+        }
+      } else if (moved) this.drag(p, dt);
+    }
     if ((start || moved) && this.active && (!this.active.control || this.active.visual))
       this.interact();
     if (!this.pending && this.active && !(p.down || p.middle || p.secondary)) this.end();
@@ -879,10 +794,6 @@ export class Editor {
       width: this.stage,
       left: this.left,
       display: this.display,
-      bandAt:
-        !this.body && this.anatomy && this.section === 1 && this.display && !this.hiddenUI
-          ? this.band.at
-          : -1,
       free: this.showingMesh || this.model.camera.tilt < 5,
       screenWidth: this.width,
       fit: this.fit,

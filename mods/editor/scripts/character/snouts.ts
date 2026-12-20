@@ -124,8 +124,11 @@ export function paddedMuzzle(g: Builder, b: Body) {
       last = row;
     }
   }
+  g.region("mouth");
   panel(small ? shortLower : longLower, false);
+  g.region("muzzle");
   panel(small ? shortUpper : longUpper, true);
+  g.region("mouth");
   g.pile(0);
   if (open) {
     panel(small ? shortLower : longLower, false, true);
@@ -168,7 +171,9 @@ export function paddedMuzzle(g: Builder, b: Body) {
   padNose(g, b);
   return { gap, small, gape };
 }
+import { sculptedNose } from "./nose.ts";
 export function padNose(g: Builder, b: Body) {
+  g.region("nose");
   const f = b.face,
     { small, w, nose } = snout(f);
   g.pile(0);
@@ -177,6 +182,7 @@ export function padNose(g: Builder, b: Body) {
   const c = f.nose === 2 ? "#ec805e" : "#281d21";
   const a = f.nose === 1 ? 0.152 : w;
   const nz = small ? 1.377 : 1.692;
+  if (f.nose >= 3) return sculptedNose(g, f, nose, nz, w);
   g.ellipsoid(
     [0, nose, nz],
     [a, small ? 0.118 : 0.167, small ? 0.134 : 0.209],

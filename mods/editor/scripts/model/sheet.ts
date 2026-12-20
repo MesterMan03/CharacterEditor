@@ -2,6 +2,7 @@ import { clamp, rad } from "../math.ts";
 import { validateBody, type Body } from "../character/catalog.ts";
 import {
   characterMeshSteps,
+  patchFlow,
   atlasWidth,
   atlasHeight,
   bodyCells,
@@ -369,6 +370,14 @@ export function* buildSheetSteps(shape: Sheet, previous?: Topology, batch = Infi
   );
 }
 
+function flowAxis(nx: number, ny: number, nz: number, f: Vec): Vec {
+  const x = ny * f[2] - nz * f[1],
+    y = nz * f[0] - nx * f[2],
+    z = nx * f[1] - ny * f[0];
+  const d = Math.sqrt(x * x + y * y + z * z);
+  return d > 1e-8 ? [x / d, y / d, z / d] : unit([ny, -nx, 0], [1, 0, 0]);
+}
+
 function* finishSurface(
   { shape, vertices, indices, keys, lookup, cells, divisions, starts, detail, body }: Topology,
   bound: number,
@@ -386,7 +395,7 @@ function* finishSurface(
   const stretch = new Float32Array(indices.length / 3);
   let minStretch = Infinity,
     maxStretch = 0;
-  const normals = vertices.map((): Vec => [0, 0, 0]);
+  const normals = new Float64Array(vertices.length * 3);
   const tangent = body ? [] : vertices.map((): Vec => [0, 0, 0]);
   // The welded column has a single index but two possible material coordinates.
   function faceU(k: number, t: number) {
@@ -451,10 +460,10 @@ function* finishSurface(
     minStretch = Math.min(minStretch, ratio);
     maxStretch = Math.max(maxStretch, ratio);
     for (let t = k; t < k + 3; t++) {
-      const n = normals[indices[t]];
-      n[0] += nx;
-      n[1] += ny;
-      n[2] += nz;
+      const n = 3 * indices[t];
+      normals[n] += nx;
+      normals[n + 1] += ny;
+      normals[n + 2] += nz;
       if (!body) {
         const axis = tangent[indices[t]];
         axis[0] += vx * by - ux * cy;
@@ -465,15 +474,20 @@ function* finishSurface(
   }
   for (let k = 0; k < vertices.length; k++) {
     if (k && k % batch === 0) yield;
-    const p = vertices[k],
-      n = unit(normals[k], [p[5], p[6], p[7]]);
+    const p = vertices[k];
+    const x = normals[k * 3],
+      y = normals[k * 3 + 1],
+      z = normals[k * 3 + 2];
+    const d = Math.sqrt(x * x + y * y + z * z);
     if (body) {
       reach = Math.max(reach, dot(p, p));
-      axes.push(unit(cross(n, body.flow[k]), unit(cross(n, [0, 0, 1]), [1, 0, 0])));
     } else axes.push(unit(tangent[k], [p[6], -p[5], 0]));
-    p[5] = n[0];
-    p[6] = n[1];
-    p[7] = n[2];
+    if (d > 1e-8) {
+      p[5] = x / d;
+      p[6] = y / d;
+      p[7] = z / d;
+    }
+    if (body) axes.push(flowAxis(p[5], p[6], p[7], body.flow[k]));
   }
   function locate(x: number, z: number, out: number[] = []) {
     const u = clamp(x + 0.5),
@@ -513,33 +527,35 @@ function* finishSurface(
   function areaAt(x: number, z: number) {
     return uniformStretch ? minStretch : stretch[locate(x, z, hit)[0] / 3];
   }
-  function sample(x: number, z: number, out: number[] = []) {
-    const [k, w0, w1, w2] = locate(x, z, hit);
-    const root = indices[k],
-      b = indices[k + 1],
-      c = indices[k + 2];
-    const va = vertices[root],
-      vb = vertices[b],
-      vc = vertices[c];
-    const ta = axes[root],
-      tb = axes[b],
-      tc = axes[c];
-    for (let q = 0; q < 3; q++) {
-      out[q] = va[q] * w0 + vb[q] * w1 + vc[q] * w2;
-      out[q + 3] = va[q + 5] * w0 + vb[q + 5] * w1 + vc[q + 5] * w2;
-      out[q + 6] = ta[q] * w0 + tb[q] * w1 + tc[q] * w2;
-    }
-    const inv = 1 / (Math.hypot(out[3], out[4], out[5]) || 1);
-    for (let q = 3; q < 6; q++) out[q] *= inv;
-    const d = out[3] * out[6] + out[4] * out[7] + out[5] * out[8];
-    for (let q = 0; q < 3; q++) out[q + 6] -= d * out[q + 3];
-    const scale = 1 / (Math.hypot(out[6], out[7], out[8]) || 1);
-    for (let q = 6; q < 9; q++) out[q] *= scale;
-    out[9] = out[7] * out[5] - out[8] * out[4];
-    out[10] = out[8] * out[3] - out[6] * out[5];
-    out[11] = out[6] * out[4] - out[7] * out[3];
-    return out;
-  }
+  const sampler =
+    (axes: Vec[]) =>
+    (x: number, z: number, out: number[] = []) => {
+      const [k, w0, w1, w2] = locate(x, z, hit);
+      const root = indices[k],
+        b = indices[k + 1],
+        c = indices[k + 2];
+      const va = vertices[root],
+        vb = vertices[b],
+        vc = vertices[c];
+      const ta = axes[root],
+        tb = axes[b],
+        tc = axes[c];
+      for (let q = 0; q < 3; q++) {
+        out[q] = va[q] * w0 + vb[q] * w1 + vc[q] * w2;
+        out[q + 3] = va[q + 5] * w0 + vb[q + 5] * w1 + vc[q + 5] * w2;
+        out[q + 6] = ta[q] * w0 + tb[q] * w1 + tc[q] * w2;
+      }
+      const inv = 1 / (Math.hypot(out[3], out[4], out[5]) || 1);
+      for (let q = 3; q < 6; q++) out[q] *= inv;
+      const d = out[3] * out[6] + out[4] * out[7] + out[5] * out[8];
+      for (let q = 0; q < 3; q++) out[q + 6] -= d * out[q + 3];
+      const scale = 1 / (Math.hypot(out[6], out[7], out[8]) || 1);
+      for (let q = 6; q < 9; q++) out[q] *= scale;
+      out[9] = out[7] * out[5] - out[8] * out[4];
+      out[10] = out[8] * out[3] - out[6] * out[5];
+      out[11] = out[6] * out[4] - out[7] * out[3];
+      return out;
+    };
   return {
     shape,
     vertices,
@@ -559,7 +575,8 @@ function* finishSurface(
     body,
     locate,
     id: (i: number, j: number) => lookup.get(latticeId(closed ? (i + columns) % columns : i, j))!,
-    sample,
+    sampler,
+    sample: sampler(axes),
     areaAt,
     stretch,
     area,
@@ -567,6 +584,17 @@ function* finishSurface(
   };
 }
 export type Surface = ReturnType<typeof buildSheet>;
+
+export function changePile(s: Surface, shape: Sheet, cage: BodyData["cage"]): Surface {
+  const body = s.body!;
+  let axes = s.axes;
+  const flow = patchFlow(body, cage, (i, dir) => {
+    if (axes === s.axes) axes = s.axes.slice();
+    const v = s.vertices[i];
+    axes[i] = flowAxis(v[5], v[6], v[7], dir);
+  });
+  return { ...s, shape, body: { ...body, cage, flow }, axes, sample: s.sampler(axes) };
+}
 
 // One immutable upload on mesh edits. Offsets below are in 32-bit words.
 // A cell directory resolves a guide to the actual stitched triangles.

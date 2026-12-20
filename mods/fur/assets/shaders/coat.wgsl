@@ -354,7 +354,10 @@ fn hemisphere(n:vec3f,l:vec3f)->f32{
 }
 fn finishHair(q: Hair, clip: vec4f, l: Lobes,n:vec3f) -> LitHair {
     let t = q.point.w;
-    let gain = mix(0.19+0.81*sqrt(t),.143+1.01*t,f.flux.z)*f.exposure;
+    // Close-cut minky transmits light to the base of each strand.
+    // Black grooves between subpixel fibers read as dirt at portrait scale.
+    let short=select(0.,1.-smoothstep(8.,39.,roots[q.id].origin.z),f.sheet.x>.5);
+    let gain = mix(mix(0.19+0.81*sqrt(t),.143+1.01*t,f.flux.z),.66+.295*t,short)*f.exposure;
     let tone = max(0.04,1.+q.tone*f.variation*1.9);
     return LitHair(clip,vec4f(l.diffuse*gain*tone,t),vec4f(l.reflection*gain,q.tangent.w),
         l.transmission*gain*sqrt(tone),q.id,q.point.xyz,q.tangent.xyz,1.,vec4f(n,tone));
@@ -453,7 +456,8 @@ fn dyedColor(input: LitHair) -> vec3f {
     var c = (input.diffuse.rgb*pigment+input.transmission)*pigment+input.reflection.rgb;
     // A broad lock has a brighter ridge and deeper valleys where fibres
     // overlap. Keep the modulation fixed to the ribbon as the camera moves.
-    c *= 1.+.137*f.flux.z-(.20+.627*f.flux.z)*sq(input.reflection.w);
+    let length=select(1.,smoothstep(8.,38.,roots[input.id].origin.z),f.sheet.x>.5);
+    c *= mix(.977-.136*sq(input.reflection.w),1.+.137*f.flux.z-(.20+.627*f.flux.z)*sq(input.reflection.w),length);
     return c*(1.+c*0.16)/(1.+c*0.67);
 }
 fn addLight(s:ptr<function,LitHair>, axis:vec3f, rgb:vec3f, vis:f32) {
@@ -462,7 +466,8 @@ fn addLight(s:ptr<function,LitHair>, axis:vec3f, rgb:vec3f, vis:f32) {
     let o=optics(root);
     let t=x.diffuse.a;
     let l=illuminate(normalize(x.tangent),normalize(camera.position-x.p),axis,rgb*hemisphere(x.support.xyz,axis),t,vis,o);
-    let gain=mix(.19+.81*sqrt(max(0.,t)),.143+1.01*t,f.flux.z)*f.exposure;
+    let short=select(0.,1.-smoothstep(8.,39.,root.origin.z),f.sheet.x>.5);
+    let gain=mix(mix(.19+.81*sqrt(max(0.,t)),.143+1.01*t,f.flux.z),.66+.295*t,short)*f.exposure;
     (*s).diffuse+=vec4f(l.diffuse*gain*x.support.w,0.);
     (*s).reflection+=vec4f(l.reflection*gain,0.);
     (*s).transmission+=l.transmission*gain*sqrt(x.support.w);

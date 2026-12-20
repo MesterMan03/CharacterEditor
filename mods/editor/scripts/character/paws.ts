@@ -1,3 +1,6 @@
+import { articulation, rotateNap, palmTurn, handRotation } from "./articulation.ts";
+import { endColor } from "./coat.ts";
+import { fingers, toes as frontToes } from "./digits.ts";
 import type { Surface, Vec } from "../model/sheet.ts";
 import { baseOf, profile, type Profile } from "./catalog.ts";
 import { builder, blank, place, plush, matte, tint, velvet, type DetailMesh } from "./geometry.ts";
@@ -206,24 +209,23 @@ function template(s: Surface): Paws {
   const b = s.shape.body!;
   const human = baseOf(b.family) === "Human",
     suit = baseOf(b.family) === "Fursuit";
-  const [coat, bib, points, , pads] = b.colors;
-  const ink =
-    human || b.marking === 6 || b.marking === 8
-      ? coat
-      : b.marking === 1 || b.marking === 4
-        ? bib
-        : points;
+  const [coat, bib, , , pads] = b.colors;
+  const baseInk = human ? coat : b.colors[endColor(b.marking, b.markingFit?.socks)];
   const material = human ? matte : plush;
-  const toe = tint(ink, 0.961);
+  const toe = tint(baseInk, 0.961);
   for (const side of [1, -1] as const) {
     const index = side === 1 ? 0 : 1;
     const hand = profile(b, "hand", side),
       foot = profile(b, "foot", side);
     groups.push({ start: mesh.vertices.length, foot: false, index, radius: hand.width * 0.006 });
     const anchor: Vec = [0, 0, 0];
-    if (hand.paw) {
+    const handColor = b.parts[side === 1 ? "handL" : "handR"].fabricColor;
+    const footColor = b.parts[side === 1 ? "footL" : "footR"].fabricColor;
+    let ink = handColor === undefined ? baseInk : b.colors[handColor];
+    if (hand.paw?.kind) fingers(mesh, hand, side, b, ink);
+    else if (hand.paw) {
       const tip = hand.paw.contrast;
-      mitten(mesh, anchor, side, hand, ink, tip === undefined ? ink : b.colors[tip]);
+      mitten(mesh, anchor, side, hand, ink, tip === undefined || tip < 0 ? ink : b.colors[tip]);
     } else {
       const g = builder(
         mesh,
@@ -313,9 +315,22 @@ function template(s: Surface): Paws {
     if (human && !foot.paw) continue;
     groups.push({ start: mesh.vertices.length, foot: true, index, radius: foot.width * 0.01 });
     const sole: Vec = [0, 0, 0];
+    ink = footColor === undefined ? baseInk : b.colors[footColor];
+    if (foot.paw?.kind) {
+      frontToes(mesh, foot, side, b, ink);
+      continue;
+    }
     if (foot.paw) {
       const tip = foot.paw.contrast;
-      slipper(mesh, sole, side, foot, ink, tip === undefined ? ink : b.colors[tip], pads);
+      slipper(
+        mesh,
+        sole,
+        side,
+        foot,
+        ink,
+        tip === undefined || tip < 0 ? ink : b.colors[tip],
+        pads,
+      );
       continue;
     }
     const toes = builder(
@@ -368,7 +383,16 @@ const templates = new WeakMap<object, { key: string; value: Paws }>();
 export function paws(s: Surface) {
   const b = s.shape.body!,
     p = b.parts;
-  const key = JSON.stringify([b.family, p.handL, p.handR, p.footL, p.footR, b.colors, b.marking]);
+  const key = JSON.stringify([
+    b.family,
+    p.handL,
+    p.handR,
+    p.footL,
+    p.footR,
+    b.colors,
+    b.marking,
+    b.markingFit?.socks,
+  ]);
   const prev = templates.get(b.colors);
   const value = prev?.key === key ? prev.value : template(s);
   if (prev?.value !== value) templates.set(b.colors, { key, value });
@@ -379,9 +403,37 @@ export function paws(s: Surface) {
     const { start, foot, index, radius } = groups[j],
       end = groups[j + 1]?.start ?? mesh.vertices.length;
     const q = joint(s, (foot ? socket.feet : socket.hands)[index], radius);
+    const hand = index ? p.handR : p.handL;
+    const turn = foot
+      ? ((index ? p.footR : p.footL).turn ?? 0)
+      : palmTurn(profile(b, "hand", index ? -1 : 1));
+    const arm = index ? p.armR : p.armL,
+      elbow = index ? p.forearmR : p.forearmL;
+    const frame = foot
+      ? turn
+        ? articulation(index ? -turn : turn, 0)
+        : undefined
+      : handRotation(
+          index ? -1 : 1,
+          turn,
+          (hand.pitch ?? 0) + (elbow.pitch ?? 0),
+          elbow.turn ?? 0,
+          arm.pitch ?? 0,
+        );
     for (let i = start; i < end; i++) {
-      const p = mesh.vertices[i];
-      result.vertices.push([p[0] + q[0], p[1] + q[1], p[2] + q[2], p[3], p[4], p[5], p[6], p[7]]);
+      const v = mesh.vertices[i];
+      if (frame) {
+        const [x, y, z] = frame.vector(v[0], v[1], v[2]);
+        result.vertices.push([
+          x + q[0],
+          y + q[1],
+          z + q[2],
+          v[3],
+          rotateNap(v[4], frame),
+          ...frame.vector(v[5], v[6], v[7]),
+        ]);
+      } else
+        result.vertices.push([v[0] + q[0], v[1] + q[1], v[2] + q[2], v[3], v[4], v[5], v[6], v[7]]);
     }
   }
   return result;

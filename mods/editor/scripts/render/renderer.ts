@@ -44,6 +44,7 @@ export function createRenderer(lab: Swatch, layout: TiledLayout, coverage = fals
   const capturePixels = Math.floor((Graphics.memoryUsage().limit - 73 * 1024 * 1024) / 36);
   const gpu = allocateCoat(layout.order.length, populationCapacity, 0, packedCapacity);
   let pendingArea = false;
+  let packed: Float32Array | undefined;
   let anchorSource: Swatch["surface"] | undefined,
     anchorPreset = -1,
     population = 0;
@@ -52,7 +53,11 @@ export function createRenderer(lab: Swatch, layout: TiledLayout, coverage = fals
     if (scene) yield* scene.prepareCharacter(batch);
     yield;
     const surface = lab.surface;
-    if (flat(surface.shape) || (anchorSource?.vertices === surface.vertices && anchorPreset === lab.preset)) return;
+    if (
+      flat(surface.shape) ||
+      (anchorSource?.vertices === surface.vertices && anchorPreset === lab.preset)
+    )
+      return;
     const ids = yield* surfaceOrderSteps(surface, lab.fiber, layout.order, 2 * batch);
     prepared = { surface, ids };
   }
@@ -219,9 +224,10 @@ export function createRenderer(lab: Swatch, layout: TiledLayout, coverage = fals
           anchorPreset === lab.preset
         );
         if (!pendingArea) {
-          const ids = prepared?.surface === lab.surface
-            ? prepared.ids
-            : surfaceOrder(lab.surface, lab.fiber, layout.order);
+          const ids =
+            prepared?.surface === lab.surface
+              ? prepared.ids
+              : surfaceOrder(lab.surface, lab.fiber, layout.order);
           prepared = undefined;
           population = ids.length;
           if (population) gpu.ids.write(ids);
@@ -250,18 +256,30 @@ export function createRenderer(lab: Swatch, layout: TiledLayout, coverage = fals
       previousGroom = lab.groomRevision;
       previousDye = lab.dyeRevision;
     }
-    if (rebind) {
+    if (rebind || anchorSource?.axes !== lab.surface.axes) {
       const surface = lab.surface;
-      if (deformed)
+      if (deformed) {
+        if (rebind || !packed) packed = packSheet(surface);
+        else {
+          // A length slider can rotate seam tangents without moving roots.
+          // Reuse the directory, triangles and contact tree.
+          for (let i = 0; i < surface.axes.length; i++) {
+            const axis = surface.axes[i];
+            if (axis !== anchorSource!.axes[i]) packed.set(axis, 12 + i * 12);
+          }
+        }
         gpu.setSurface(
-          packSheet(surface),
+          packed,
           surface.cols,
           surface.lines,
           surface.shape.closed,
           surface.reach,
           true,
         );
-      else gpu.setSurface();
+      } else {
+        packed = undefined;
+        gpu.setSurface();
+      }
       anchorSource = surface;
       anchorPreset = lab.preset;
     }

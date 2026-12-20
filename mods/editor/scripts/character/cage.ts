@@ -1,15 +1,18 @@
 // Loft compatible section loops and extrude real openings in the shoulder,
 // pelvis and back. There are no intersecting limb shells or hidden end caps.
 // All variants use the same face order, including the flush tail socket.
+import { articulation, neckJoint, palmTurn } from "./articulation.ts";
 import { clamp, mix, rad } from "../math.ts";
 import {
   baseOf,
+  openShell,
   profile,
   option,
   socket,
   type Part,
   type Body,
   type Side,
+  type Socket,
   type Profile,
 } from "./catalog.ts";
 import type { Vec } from "../model/sheet.ts";
@@ -33,10 +36,33 @@ export type Node = {
   slope?: number;
 };
 export type Cage = ReturnType<typeof buildCage>;
+export type Bone = {
+  id: Socket;
+  parent?: Socket;
+  part: Part;
+  side: Side;
+  // Rest pose in the same model coordinates as the subdivided vertices.
+  root: Vec;
+  tip: Vec;
+  path: Vec[];
+};
 const tau = 2 * Math.PI;
 const down: Vec = [0, -1, 0];
 const range = (n: number) => Array.from({ length: n }, (_, i) => i);
 function section(f: Profile, t: number) {
+  const values = baseSection(f, t);
+  // A smooth lobe widens a muscle all the way around its axis, fading
+  // at both joints so adjacent sleeves keep their original cuffs.
+  if (f.volume) {
+    const peak = (f.peak ?? 45) * 0.01;
+    const u = (t - peak) / (t < peak ? peak : 1 - peak);
+    const k = 1 + f.volume * 0.01 * (1 - u * u) ** 2;
+    values[0] *= k;
+    values[1] *= k;
+  }
+  return values;
+}
+function baseSection(f: Profile, t: number) {
   const rows = f.sections;
   if (!rows?.length) return [1, 1, 0, 0];
   let k = 0;
@@ -54,7 +80,7 @@ export function buildCage(body: Body) {
     hips = profile(body, "hips"),
     tail = profile(body, "tail");
   const suit = baseOf(body.family) === "Fursuit";
-  const lined = suit && head.pattern?.panels.some((p) => p.role === "crown");
+  const lined = suit && !openShell(body) && head.pattern?.panels.some((p) => p.role === "crown");
   const nodes: Node[] = [],
     faces: Chart[] = [],
     mirror: number[] = [];
@@ -64,10 +90,36 @@ export function buildCage(body: Body) {
   const chin = topChest + neck.length,
     crown = chin + head.length;
   const front = suit ? head.bend : 2 + neck.depth * 0.09;
-  const legHeight = (s: Side) =>
+  // A step moves the foot and knee together. Flexion pushes only the
+  // knee forward, lowering the pelvis while keeping both soles grounded.
+  const legPose = (s: Side) => {
+    const upper = profile(body, "thigh", s),
+      lower = profile(body, "shin", s);
+    const step = clamp(upper.pitch ?? 0, -32, 32) * rad;
+    const spread = clamp(upper.angle ?? 0, -9, 38) * rad;
+    const bend = clamp(lower.pitch ?? 0, 0, 44) * rad;
+    const stance = clamp(lower.angle ?? 0, -28, 32) * rad;
+    const L = upper.length + lower.length;
+    return {
+      kneeOut: Math.sin(spread) * upper.length,
+      kneeStep: upper.length * (Math.sin(step) * 0.86 + Math.sin(bend)),
+      ankleOut: Math.sin(spread) * upper.length + Math.sin(stance) * lower.length,
+      step: Math.sin(step) * L,
+      height:
+        L *
+        Math.cos(bend) *
+        Math.cos(step) *
+        (0.5 + 0.25 * Math.cos(spread) + 0.25 * Math.cos(stance)),
+    };
+  };
+  const legHeight = (s: Side) => legPose(s).height + profile(body, "foot", s).depth;
+  const restingHeight = (s: Side) =>
     profile(body, "thigh", s).length +
     profile(body, "shin", s).length +
     profile(body, "foot", s).depth;
+  // Flexion shares the same floor. An intentionally shortened leg remains
+  // shorter, including when a single foot is lifted with symmetry off.
+  const longest = Math.max(restingHeight(1), restingHeight(-1));
   const floor = -Math.max(legHeight(1), legHeight(-1));
   const center = (crown + floor) * 0.5;
   function point(
@@ -124,6 +176,29 @@ export function buildCage(body: Body) {
       quad(flip ? [d, b, a, c] : [a, b, d, c], part, side, i / n, 1, 2 / n, 0);
     }
   }
+  const bones: Bone[] = [];
+  const joint = (x: number, y: number, z = 0): Vec => [x * 0.01, (y - center) * 0.01, z * 0.01];
+  function bone(part: Part, side: Side, root: Vec, tip: Vec, parent?: Part, middle: Vec[] = []) {
+    bones.push({
+      id: socket(part, side),
+      part,
+      side,
+      root,
+      tip,
+      path: [root, ...middle, tip],
+      ...(parent ? { parent: socket(parent, side) } : {}),
+    });
+  }
+  const pelvis = joint(0, 0),
+    belt = joint(0, topHip),
+    ribs = joint(0, topWaist),
+    clavicle = joint(0, topChest),
+    jaw = joint(0, chin, front);
+  bone("hips", 0, pelvis, belt);
+  bone("waist", 0, belt, ribs, "hips");
+  bone("chest", 0, ribs, clavicle, "waist");
+  bone("neck", 0, clavicle, jaw, "chest");
+  bone("head", 0, jaw, joint(0, crown, front), "neck");
   const trunk: number[][] = [];
   function torso(
     f: Profile,
@@ -144,7 +219,14 @@ export function buildCage(body: Body) {
         px = x * w * 0.5 * sw,
         pz = cz + dz + z * d * 0.5 * sd;
       if (part === "hips" && t === 0) py -= Math.abs(z) ** 6 * 2;
-      if (part === "chest" && t >= 0.94) py -= Math.abs(x) ** 3 * 1.4;
+      if (part === "chest" && t >= 0.94) {
+        const relaxed = suit && !f.sculpt;
+        py -= Math.abs(x) ** 2.4 * (relaxed ? (t === 1 ? 2.45 : 3.85) : 1.4);
+        if (relaxed && t !== 1) px *= 1 - 0.048 * x * x;
+      }
+      if (part === "neck" && suit && !f.sculpt) {
+        py -= Math.abs(x) ** 2.4 * (t < 1 ? 1.06 : 0.34);
+      }
       if (part === "head" && suit) {
         // Leave space for the plush cheek arc, with a slightly flatter eye plane.
         const cheeks = Math.exp(-(((t - 0.39) / 0.22) ** 2));
@@ -244,16 +326,25 @@ export function buildCage(body: Body) {
     0.75,
   );
   torso(chest, "chest", 0.94, topWaist + chest.length * 0.94, chest.width, chest.depth * 0.78, 0);
+  // Match the slopes at the shoulder and collar. A wide neck on a short
+  // torso used to reverse direction twice and leave a hard horizontal lip.
+  const blendNeck = suit && !chest.sculpt && !neck.sculpt;
+  const collarW = blendNeck
+    ? mix(chest.width, neck.width, 0.641)
+    : Math.max(chest.width * 0.69, neck.width * 1.12);
+  const collarD = blendNeck
+    ? mix(chest.depth * 0.78, neck.depth, 0.607)
+    : Math.max(neck.depth * 0.94, chest.depth * 0.62);
+  torso(chest, "chest", 1, topChest, collarW, collarD, 0);
   torso(
-    chest,
-    "chest",
-    1,
-    topChest,
-    Math.max(chest.width * 0.69, neck.width * 1.12),
-    Math.max(neck.depth * 0.94, chest.depth * 0.62),
-    0,
+    neck,
+    "neck",
+    0.44,
+    topChest + neck.length * 0.44,
+    blendNeck ? mix(collarW, neck.width, 0.815) : neck.width,
+    blendNeck ? mix(collarD, neck.depth, 0.814) : neck.depth,
+    blendNeck ? 0.12 : 0.6,
   );
-  torso(neck, "neck", 0.44, topChest + neck.length * 0.44, neck.width, neck.depth, 0.6);
   torso(
     neck,
     "neck",
@@ -312,12 +403,41 @@ export function buildCage(body: Body) {
       foot = profile(body, "foot", side);
     let loop = [...range(9).map((i) => trunk[0][(side * i + 16) % 16]), ...bridge];
     const hipOffset = Math.max(seat * 0.25, thigh.width * 0.46);
-    const kneeX = Math.max(hipOffset * 1.02, shin.width * 0.58 + 1);
-    const kneeZ = thigh.bend + shin.bend * 0.26;
-    const ankleX = Math.max(kneeX + 2.4, foot.width * 0.57 + 1);
-    const ankleZ = shin.bend * 0.12;
-    const ankleY = floor + foot.depth;
-    const kneeY = -thigh.length + (floor + legHeight(side)) * 0.45;
+    const stance = legPose(side);
+    const natural = Math.max(hipOffset * 1.02, shin.width * 0.58 + 1);
+    const kneeX = Math.max(natural + stance.kneeOut, shin.width * 0.475);
+    // Digitigrade padding pushes the front contour forward even on
+    // a straight leg. Keep the standing joint nearer the hip axis.
+    const softLeg = suit && !thigh.sculpt && !shin.sculpt;
+    const kneeZ =
+      (softLeg ? 0.556 : 1) * thigh.bend + shin.bend * (softLeg ? 0.097 : 0.26) + stance.kneeStep;
+    const ankleX = Math.max(natural + 2.4 + stance.ankleOut, foot.width * 0.537 + 1);
+    const ankleZ = shin.bend * (softLeg ? -0.137 : 0.12) + stance.step;
+    const legFloor = floor + longest - restingHeight(side);
+    const ankleY = legFloor + foot.depth;
+    const kneeY = (ankleY * thigh.length) / (thigh.length + shin.length);
+    const bend = shin.bend * (softLeg ? 0.842 : 1);
+    const knee = joint(side * kneeX, kneeY, kneeZ);
+    const ankle = joint(side * ankleX, ankleY, ankleZ);
+    bone("thigh", side, joint(side * hipOffset, 0), knee, "hips");
+    bone("shin", side, knee, ankle, "thigh", [
+      joint(
+        side * mix(kneeX, ankleX, 0.59),
+        mix(kneeY, ankleY, 0.59),
+        mix(kneeZ, ankleZ, 0.59) - bend,
+      ),
+    ]);
+    const splay = articulation((foot.turn ?? 0) * side, 0);
+    bone(
+      "foot",
+      side,
+      ankle,
+      splay.position(
+        joint(side * ankleX, legFloor + foot.depth * 0.28, ankleZ + foot.length * 0.72),
+        ankle,
+      ),
+      "shin",
+    );
     let q0 = 0;
     function leg(
       f: Profile,
@@ -346,6 +466,8 @@ export function buildCage(body: Body) {
           face,
         );
       });
+      if (part === "foot" && foot.turn)
+        for (const k of ring) nodes[k].p = splay.position(nodes[k].p, ankle);
       mirrorRing(ring);
       loft(ring, loop, part, side, t, q0 - t);
       q0 = t;
@@ -366,7 +488,7 @@ export function buildCage(body: Body) {
       thigh,
       "thigh",
       0.38,
-      Math.max(hipOffset + 0.6, thigh.width * 0.52),
+      Math.max(hipOffset + 0.6 + stance.kneeOut * 0.36, thigh.width * 0.52),
       kneeY * 0.38,
       kneeZ * 0.39,
       thigh.width * (1 + thigh.bias * 0.23),
@@ -396,7 +518,6 @@ export function buildCage(body: Body) {
     q0 = 0;
     const ankleD = Math.min(foot.depth, shin.depth * 0.62 * shin.end);
     const ankleW = Math.min(foot.width * 0.88, shin.width * 0.67 * shin.end);
-    const bend = shin.bend;
     for (const [t, width, depth, back] of [
       [0.17, 0.94, 0.97, 0.25],
       [0.39, 1, 1.04, 0.75],
@@ -435,7 +556,8 @@ export function buildCage(body: Body) {
         foot.length * d,
       );
     }
-    const sole = point(side * ankleX, floor, ankleZ + foot.length * 0.16, foot.pile * 0.4, 0, 0);
+    const sole = point(side * ankleX, legFloor, ankleZ + foot.length * 0.16, foot.pile * 0.4, 0, 0);
+    if (foot.turn) nodes[sole].p = splay.position(nodes[sole].p, ankle);
     mirrorRing([sole]);
     cap(loop, sole, "foot", side, true);
     sockets.feet.push(nodes[sole].p);
@@ -454,11 +576,78 @@ export function buildCage(body: Body) {
     const shoulder = chest.width * 0.45;
     const armTop = topWaist + chest.length * 0.68;
     const reach = Math.max(waist.width, seat) * 0.5 + Math.max(lower.width, hand.width) * 0.55 + 5;
-    const elbow = Math.max(shoulder + upper.length * 0.47 + upper.bend, reach - 6);
-    const wrist = Math.max(elbow + lower.length * 0.34 + lower.bend, reach - 1);
-    const elbowHeight = armTop - upper.length * 0.87;
-    const wristHeight = elbowHeight - lower.length * 0.94;
+    const upperTilt = (upper.angle ?? 0) * rad;
+    const lowerTilt = ((lower.angle ?? 0) + (upper.angle ?? 0)) * rad;
+    const extension = (dx: number, dy: number, angle: number) => [
+      dx * Math.cos(angle) + dy * Math.sin(angle),
+      dy * Math.cos(angle) - dx * Math.sin(angle),
+    ];
+    const [ex, ey] = extension(upper.length * 0.47 + upper.bend, upper.length * 0.87, upperTilt);
+    const [wx, wy] = extension(lower.length * 0.34 + lower.bend, lower.length * 0.94, lowerTilt);
+    const elbow = Math.max(shoulder + ex, reach - 6);
+    const wrist = Math.max(
+      elbow + wx,
+      reach -
+        1 -
+        clamp(((lower.pitch ?? 0) + (upper.pitch ?? 0)) / 40) * Math.min(25, reach * 0.69),
+    );
+    const elbowHeight = armTop - ey;
+    const wristHeight = elbowHeight - wy;
+    const twistAngle = palmTurn(hand);
     const swing = hand.length * 0.24 + hand.bend;
+    const elbowJoint = joint(side * elbow, elbowHeight, -0.5);
+    const wristJoint = joint(side * wrist, wristHeight, 4.5);
+    const shoulderJoint = joint(side * shoulder, armTop);
+    function pose(v: Vec, part: Part, t: number, vector = false): Vec {
+      const turns = [
+        [
+          hand.pitch ?? 0,
+          part === "hand"
+            ? Math.min(1, 0.5 + 2.6 * t)
+            : part === "forearm"
+              ? clamp((t - 0.76) / 0.48)
+              : 0,
+          wristJoint,
+        ],
+        [
+          lower.pitch ?? 0,
+          part === "arm"
+            ? clamp((t - 0.7) / 0.6)
+            : part === "forearm"
+              ? Math.min(1, 0.5 + 2.3 * t)
+              : 1,
+          elbowJoint,
+        ],
+        [
+          side * (lower.turn ?? 0),
+          part === "arm"
+            ? clamp((t - 0.7) / 0.6)
+            : part === "forearm"
+              ? Math.min(1, 0.5 + 2.3 * t)
+              : 1,
+          elbowJoint,
+          true,
+        ],
+        [upper.pitch ?? 0, part === "arm" ? Math.min(1, t / 0.35) : 1, shoulderJoint],
+      ] as const;
+      for (const [angle, amount, center, yaw] of turns)
+        if (angle && amount) {
+          const r = yaw ? articulation(angle * amount, 0) : articulation(0, angle * amount);
+          v = vector ? r.vector(...v) : r.position(v, center);
+        }
+      return v;
+    }
+    const posedElbow = pose(elbowJoint, "arm", 1),
+      posedWrist = pose(wristJoint, "forearm", 1);
+    bone("arm", side, shoulderJoint, posedElbow, "chest");
+    bone("forearm", side, posedElbow, posedWrist, "arm");
+    bone(
+      "hand",
+      side,
+      posedWrist,
+      pose(joint(side * (wrist + swing), wristHeight - hand.length, 7.5), "hand", 1),
+      "forearm",
+    );
     q0 = 0;
     function arm(
       f: Profile,
@@ -473,8 +662,15 @@ export function buildCage(body: Body) {
       pile = f.pile,
     ) {
       const [sw, sd, dx, dz] = section(f, t);
-      const cs = Math.cos(angle * rad),
-        sn = Math.sin(angle * rad);
+      const rotation =
+        angle * rad +
+        (part === "arm"
+          ? upperTilt * t
+          : part === "forearm"
+            ? mix(upperTilt, lowerTilt, t)
+            : lowerTilt * (1 - t));
+      const cs = Math.cos(rotation),
+        sn = Math.sin(rotation);
       const ring = range(12).map((i) => {
         const a = ((i - 2) * tau) / 12,
           x = -Math.cos(a),
@@ -489,28 +685,50 @@ export function buildCage(body: Body) {
           [side * sn, -cs, 0],
         );
       });
+      const twist =
+        twistAngle && (part === "hand" || part === "forearm")
+          ? articulation(
+              side *
+                twistAngle *
+                (part === "hand" ? Math.min(1, 0.86 + 0.79 * t) : t * t * (3 - 2 * t) * 0.86),
+              0,
+            )
+          : undefined;
+      const center = joint(side * (cx + dx), y, z + dz);
+      for (const k of ring) {
+        const n = nodes[k];
+        if (twist) {
+          n.p = twist.position(n.p, center);
+          n.flow = twist.vector(...n.flow);
+        }
+        if (upper.pitch || lower.pitch || hand.pitch || lower.turn) {
+          n.p = pose(n.p, part, t);
+          n.flow = pose(n.flow, part, t, true);
+        }
+      }
       mirrorRing(ring);
       loft(loop, ring, part, side, q0, t - q0);
       q0 = t;
       loop = ring;
     }
+    const relaxed = suit && !upper.sculpt;
     arm(
       upper,
       "arm",
       0.12,
-      shoulder + upper.width * 0.31,
-      armTop - 0.6,
+      shoulder + upper.width * (relaxed ? 0.277 : 0.31),
+      armTop - (relaxed ? 3.28 : 0.6),
       0,
-      upper.width * 1.1,
+      upper.width * (relaxed ? 0.964 : 1.1),
       upper.depth * 1.04,
-      56,
+      relaxed ? 42 : 56,
     );
     arm(
       upper,
       "arm",
       0.34,
-      mix(shoulder, elbow, 0.51),
-      mix(armTop, elbowHeight, 0.26),
+      mix(shoulder, elbow, relaxed ? 0.458 : 0.51),
+      mix(armTop, elbowHeight, relaxed ? 0.354 : 0.26),
       0,
       upper.width * (1 + upper.bias * 0.28),
       upper.depth,
@@ -589,6 +807,8 @@ export function buildCage(body: Body) {
       0,
       0,
     );
+    nodes[tip].p = pose(nodes[tip].p, "hand", 1);
+    nodes[tip].flow = pose(nodes[tip].flow, "hand", 1, true);
     mirrorRing([tip]);
     cap(loop, tip, "hand", side);
     sockets.hands.push(nodes[tip].p);
@@ -610,22 +830,41 @@ export function buildCage(body: Body) {
     y = topHip * 0.55,
     z = -hips.depth * 0.43;
   const bare = tail.length === 0;
+  const drape = (tail.drape ?? 0) * 0.01;
+  const tailStart = joint(x, y, z),
+    tailPath: Vec[] = [];
   let dx = 0,
     dy = 0,
     dz = -1;
   for (let j = 1; j <= 9; j++) {
     const t = j / 10;
     const [sw, sd, ox, oz] = section(tail, t);
-    const a = (-35 + tail.bend * (t * 1.7 - 0.26) + 22 * Math.sin((t - 0.62) * Math.PI * 2)) * rad;
-    const lateral = (15 + 37 * Math.sin(t * 2.55)) * rad;
+    let a =
+      (-35 +
+        (tail.angle ?? 0) +
+        tail.bend * (t * 1.7 - 0.26) +
+        22 * Math.sin((t - 0.62) * Math.PI * 2)) *
+      rad;
+    const lateral = (15 + 37 * Math.sin(t * 2.55) + (tail.swing ?? 0)) * rad;
     const len = tail.length * 0.097;
+    const r = (0.22 + 0.91 * Math.sin(Math.PI * t) ** 0.63) * (1 + tail.bias * (0.52 - t) * 2);
+    if (drape && len > 0) {
+      // Transfer the length that would have passed below the soles
+      // into a trailing segment. The section tangent follows the floor.
+      const radius = 0.5 * sd * tail.depth * r;
+      const drop = -(36 + 43 * clamp(t / 0.26)) * rad;
+      const angle = mix(a, drop, drape);
+      const minSlope = clamp((floor + radius - y) / len, -1, 1);
+      const slope = Math.max(Math.sin(angle), minSlope);
+      a = Math.asin(slope);
+    }
     dx = Math.cos(a) * Math.sin(lateral);
     dy = Math.sin(a);
     dz = -Math.cos(a) * Math.cos(lateral);
     x += len * dx;
     y += len * dy;
     z += len * dz;
-    const r = (0.22 + 0.91 * Math.sin(Math.PI * t) ** 0.63) * (1 + tail.bias * (0.52 - t) * 2);
+    tailPath.push(joint(x + ox, y, z + oz));
     const ring2 = range(8).map((i) => {
       const angle = ((i - 1) * tau) / 8;
       const rx = -Math.sin(angle),
@@ -657,6 +896,13 @@ export function buildCage(body: Body) {
     loft(ring, ring2, "tail", 0, t - 0.1, 0.1);
     ring = ring2;
   }
+  if (drape && tail.length > 0 && y + dy * tail.length * 0.1 < floor) {
+    const old = Math.hypot(dx, dz) || 1;
+    dy = clamp((floor - y) / (tail.length * 0.1), -1, 1);
+    const length = Math.sqrt(1 - dy * dy) / old;
+    dx *= length;
+    dz *= length;
+  }
   const tip = bare
     ? point(0, y, -hips.depth * 0.56, hips.pile, 0, -1)
     : point(
@@ -671,17 +917,47 @@ export function buildCage(body: Body) {
   pair(tip, tip);
   cap(ring, tip, "tail", 0);
   applyPatterns(body, faces, nodes, mirror);
+  if (!bare) bone("tail", 0, tailStart, nodes[tip].p, "hips", tailPath);
+  const skull = {
+    width: head.width * 0.01,
+    depth: head.depth * 0.01,
+    height: head.length * 0.01,
+    chin: (chin - center) * 0.01,
+    z: front * 0.01,
+  };
+  const pose = neckJoint(skull, head);
+  const neutral = pose ? nodes.map((n) => n.p) : undefined;
+  if (pose) {
+    const affected = new Set<number>();
+    for (const f of faces) if (f.part === "head") for (const k of f.corners) affected.add(k);
+    // Keep the collar anchored to the sternum. Blend up over the two
+    // neck rings, sharing the top ring with the first skull section.
+    function move(k: number, blend: number) {
+      const n = nodes[k],
+        p = pose!.world(n.p),
+        d = pose!.vector(...n.flow);
+      n.p = n.p.map((a, j) => mix(a, p[j], blend)) as Vec;
+      // The uncombed nodes share the same default down vector.
+      n.flow = n.flow.map((a, j) => mix(a, d[j], blend)) as Vec;
+    }
+    const collar = new Set(trunk[11]);
+    for (const k of affected) move(k, collar.has(k) ? 0.65 : 1);
+    for (const k of trunk[10]) move(k, 0.2);
+    const headBone = bones.find((b) => b.part === "head")!,
+      neckBone = bones.find((b) => b.part === "neck")!;
+    headBone.root = neckBone.tip = pose.world(headBone.root);
+    headBone.tip = pose.world(headBone.tip);
+    headBone.path = [headBone.root, headBone.tip];
+    neckBone.path = [neckBone.root, neckBone.tip];
+  }
   return {
     nodes,
+    bones,
     faces,
     mirror,
-    head: {
-      width: head.width * 0.01,
-      depth: head.depth * 0.01,
-      height: head.length * 0.01,
-      chin: (chin - center) * 0.01,
-      z: front * 0.01,
-    },
+    pose,
+    neutral,
+    head: skull,
     sockets,
     floor: (floor - center) * 0.01,
     top: (crown - center) * 0.01,
@@ -712,6 +988,7 @@ function applyPatterns(body: Body, faces: Chart[], nodes: Node[], mirror: number
   for (const { part, s, keys } of groups.values()) {
     const f = profile(body, part, s),
       { sculpt, groom } = f;
+    if (part === "head" && openShell(body)) continue;
     const base = option(part, f.id);
     const sign = s || 1;
     const factor = f.pile / Math.max(base.pile, 0.01);

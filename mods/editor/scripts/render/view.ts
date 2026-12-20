@@ -19,25 +19,27 @@ export function fitSheet(
   width: number,
   left: number,
   padding = 0,
+  details: number[][][] = [],
 ) {
   const { r, u, v } = axes(camera.yaw, camera.tilt);
   const scale = sheetScale(width, 640);
   let k = scale * 4;
   const head = surface.body?.cage.head;
-  for (const p of surface.vertices) {
-    const depth = (Math.abs(dot(p, v)) + padding) / 8;
-    const x = width * 0.405 * (1 - depth) - left * 0.5 * depth;
-    const y = 234 * (1 - depth) - 5.6 * depth;
-    k = Math.min(
-      k,
-      x / Math.max(0.001, Math.abs(dot(p, r)) + padding),
-      y / Math.max(0.001, Math.abs(dot(p, u)) + padding),
-    );
-  }
-  if (head) {
+  for (const vertices of [surface.vertices, ...details])
+    for (const p of vertices) {
+      const depth = (Math.abs(dot(p, v)) + padding) / 8;
+      const x = width * 0.405 * (1 - depth) - left * 0.5 * depth;
+      const y = 234 * (1 - depth) - 5.6 * depth;
+      k = Math.min(
+        k,
+        x / Math.max(0.001, Math.abs(dot(p, r)) + padding),
+        y / Math.max(0.001, Math.abs(dot(p, u)) + padding),
+      );
+    }
+  if (head && !details.length) {
     const { height, width: w, chin, z } = head;
     const ears = surface.shape.body!.face.ears;
-    const extra = ears === 3 ? 1.89 : 1.37;
+    const extra = ears === 3 || ears === 6 ? 1.93 : 1.37;
     for (const side of [-1, 1]) {
       for (const p of [
         [side * w * 0.68, chin + extra * height, z],

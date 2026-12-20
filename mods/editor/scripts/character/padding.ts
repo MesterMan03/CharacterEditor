@@ -255,6 +255,13 @@ export function foam(g: Builder, b: Body) {
       -0.39 + edge * 0.381,
       -0.76 + 0.66 * depth,
     ]);
+    g.region(
+      y > 0.02 || (eye < 1.12 && z < 1.2)
+        ? "forehead"
+        : z < 1.05 && ax > 0.52
+          ? "cheeks"
+          : "muzzle",
+    );
     indices.push(g.vertex(x, y, z, color, plush));
   }
   for (let i = 0; i < triangles.length; i += 3)

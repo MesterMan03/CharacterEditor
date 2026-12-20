@@ -6,6 +6,7 @@ import {
   bodyTypes,
   textures,
   newBody,
+  replacePart,
   validateBody,
   setStance,
   catalog,
@@ -17,7 +18,12 @@ import { createSwatch } from "../mods/editor/scripts/model/swatch.ts";
 import { tiledLayout } from "../mods/editor/scripts/render/layout.ts";
 import { surfaceOrder, surfaceOrderSteps } from "../mods/editor/scripts/render/population.ts";
 import { stampMask, outlines } from "../mods/editor/scripts/character/pattern.ts";
-import { characterGeometry, pileGeometry, undercoat, undercoatSteps } from "../mods/editor/scripts/character/appearance.ts";
+import {
+  characterGeometry,
+  pileGeometry,
+  undercoat,
+  undercoatSteps,
+} from "../mods/editor/scripts/character/appearance.ts";
 import { packPile } from "../mods/editor/scripts/character/geometry.ts";
 
 function manifold(s: Surface) {
@@ -39,12 +45,12 @@ function manifold(s: Surface) {
 }
 assert.equal(families.length, 0);
 installCollections();
-assert.equal(families.length, 3);
+assert.deepEqual(families, ["fursuit:fursuit"]);
 const heads = catalog.head.length;
 assert.throws(() =>
   installPack("broken", {
-    ...collections.furry,
-    components: [{ ...collections.furry.components[0], guideMap: ["!"] }],
+    ...collections.fursuit,
+    components: [{ ...collections.fursuit.components[0], guideMap: ["!"] }],
   }),
 );
 assert.equal(catalog.head.length, heads);
@@ -53,11 +59,11 @@ for (const f of families) {
     const b = randomBody(f, seed);
     validateBody(b);
     assert.deepEqual(b, randomBody(f, seed));
-    if (seed <= 2) manifold(buildSheet({ ...square(), body: b }));
+    manifold(buildSheet({ ...square(), body: b }));
   }
 }
 for (const stance of ["digitigrade", "plantigrade"] as const) {
-  const b = setStance(newBody("furry:furry"), stance);
+  const b = setStance(newBody("fursuit:fursuit"), stance);
   validateBody(b);
   manifold(buildSheet({ ...square(), body: b, levels: { 122: 3, 391: 4, 816: 3 } }));
 }
@@ -130,6 +136,26 @@ for (const example of bodyTypes.get(family)!.examples!) {
   assert.deepEqual(model.fiber, before);
   for (const _ of model.redoSteps()) {
   }
+  // A fast partial slider update must agree with a full dress on load,
+  // even when hand-combed guides and painted colors share the changed area.
+  for (const pile of [0, 48, 9]) {
+    const current = model.surface.shape.body!;
+    model.shape({
+      body: replacePart(current, "chest", 0, false, { ...current.parts.chest, pile }),
+    });
+  }
+  model.finishShape();
+  for (const _ of other.loadSteps(parseRecipe(JSON.stringify(model.save())))) {
+  }
+  assert.deepEqual(other.surface.axes, model.surface.axes);
+  assert(
+    other.fiber.every((value, i) => value === model.fiber[i]),
+    "Pile slider disagrees with reload",
+  );
+  assert(
+    other.colors.every((value, i) => value === model.colors[i]),
+    "Pile slider changed dye",
+  );
   const old = JSON.stringify(model.save());
   model.fill("Solid");
   const colored = JSON.stringify(model.save());

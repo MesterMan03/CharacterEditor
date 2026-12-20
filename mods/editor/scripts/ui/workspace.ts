@@ -1,3 +1,5 @@
+import { gallery } from "./gallery.ts";
+import { drawBones } from "./proportions.ts";
 import { textures } from "../character/catalog.ts";
 import { stampContour } from "../character/pattern.ts";
 import type { Widgets } from "./widgets.ts";
@@ -32,7 +34,7 @@ function brushCenters(a: Editor, x: number, y: number) {
 }
 
 function mark(w: Widgets, x: number) {
-  // Folded ribbon, echoed by the editable sheet.
+  // Folded ribbon.
   w.paths(
     x - 20,
     13,
@@ -68,6 +70,27 @@ export function drawUI(a: Editor, paint: Painter) {
   const cx = a.left + a.stage / 2,
     compact = width < 990;
   w.start(width, a.scale, a.fit);
+  if (gallery(a, w)) {
+    w.finish();
+    return;
+  }
+  if (!a.body) {
+    // The picker is the whole workspace until a character is ready.
+    box(0, 0, width, 720, "#181621");
+    if (a.dialog) dialog(a, w);
+    if (a.job || a.notice)
+      text(
+        a.job ? a.job.message + "…" : a.notice,
+        width / 2,
+        a.dialog ? 687 : 360,
+        14,
+        accent,
+        false,
+        0.5,
+      );
+    w.finish();
+    return;
+  }
   if (a.hiddenUI) {
     button(width - 111, 13, 94, 32, "Show UI  H", () => a.toggleUI());
     w.finish();
@@ -123,9 +146,9 @@ export function drawUI(a: Editor, paint: Painter) {
     if (hot && !on) tip = { x: rail + 49, y, s: tabs[tab] };
   }
   text(tabs[selected], a.panelX, 84, 24, ink, true);
-  if (a.body || (!a.anatomy && selected !== 3)) {
+  if (a.body) {
     const bx = a.panel - 162;
-    const over = hit(bx, 68, 140, 32, () => a.modal(a.body ? "New character" : "Coat preset"));
+    const over = hit(bx, 68, 140, 32, () => a.modal("New character"));
     box(bx, 68, 140, 32, "#878095", 6, 0, over ? 0.36 : 0.18);
     let label = a.name;
     while (measure(label, 12) > 99) label = label.slice(0, -1);
@@ -166,6 +189,7 @@ export function drawUI(a: Editor, paint: Painter) {
     command(327, 104, "sun", "Lighting", () => a.setTab(3));
   }
 
+  if (a.anatomy && a.section === 4) drawBones(a, w);
   if (a.body && a.anatomy) {
     const x = a.left + 15;
     button(x, 67, 85, 29, "Randomize", () => a.characters.shuffle(), "", 12);
@@ -196,13 +220,7 @@ export function drawUI(a: Editor, paint: Painter) {
         56,
         27,
         name,
-        () => {
-          a.setMeshView(mode);
-          if (!a.body && !mode && a.section > 0) {
-            if (a.anatomy) a.setSection(0);
-            else a.section = 0;
-          }
-        },
+        () => a.setMeshView(mode),
         a.meshView === mode ? "on" : "plain",
       );
     }
@@ -247,21 +265,13 @@ export function drawUI(a: Editor, paint: Painter) {
   }
   if (!a.crowd) {
     const y = 640;
-    const s = lab.surface.shape;
-    // A perfectly edge-on unbent sheet would disappear.
-    const endTilt = !s.closed && s.bend < 24 ? 12 : 0;
     box(cx - 163, y - 18, 326, 36, bar, 10, 0, 0.66);
-    for (const [i, [label, yaw, tilt]] of (a.body
-      ? ([
-          ["Front", 0, 0],
-          ["Side", 90, 0],
-          ["Reset view", 14, 3],
-        ] as const)
-      : ([
-          ["Top", 0, 90],
-          ["End", 0, endTilt],
-          ["Reset view", 23, 43],
-        ] as const)
+    for (const [i, [label, yaw, tilt]] of (
+      [
+        ["Front", 0, 0],
+        ["Side", 90, 0],
+        ["Reset view", 14, 3],
+      ] as const
     ).entries()) {
       button(
         cx - 159 + i * 52,
@@ -320,7 +330,12 @@ export function drawUI(a: Editor, paint: Painter) {
       }
       ring(px, py, r + 1.5, r + 1.5, bar, 2.8);
       ring(px, py, r, r, sx === 1 && sy === 1 ? ink : accent, 1.4);
-      ring(px, py, 1.8, 1.8, ink);
+      const core = (brush.hard ?? 25) * 0.01 * r;
+      if (core > 2.5 && core < r - 1.5) {
+        ring(px, py, core, core, bar, 2.4, 0.56);
+        ring(px, py, core, core, accent, 1, 0.91);
+      }
+      ring(px, py, 1.5, 1.5, ink);
     }
   }
   // Key hints are real mouse targets as well.
@@ -332,16 +347,18 @@ export function drawUI(a: Editor, paint: Painter) {
   };
   key(23, "H", "Hide UI", 94, () => a.toggleUI());
   key(122, "F", "Frame", 93, () => a.frameMesh());
-  if (a.anatomy) key(219, "R", a.body ? "Clear sculpt" : "Reset mesh", 124, () => a.resetShape());
+  if (a.anatomy) key(219, "R", "Clear sculpt", 124, () => a.resetShape());
   else button(213, 678, 120, 28, "Shortcuts", () => a.modal("Shortcuts"), "plain");
   if (!a.crowd) {
     const action =
       a.body && a.anatomy && a.section !== 2
         ? a.section === 0
           ? "Pick part"
-          : a.section === 3
-            ? "Place"
-            : "Orbit"
+          : a.section === 4
+            ? "Shape"
+            : a.section === 3
+              ? "Place"
+              : "Orbit"
         : a.anatomy && a.section === 1
           ? "Section"
           : a.sculpting

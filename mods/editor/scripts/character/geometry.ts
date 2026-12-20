@@ -1,8 +1,15 @@
-import { guides } from "./sculpted.ts";
+import type { FaceRegion } from "@mods/fur";
+import { baseColors, guides, type LayerEdit } from "./sculpted.ts";
 import { rgb, hex, clamp, mix } from "../math.ts";
 import { sub, cross, unit, type Vertex, type Vec } from "../model/sheet.ts";
+export const faceRegion = new WeakMap<Vertex, FaceRegion>();
 export type DetailMesh = { vertices: Vertex[]; indices: number[] };
 export type Frame = (x: number, y: number, z: number) => Vec;
+// Leave integer fabric and packed lens codes compatible with existing files.
+// Fractional codes select hard, reflective and self-lit trim in both passes.
+export const smoked = -5.125,
+  enamel = -4.125,
+  luminous = -5.25;
 export const plush = -2,
   matte = -3,
   metal = -4,
@@ -26,14 +33,24 @@ export function packPile({ vertices, indices }: DetailMesh) {
   const groups = [0, 1].map(() => ({ areas: [] as number[], triangles: [] as number[], area: 0 }));
   const traits = new Uint8Array(vertices.length);
   let words = 0;
+  const needsCurve = (e: LayerEdit) =>
+    e.dye?.length === 32 || (e.groom?.[3] ?? 0) > 0.001 || (e.groom?.[4] ?? 0) > 0.001;
+  const recordSize = (e: LayerEdit) => 9 + (e.dye?.length === 32 ? 32 : 0);
   for (let i = 0; i < vertices.length; i++) {
     const p = vertices[i];
     if (p[4] <= -2097152) traits[i] = 1;
     const edit = guides.get(p);
-    if (!edit || (!edit.groom && (edit.dye?.length ?? 0) <= 1)) continue;
-    const ramp = edit.dye?.length === 32;
-    traits[i] = ramp || (edit.groom?.[3] ?? 0) > 0.05 || (edit.groom?.[4] ?? 0) > 0.12 ? 3 : 2;
-    words += 9 + (ramp ? 32 : 0);
+    if (!edit || (!edit.layers && !edit.groom && (edit.dye?.length ?? 0) <= 1)) continue;
+    traits[i] = needsCurve(edit) ? 3 : 2;
+    words += recordSize(edit);
+    if (edit.layers) {
+      words += 3;
+      for (const layer of Object.values(edit.layers)) {
+        if (!layer) continue;
+        words += recordSize(layer);
+        if (needsCurve(layer)) traits[i] = 3;
+      }
+    }
   }
   for (let i = 0; i < indices.length; i += 3) {
     const trait = Math.max(traits[indices[i]], traits[indices[i + 1]], traits[indices[i + 2]]);
@@ -78,13 +95,28 @@ export function packPile({ vertices, indices }: DetailMesh) {
     if (traits[i] < 2) continue;
     const e = guides.get(p)!;
     data[at + 4] = tail;
-    data[tail++] = p[4];
-    data.set(e.groom ?? [-1, 0, 0, 0, 0, 0, 1], tail);
-    tail += 7;
-    data[tail++] = e.dye?.length === 32 ? 1 : 0;
-    if (e.dye?.length === 32) {
-      data.set(e.dye, tail);
-      tail += 32;
+    // Bit 0 denotes a ramp. Bit 1 adds a table of three optional
+    // layer pointers. A layer record starts with its own solid colour.
+    const save = (v: LayerEdit, value: number, flags: number) => {
+      data[tail++] = value;
+      data.set(v.groom ?? [-1, 0, 0, 0, 0, 0, 1], tail);
+      tail += 7;
+      data[tail++] = flags + (v.dye?.length === 32 ? 1 : 0);
+      if (v.dye?.length === 32) {
+        data.set(v.dye, tail);
+        tail += 32;
+      }
+    };
+    save(e, p[4], e.layers ? 2 : 0);
+    if (e.layers) {
+      const table = tail;
+      tail += 3;
+      for (let k = 1; k <= 3; k++) {
+        const channel = e.layers[k];
+        if (!channel) continue;
+        data[table + k - 1] = tail;
+        save(channel, channel.dye?.[0] ?? baseColors.get(p) ?? p[3], 0);
+      }
     }
   }
   return { data, area, detailed: groups[1].area / area };
@@ -123,6 +155,7 @@ export function builder(mesh: DetailMesh, frame: Frame, reverse = false) {
     flow = comb;
     if (mm) direction(flow);
   }
+  let region: FaceRegion | undefined;
   function vertex(x: number, y: number, z: number, color: string | number, material = plush) {
     const p = frame(x, y, z);
     vertices.push([
@@ -135,6 +168,7 @@ export function builder(mesh: DetailMesh, frame: Frame, reverse = false) {
       0,
       0,
     ]);
+    if (region) faceRegion.set(vertices[vertices.length - 1], region);
     return vertices.length - 1;
   }
   function face(a: number, b: number, c: number) {
@@ -259,7 +293,18 @@ export function builder(mesh: DetailMesh, frame: Frame, reverse = false) {
     }
     if (mm) direction(flow);
   }
-  return { vertex, face, finish, band, ellipsoid, sweep, pile };
+  return {
+    vertex,
+    face,
+    finish,
+    band,
+    ellipsoid,
+    sweep,
+    pile,
+    region: (key?: FaceRegion) => {
+      region = key;
+    },
+  };
 }
 export type Builder = ReturnType<typeof builder>;
 export function append(dest: DetailMesh, src: DetailMesh) {

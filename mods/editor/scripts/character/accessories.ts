@@ -1,11 +1,13 @@
+import { headAnchor, type HeadMesh, locateAnchor } from "./head.ts";
 import { guides } from "./sculpted.ts";
+import { articulation } from "./articulation.ts";
 import { rad } from "../math.ts";
 import { cross, dot, sub, unit, type Surface, type Vec } from "../model/sheet.ts";
 import { trianglePicker } from "../model/picking.ts";
 import type { View } from "../render/view.ts";
 import { models, profile, type Accessory, type Body, type Support } from "./catalog.ts";
-import { blank, builder, place, scaleVec, type DetailMesh } from "./geometry.ts";
-import { chartAt, materialAt } from "./surface.ts";
+import { faceRegion, blank, builder, place, scaleVec, type DetailMesh } from "./geometry.ts";
+import { chartAt, materialAt, mirrorUV } from "./surface.ts";
 import { ornament } from "./ornaments.ts";
 
 type Parts = { head: DetailMesh; paw: DetailMesh };
@@ -47,15 +49,19 @@ function onSurface(s: Surface, parts: Parts, a: Accessory) {
     b = s.shape.body!;
   const mesh = d?.kind === "head" ? parts.head : parts.paw;
   if (d && mesh.indices.length) {
-    if (d.index < mesh.indices.length && d.key === supportKey(b, d.kind, mesh))
+    if (d.section) {
+      const hit = locateAnchor(mesh, d.section, d.index, d.u, d.v);
+      if (hit) return triangle(mesh, hit[0], hit[1], hit[2]);
+    } else if (d.index < mesh.indices.length && d.key === supportKey(b, d.kind, mesh))
       return triangle(mesh, d.index, d.u, d.v);
     if (d.kind === "head") {
       const h = s.body!.cage.head;
-      const target = [
+      const local: Vec = [
         d.position[0] * h.width,
         h.chin + d.position[1] * h.height,
         h.z + d.position[2] * h.depth,
       ];
+      const target = s.body!.cage.pose?.world(local) ?? local;
       let best = Infinity,
         k = 0;
       for (let i = 0; i < mesh.vertices.length; i++) {
@@ -79,24 +85,47 @@ function onSurface(s: Surface, parts: Parts, a: Accessory) {
   };
 }
 export function mount(s: Surface, parts: Parts, a: Accessory) {
-  const { p, n, pile } = onSurface(s, parts, a);
-  const flat = unit(cross([0, 1, 0], n), [1, 0, 0]);
-  const up = unit(cross(n, flat), [0, 0, -1]);
+  const hit = onSurface(s, parts, a),
+    cage = s.body!.cage;
+  const onHead = a.support
+    ? a.support.kind === "head"
+    : cage.faces[chartAt(a.u, a.v)].part === "head";
+  const pose = onHead ? cage.pose : undefined;
+  const { pile } = hit,
+    p = pose ? pose.local(hit.p) : hit.p,
+    n = pose ? pose.undo(...hit.n) : hit.n;
+  const axis: Vec = a.upright ? [0, 0, 1] : n;
+  const flat = unit(cross([0, 1, 0], axis), [1, 0, 0]);
+  const up = unit(cross(axis, flat), [0, 0, -1]);
   const c = Math.cos(a.roll * rad),
     t = Math.sin(a.roll * rad),
     size = a.size * 0.01;
   const right = flat.map((x, i) => x * c + up[i] * t) as Vec;
-  const offset = a.lift * 0.01 + Math.min(pile * 0.00059, size * 0.192);
+  // A fastener compresses the pile. Long locks under a little clip
+  // should not lift it clear of its anchor when the user brushes a tuft.
+  const offset = a.lift * 0.01 + Math.min(pile * 0.00047, size * 0.106);
   const o = p.map((x, i) => x + n[i] * offset) as Vec;
-  return {
+  const orient = articulation(a.yaw ?? 0, a.pitch ?? 0);
+  const local = place(
     o,
-    frame: place(
-      o,
-      scaleVec(right, a.flip ? -size : size),
-      scaleVec(cross(n, right), size),
-      scaleVec(n, size),
-    ),
-  };
+    scaleVec(right, size),
+    scaleVec(cross(axis, right), size),
+    scaleVec(axis, size),
+  );
+  const frame = (x: number, y: number, z: number) =>
+    local(
+      ...orient.vector(
+        x * (a.width ?? 100) * 0.01 * (a.flip ? -1 : 1),
+        y * (a.height ?? 100) * 0.01,
+        z * (a.depth ?? 100) * 0.01,
+      ),
+    );
+  if (pose)
+    return {
+      o: pose.world(o),
+      frame: (x: number, y: number, z: number) => pose.world(frame(x, y, z)),
+    };
+  return { o, frame };
 }
 export function accessories(s: Surface, parts: Parts) {
   const mesh = blank(),
@@ -105,11 +134,40 @@ export function accessories(s: Surface, parts: Parts) {
   let fluffy = false;
   for (const a of s.shape.body!.attachments) {
     const { o, frame } = mount(s, parts, a);
-    const g = builder(mesh, frame, a.flip);
     const model = models.get(a.kind)!;
-    ornament(g, model, a.color);
-    g.finish();
-    fluffy ||= model.shape === "Tuft";
+    for (const mirror of a.pair ? [false, true] : [false]) {
+      let at = frame;
+      if (mirror) {
+        if (!a.support) {
+          // Mirror in the garment charts, not just space. Opposite sleeves
+          // need not have the same size, length, or elbow angle.
+          const [u, v] = mirrorUV(s.body!, a.u, a.v);
+          const other = mount(s, parts, {
+            ...a,
+            u,
+            v,
+            yaw: -(a.yaw ?? 0),
+            roll: -a.roll,
+            flip: !a.flip,
+          });
+          at = other.frame;
+        } else if (a.support.kind === "head" && s.body!.cage.pose) {
+          const pose = s.body!.cage.pose;
+          at = (x, y, z) => pose.reflect(frame(x, y, z));
+        } else
+          at = (x, y, z) => {
+            const p = frame(x, y, z);
+            p[0] *= -1;
+            return p;
+          };
+      }
+      const g = builder(mesh, at, a.flip !== mirror);
+      ornament(g, model, a.color, a);
+      g.finish();
+    }
+    fluffy ||= ["Tuft", "Feelers", "Vaned", "Rod", "Sickle", "Fork", "Branch"].includes(
+      model.shape ?? "",
+    );
     anchors.push(o);
     ends.push(mesh.indices.length);
   }
@@ -132,6 +190,7 @@ export function mountPicker(s: Surface, parts: Parts, v: View, placed?: Placed) 
   });
   return (x: number, y: number, items = false) => {
     const hit = skin.hit(x, y);
+    let feature: ReturnType<typeof faceRegion.get>;
     let depth = hit?.[2] ?? -Infinity;
     let anchor: AttachmentPoint | undefined = hit
       ? { u: hit[0], v: hit[1], support: undefined }
@@ -144,7 +203,10 @@ export function mountPicker(s: Surface, parts: Parts, v: View, placed?: Placed) 
         u = r[4],
         w = r[5],
         p = triangle(m, index, u, w).p;
+      feature =
+        kind === "head" ? faceRegion.get((m as HeadMesh).rest[m.indices[index]]) : undefined;
       const h = s.body!.cage.head;
+      const local = s.body!.cage.pose?.local(p) ?? p;
       // Keep a material coordinate behind the auxiliary mesh as a fallback.
       let best = Infinity,
         near = 0;
@@ -172,9 +234,10 @@ export function mountPicker(s: Surface, parts: Parts, v: View, placed?: Placed) 
           index,
           u,
           v: w,
+          ...(kind === "head" ? headAnchor(m, index, u, w) : undefined),
           position:
             kind === "head"
-              ? [p[0] / h.width, (p[1] - h.chin) / h.height, (p[2] - h.z) / h.depth]
+              ? [local[0] / h.width, (local[1] - h.chin) / h.height, (local[2] - h.z) / h.depth]
               : sub(p, s.vertices[near]),
         },
       };
@@ -187,6 +250,7 @@ export function mountPicker(s: Surface, parts: Parts, v: View, placed?: Placed) 
     }
     return {
       anchor,
+      feature,
       id,
       part: anchor?.support?.kind === "head" ? { part: "head" as const, side: 0 as const } : part,
     };

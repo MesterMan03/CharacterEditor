@@ -1,17 +1,65 @@
 import { trianglePicker } from "../model/picking.ts";
-import type { Vertex } from "../model/sheet.ts";
+import type { Vec, Vertex } from "../model/sheet.ts";
 import type { SuitPanel } from "@mods/fur";
 import { clamp, rgb, smooth, mix } from "../math.ts";
-import { moods, option, type Body } from "./catalog.ts";
+import { moods, openShell, option, type Body } from "./catalog.ts";
 import { type Builder, plush, velvet, matte, tint, packed } from "./geometry.ts";
 import type { Cage } from "./cage.ts";
 
 type Role = SuitPanel["role"];
+// Identify actual cut edges once in the undeformed pattern. Adjacent
+// fabric pieces can duplicate positions to store different colors or combs.
+const seams = new WeakMap<
+  object,
+  { rim: Vec[][]; lip: Vec[]; lower: Set<string>; upper: Set<string> }
+>();
+function boundaries(panels: SuitPanel[]) {
+  const cached = seams.get(panels);
+  if (cached) return cached;
+  const points = (a: number[], i: number): Vec => [a[i * 8], a[i * 8 + 1], a[i * 8 + 2]];
+  const lower = new Set<string>(),
+    upper = new Set<string>(),
+    ear = new Set<string>();
+  for (const p of panels) {
+    const set =
+      p.role === "jaw" ? lower : p.role === "upper" ? upper : p.role === "ear" ? ear : null;
+    if (!set) continue;
+    for (let i = 0; i < p.points.length; i += 8) {
+      const [x, y, z] = points(p.points, i / 8);
+      set.add([x, y, z].join());
+      if (p.mirror) set.add([-x, y, z].join());
+    }
+  }
+  const rim: Vec[][] = [];
+  for (const p of panels) {
+    if (p.role !== "crown" && p.role !== "forehead") continue;
+    const edges = new Map<number, Vec[]>();
+    for (let i = 0; i < p.indices.length; i += 3)
+      for (let k = 0; k < 3; k++) {
+        const a = p.indices[i + k],
+          b = p.indices[i + ((k + 1) % 3)];
+        const key = Math.min(a, b) * 65536 + Math.max(a, b);
+        if (edges.delete(key)) continue;
+        const from = points(p.points, a),
+          to = points(p.points, b);
+        if (ear.has(from.join()) && ear.has(to.join())) edges.set(key, [to, from]);
+      }
+    for (const pair of edges.values()) rim.push(pair);
+  }
+  const lip = Array.from(upper)
+    .filter((k) => lower.has(k))
+    .map((k) => k.split(",").map(Number) as Vec)
+    .sort((a, b) => a[0] - b[0]);
+  const result = { rim, lip, lower, upper };
+  seams.set(panels, result);
+  return result;
+}
 // Panels are fitted in the same frame as a procedural head. Each role is
 // optional. Choosing another style releases just the matching fabric insert.
 export function inserts(b: Body, h: Cage["head"]) {
   const head = option("head", b.parts.head.style);
   const pattern = head.pattern;
+  const seams = pattern ? boundaries(pattern.panels) : undefined;
   const groups = new Map<Role, SuitPanel[]>();
   const scales: number[][] = [];
   const factor = (b.parts.head.pile ?? head.pile) / Math.max(head.pile, 1);
@@ -25,22 +73,28 @@ export function inserts(b: Body, h: Cage["head"]) {
   const kitten = source?.muzzle === 5;
   const changes = source?.muzzle !== undefined && source.muzzle !== f.muzzle;
   const length =
-    (changes ? [1.54, 1.31, 1.48, 1.987, 1.81, 1.46][f.muzzle] - (kitten ? 1.48 : 1.83) : 0) +
+    (changes
+      ? ([1.54, 1.31, 1.48, 1.987, 1.81, 1.46][f.muzzle] ?? (kitten ? 1.48 : 1.83)) -
+        (kitten ? 1.48 : 1.83)
+      : 0) +
     ((f.muzzleDepth ?? 0) * 0.002) / h.depth;
   const width =
-    (changes ? [1.14, 0.897, 1.234, 0.907, 1.02, 0.92][f.muzzle] : 1) +
+    (changes ? ([1.14, 0.897, 1.234, 0.907, 1.02, 0.92][f.muzzle] ?? 1) : 1) +
     ((f.muzzleWidth ?? 0) * 0.002) / h.width;
   function snout(x: number, y: number, z: number): [number, number, number] {
     // A single monotone deformation in pattern space. An edge shared by
     // cheek, bridge, lip and jaw must follow exactly the same transform.
     const side = Math.abs(x);
-    const socket = smooth((-0.13 - y) * 7) * smooth((0.8 - side) * 3.5);
+    // Carry the entire nasal pad together. Fade behind the bridge,
+    // tapering away from the sockets before reaching the eye rim.
     const travel = clamp((z - 0.63) / (kitten ? 0.8 : 1.1));
-    const k = socket * travel;
-    const q = source?.cheeks === f.cheeks ? 0 : [0.092, -0.105, -0.217, 0.133, 0.054][f.cheeks];
+    const k = travel * smooth((z - 0.995) * 4);
+    const depthWeight = clamp((z - 1) / (kitten ? 0.46 : 0.81));
+    const q =
+      source?.cheeks === f.cheeks ? 0 : ([0.092, -0.105, -0.217, 0.133, 0.054][f.cheeks] ?? 0);
     const gather =
-      smooth((side - 0.353) * 1.77) * smooth((-0.04 - y) * 5) * smooth((y + 1.12) * 3.4);
-    const reach = clamp(length, kitten ? -0.54 : -0.77, 1.1);
+      smooth((side - 0.353) * 1.77) * smooth((-0.14 - y) * 5) * smooth((y + 1.12) * 3.4);
+    const reach = clamp(length, kitten ? -0.31 : -0.55, 0.81);
     const nose =
       source?.nose === f.nose
         ? 0
@@ -56,7 +110,7 @@ export function inserts(b: Body, h: Cage["head"]) {
         corner * smooth((side - 0.12) * 3.9) * smooth((-0.25 - y) * 4) * smooth((z - 0.55) * 3) +
         nose * (y + center) * (f.nose === 1 ? -0.101 : 0.045),
       z +
-        k * reach +
+        depthWeight * reach +
         (((f.cheekDepth ?? 0) * 0.002) / h.depth - q * 0.41) * gather * smooth((z + 0.4) * 1.16) +
         (f.nose === 1 ? nose * 0.048 : 0),
     ];
@@ -68,9 +122,15 @@ export function inserts(b: Body, h: Cage["head"]) {
     }
     const styles = pattern.styles;
     for (const p of pattern.panels) {
+      if (openShell(b) && ["forehead", "temple", "crown"].includes(p.role)) continue;
       const key = p.role === "ear" ? "ears" : p.role === "brow" ? "brows" : null;
       if (key && styles[key] !== undefined && b.face[key] !== styles[key]) continue;
 
+      if (f.muzzle >= 6 && ["upper", "bridge", "jaw", "lining", "tongue", "nose"].includes(p.role))
+        continue;
+      if ((f.cheeks >= 5 || (f.cheeks === 2 && openShell(b)) || f.visor) && p.role === "cheek")
+        continue;
+      if (f.nose >= 3 && p.role === "nose") continue;
       if (p.role === "tongue" && (!open || mouth === 4)) continue;
       if (!groups.has(p.role)) groups.set(p.role, []);
       groups.get(p.role)!.push(p);
@@ -95,6 +155,57 @@ export function inserts(b: Body, h: Cage["head"]) {
     const depth = seat.hit(x, y)?.[2];
     if (depth !== undefined) return depth + 0.02;
   }
+  const pivot = (x: number, z: number) =>
+    smooth((z - 0.976) * 2.1) * smooth((0.51 - Math.abs(x)) * 6);
+  function closeMouth(g: Builder) {
+    if (!seams || groups.has("lining") || !open || seams.lip.length < 8) return;
+    const top: number[] = [],
+      bottom: number[] = [];
+    for (const pt of seams.lip) {
+      const [x, y, z] = pt.map((v) => v * 0.001);
+      const [u, v, w] = snout(x, y, z);
+      top.push(g.vertex(u, v, w, "#351821", matte));
+      bottom.push(g.vertex(u, v - angle * pivot(x, z), w, "#451b26", matte));
+    }
+    g.band(top, bottom, false);
+  }
+  function capEar(g: Builder) {
+    if (!seams || seams.rim.length < 5) return false;
+    const center: Vec = [0, 0, 0];
+    for (const pair of seams.rim)
+      for (const p of pair)
+        for (let j = 0; j < 3; j++) center[j] += (p[j] * 0.0005) / seams.rim.length;
+    const vertices = new Map<string, number>();
+    g.pile(12, [0.6, -0.45, -1]);
+    const vertex = (p: Vec) => {
+      const key = p.join();
+      let i = vertices.get(key);
+      if (i === undefined) {
+        i = g.vertex(...p, b.colors[0], plush);
+        vertices.set(key, i);
+      }
+      return i;
+    };
+    const ring = (p: Vec, t: number): Vec => [
+      mix(0.001 * p[0], center[0], t) + 0.137 * t * (2 - t),
+      mix(0.001 * p[1], center[1], t) + 0.136 * t * (2 - t),
+      mix(0.001 * p[2], center[2], t),
+    ];
+    for (const [a, b] of seams.rim) {
+      let l = vertex(ring(a, 0)),
+        r = vertex(ring(b, 0));
+      for (let j = 1; j <= 6; j++) {
+        const u = vertex(ring(a, j / 6)),
+          v = vertex(ring(b, j / 6));
+        g.face(l, r, u);
+        if (u !== v) g.face(u, r, v);
+        l = u;
+        r = v;
+      }
+    }
+    g.pile(0);
+    return true;
+  }
   function sew(g: Builder, role: Role, side = 1) {
     const list = groups.get(role);
     if (!list) return false;
@@ -109,18 +220,22 @@ export function inserts(b: Body, h: Cage["head"]) {
         let x = a[i] * 0.001,
           z = a[i + 2] * 0.001;
         let y = a[i + 1] * 0.001;
-        if (role !== "lens" && role !== "brow" && role !== "ear") {
-          const pivot = smooth((z - 0.84) * 1.6) * smooth((0.51 - Math.abs(x)) * 6);
+        if (role !== "brow" && role !== "ear") {
+          const weight = pivot(x, z);
           const hinge =
             role === "tongue"
               ? 0.8
               : role === "jaw"
                 ? 1
                 : role === "lining"
-                  ? smooth((-y - 0.53) * 6)
+                  ? seams?.lower.has([a[i], a[i + 1], a[i + 2]].join())
+                    ? 1
+                    : seams?.upper.has([a[i], a[i + 1], a[i + 2]].join())
+                      ? 0
+                      : smooth((-y - 0.53) * 6)
                   : 0;
           [x, y, z] = snout(x, y, z);
-          y -= angle * pivot * hinge;
+          y -= angle * weight * hinge;
         }
         if (role === "brow") {
           const baseline = moods[pattern?.styles.expression ?? 0];
@@ -179,7 +294,15 @@ export function inserts(b: Body, h: Cage["head"]) {
     }
     return true;
   }
-  return { sew, snout, browSeat, has: (role: Role) => groups.has(role), styles: pattern?.styles };
+  return {
+    capEar,
+    closeMouth,
+    sew,
+    snout,
+    browSeat,
+    has: (role: Role) => groups.has(role),
+    styles: pattern?.styles,
+  };
 }
 export type Inserts = ReturnType<typeof inserts>;
 

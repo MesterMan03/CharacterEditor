@@ -1,6 +1,7 @@
 import type { Painter } from "./paint.ts";
 import type { Editor } from "../editor/Editor.ts";
 import { measure, ink, mute, accent, mint, bar, control, edge } from "./paint.ts";
+import { radiusAt, radiusLabel, radiusStep, radiusSteps } from "../model/brush.ts";
 import { clamp } from "../math.ts";
 
 export function widgets(a: Editor, paint: Painter) {
@@ -162,7 +163,46 @@ export function widgets(a: Editor, paint: Painter) {
     box(x + w - 119, y + 6, 32, 18, value, 3);
     text(value.toUpperCase(), x + w - 47, y + 15, 12, ink, false, 0.5);
   }
-  return { ...paint, hit, bounds, button, check, grid, slider, wrap, color };
+  function radius(x: number, y: number, width: number, b: { size: number }) {
+    slider(
+      x,
+      y,
+      width,
+      "Radius",
+      radiusStep(b.size),
+      0,
+      radiusSteps,
+      (v) => (b.size = radiusAt(v)),
+      "",
+      false,
+      radiusLabel(b.size),
+    );
+  }
+  function falloffControl(x: number, y: number, width: number, b: { hard?: number }) {
+    slider(x, y, width, "Inner radius", b.hard ?? 25, 0, 100, (v) => (b.hard = v));
+    return (
+      wrap(
+        "Full strength inside the inner ring. The outer edge fades to zero.",
+        x,
+        y + 39,
+        width - 4,
+        11.5,
+      ) + 3
+    );
+  }
+  return {
+    ...paint,
+    radius,
+    falloffControl,
+    hit,
+    bounds,
+    button,
+    check,
+    grid,
+    slider,
+    wrap,
+    color,
+  };
 }
 
 export type Widgets = ReturnType<typeof widgets>;

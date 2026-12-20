@@ -1,5 +1,5 @@
 import type { Editor } from "../editor/Editor.ts";
-import { channels, markings, textures, type Colors } from "../character/catalog.ts";
+import { channels, markings, textures, regions, type Colors } from "../character/catalog.ts";
 import { outlines } from "../character/pattern.ts";
 import { layerNames } from "../model/recipe.ts";
 import type { Widgets } from "./widgets.ts";
@@ -38,6 +38,21 @@ export function colorPages(a: Editor, w: Widgets) {
     y += 32;
   }
   if (c.coatPage === 1) {
+    if (p.faceMask) {
+      button(
+        x,
+        y,
+        width,
+        28,
+        (p.faceMask === "head" ? "Head" : regions[p.faceMask]) + " only · Clear mask ×",
+        () => {
+          delete p.faceMask;
+          delete p.faceSide;
+        },
+        "on",
+      );
+      y += 34;
+    }
     title("Brush mask", p.pattern ? textures.get(p.pattern)?.name : "Round");
     if (masks.length) {
       const cols = width >= 286 ? 5 : 4;
@@ -84,7 +99,7 @@ export function colorPages(a: Editor, w: Widgets) {
     y += 34;
     color(x, y, width, "Pigment", p.pigment, (v) => (p.pigment = v));
     y += 36;
-    slider(x, y, width, "Radius", b.size, 1, 45, (v) => (b.size = v), " cm");
+    w.radius(x, y, width, b);
     y += 30;
     slider(x, y, width, "Angle", p.angle ?? 0, -180, 180, (v) => (p.angle = v), "°");
     y += 30;
@@ -138,6 +153,69 @@ export function colorPages(a: Editor, w: Widgets) {
       c.edit({ marking: i, texture: undefined }),
     );
     y += 11;
+    if (!body.texture) {
+      const f = body.markingFit ?? {};
+      const change = (patch: typeof f) => c.edit({ markingFit: { ...f, ...patch } });
+      if (body.marking >= 9) {
+        slider(
+          x,
+          y,
+          width,
+          "Bib width",
+          f.bib ?? 100,
+          0,
+          180,
+          (v) => change({ bib: v }),
+          "%",
+          true,
+        );
+        y += 30;
+        slider(
+          x,
+          y,
+          width,
+          "Sock height",
+          f.socks ?? (body.marking === 10 ? 52 : body.marking === 11 ? 44 : 0),
+          0,
+          100,
+          (v) => change({ socks: v }),
+          "%",
+          true,
+        );
+        y += 30;
+      }
+      if (
+        [11, 12, 15, 17, 18, 19, 20, 21, 22, 23, 25].includes(body.marking) ||
+        ["rings", "bands", "folds"].includes(f.tail ?? "")
+      ) {
+        slider(
+          x,
+          y,
+          width,
+          "Pattern size",
+          f.scale ?? 100,
+          45,
+          210,
+          (v) => change({ scale: v }),
+          "%",
+          true,
+        );
+        y += 30;
+      }
+      const tails = ["match", "solid", "tip", "bands", "rings", "dip", "folds", "brush"] as const;
+      title("Tail pattern");
+      y += grid(
+        x,
+        y,
+        width,
+        26,
+        ["Match", "Solid", "Tip", "Bands", "Rings", "Dip", "Folds", "Brush"],
+        3,
+        tails.indexOf(f.tail ?? "match"),
+        (i) => change({ tail: tails[i] }),
+      );
+      y += 9;
+    }
     const fabrics = Array.from(textures.values()).filter((t) => t.kind === "coat");
     if (fabrics.length) {
       title("Fabric", "Replaces base markings");
