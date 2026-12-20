@@ -1,10 +1,11 @@
+import { bindRig } from "./rig.ts";
 import { installCollections } from "./library.ts";
 import { characterGeometry, pileGeometry } from "../mods/editor/scripts/character/appearance.ts";
 import { packPile } from "../mods/editor/scripts/character/geometry.ts";
 import { bakeSurface } from "../mods/editor/scripts/render/bakeSurface.ts";
 import { rgb } from "../mods/editor/scripts/math.ts";
 import { mkdir } from "node:fs/promises";
-import { dirname } from "node:path";
+import { basename, dirname } from "node:path";
 import { createSwatch } from "../mods/editor/scripts/model/swatch.ts";
 import { surfaceOrder } from "../mods/editor/scripts/render/population.ts";
 import { tiledLayout } from "../mods/editor/scripts/render/layout.ts";
@@ -48,7 +49,9 @@ export async function bake(source: string, base: string, descriptor: string) {
           },
         }),
     ...(shape.body ? { character: true } : {}),
-    ...(pile ? { pile: { area: pile.area, detailed:pile.detailed, words: pile.data.length } } : {}),
+    ...(pile
+      ? { pile: { area: pile.area, detailed: pile.detailed, words: pile.data.length } }
+      : {}),
     count: layout.order.length,
     material: {
       lengthMm,
@@ -66,6 +69,26 @@ export async function bake(source: string, base: string, descriptor: string) {
   };
   await mkdir(dirname(base), { recursive: true });
   await mkdir(dirname(descriptor), { recursive: true });
+  if (shape.body && stream) {
+    const rig = bindRig(model, { vertices, indices }, stream, pile);
+    const stem = descriptor.replace(/\.json$/i, "") + ".rig";
+    const source = JSON.stringify(rig);
+    const imports: string[] = [],
+      names: string[] = [];
+    // The VM limits individual modules to 4 MiB. Keep binary data out
+    // of the entry point, including for large custom heads.
+    for (let i = 0; i < source.length; i += 2500000) {
+      const name = "chunk" + names.length,
+        file = stem + "." + names.length + ".json";
+      await Bun.write(file, JSON.stringify({ data: source.slice(i, i + 2500000) }));
+      imports.push("import " + name + " from " + JSON.stringify("./" + basename(file)) + ";");
+      names.push(name + ".data");
+    }
+    await Bun.write(
+      stem + ".ts",
+      imports.join("\n") + "\nexport default JSON.parse([" + names.join(",") + "].join(''));\n",
+    );
+  }
   if (pile) await Bun.write(base + ".pile.bin", new Uint8Array(pile.data.buffer));
   if (surface) {
     await Bun.write(base + ".surface.bin", new Uint8Array(surface.buffer));

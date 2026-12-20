@@ -105,7 +105,7 @@ const heads = new WeakMap<
     pawKey: string;
     mesh?: DetailMesh;
     head: DetailMesh;
-    paw: DetailMesh;
+    paw: ReturnType<typeof paws>;
   }
 >();
 export function detailParts(lab: Swatch) {
@@ -133,6 +133,9 @@ export function detailParts(lab: Swatch) {
   const pawKey = JSON.stringify([
     b.family,
     sockets,
+    ...(["handL", "handR", "footL", "footR"] as const).map(
+      (key) => cage.frames.get(key)?.at(-1)?.matrix,
+    ),
     parts.armL.pitch,
     parts.armR.pitch,
     parts.forearmL.pitch,

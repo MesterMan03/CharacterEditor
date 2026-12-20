@@ -1,5 +1,5 @@
 import { parseRecipe } from "../model/recipe.ts";
-import { beginProportion } from "../ui/proportions.ts";
+import { beginProportion, nearestSection } from "../ui/proportions.ts";
 import { changeFit, faceFit } from "../character/fit.ts";
 import type { BodyPreset, FaceRegion, FaceFit } from "@mods/fur";
 import {
@@ -45,6 +45,7 @@ export class Characters {
   facePage = 0;
   faceStyles = false;
   shapePage = 0;
+  sectionIndex = 0;
   poseSide: Side = 1;
   accessoryGroup = 0;
   finger = 0;
@@ -79,6 +80,7 @@ export class Characters {
     this.linkFace = true;
     this.facePage = 0;
     this.faceStyles = false;
+    this.sectionIndex = 0;
     this.shapePage = this.finger = this.accessoryGroup = 0;
     this.item = -1;
     this.part = "chest";
@@ -248,9 +250,10 @@ export class Characters {
     }
     if (!extras) {
       if (!result.part) return false;
-      this.shapePage = 0;
       this.part = result.part.part;
       this.side = result.part.side || 1;
+      if (a.section !== 4 || this.shapePage !== 2) this.shapePage = 0;
+      this.sectionIndex = this.shapePage === 2 ? nearestSection(a, x, y) : 0;
       a.scroll = 0;
       this.group = 0;
       a.dirty = true;
@@ -298,6 +301,41 @@ export class Characters {
     if (yaw !== undefined) c.yaw = (yaw + 360) % 360;
     if (tilt !== undefined) c.tilt = clamp(tilt, -90, 90);
     const basis = axes(c.yaw, c.tilt);
+    const cage = a.model.surface.body!.cage;
+    if (this.suit && cage.frames.has("head")) {
+      let xmin = Infinity,
+        xmax = -Infinity,
+        ymin = Infinity,
+        ymax = -Infinity;
+      const include = (p: number[]) => {
+        const x = dot(p, basis.r),
+          y = dot(p, basis.u);
+        xmin = Math.min(xmin, x);
+        xmax = Math.max(xmax, x);
+        ymin = Math.min(ymin, y);
+        ymax = Math.max(ymax, y);
+      };
+      for (const v of detailParts(a.model).head.vertices) include(v);
+      const { pins, mesh } = placedItems(a.model);
+      for (const [j, pin] of pins.entries()) {
+        if (!pin.slot.support || pin.slot.support.kind === "paws") continue;
+        for (let i = pin.start; i < (pins[j + 1]?.start ?? mesh.vertices.length); i++)
+          include(mesh.vertices[i]);
+      }
+      const unit = Math.min(a.stage * 0.68, 640 * 0.76);
+      if (!keep)
+        c.zoom = clamp(
+          Math.min((a.stage * 0.842) / (xmax - xmin + 0.105), 479 / (ymax - ymin + 0.11)) / unit,
+          0.01,
+          7,
+        );
+      const k = c.zoom * unit;
+      c.x = clamp((-k * (xmin + xmax) * 0.5) / a.stage, -3, 3);
+      c.y = clamp(0.01 + (k * (ymin + ymax) * 0.5) / 640, -3, 3);
+      this.portrait = true;
+      a.dirty = true;
+      return;
+    }
     const bottom = h.chin - h.height * 0.223;
     let top = h.chin + h.height,
       span = h.width * 1.12;

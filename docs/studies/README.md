@@ -84,4 +84,4 @@ Each render run prints a fresh output directory. Convert the PNGs there to WebP 
 
 ## Limits
 
-The construction bones edit the current shape and pose. They do not export an animated skeleton or provide inverse kinematics. Accessories remain rigid. Large changes can put fingers through a cheek, hide eyes under a brow or overlap two accessories. Check the sides and back after changing a pose. The gallery demonstrates a range of editable studies, and does not guarantee a one-to-one match for every costume.
+The [fitted rig](../rig.md) sets the rest pose for game animation. The editor has no animation timeline. Accessories stay attached at their pins. Large changes can put fingers through a cheek, hide eyes under a brow or overlap two accessories. Check the sides and back after changing a pose. The gallery demonstrates a range of editable studies, and does not guarantee a one-to-one match for every costume.

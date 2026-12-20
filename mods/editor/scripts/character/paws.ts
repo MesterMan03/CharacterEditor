@@ -1,3 +1,4 @@
+import { linkRotation } from "./chain.ts";
 import { articulation, rotateNap, palmTurn, handRotation } from "./articulation.ts";
 import { endColor } from "./coat.ts";
 import { fingers, toes as frontToes } from "./digits.ts";
@@ -377,7 +378,7 @@ function template(s: Surface): Paws {
   return { mesh, groups };
 }
 
-// Moving a shoulder or changing leg length only translates these meshes.
+// A distal link resizes and rotates its attached digits around their socket.
 // Build each last at the origin so successive drags cannot accumulate drift.
 const templates = new WeakMap<object, { key: string; value: Paws }>();
 export function paws(s: Surface) {
@@ -409,7 +410,7 @@ export function paws(s: Surface) {
       : palmTurn(profile(b, "hand", index ? -1 : 1));
     const arm = index ? p.armR : p.armL,
       elbow = index ? p.forearmR : p.forearmL;
-    const frame = foot
+    const rest = foot
       ? turn
         ? articulation(index ? -turn : turn, 0)
         : undefined
@@ -420,21 +421,33 @@ export function paws(s: Surface) {
           elbow.turn ?? 0,
           arm.pitch ?? 0,
         );
+    const extra = linkRotation(
+      s.body!.cage.frames.get(foot ? (index ? "footR" : "footL") : index ? "handR" : "handL"),
+    );
+    const frame =
+      extra && rest
+        ? { vector: (x: number, y: number, z: number) => extra.vector(...rest.vector(x, y, z)) }
+        : (extra ?? rest);
+    const place = (v: number[], i: number, normal = false) => {
+      const local: Vec = [v[i], v[i + 1], v[i + 2]];
+      const r = rest ? rest.vector(...local) : local;
+      return extra ? extra.scale(r, normal) : r;
+    };
     for (let i = start; i < end; i++) {
       const v = mesh.vertices[i];
       if (frame) {
-        const [x, y, z] = frame.vector(v[0], v[1], v[2]);
+        const [x, y, z] = place(v, 0);
         result.vertices.push([
           x + q[0],
           y + q[1],
           z + q[2],
           v[3],
           rotateNap(v[4], frame),
-          ...frame.vector(v[5], v[6], v[7]),
+          ...place(v, 5, true),
         ]);
       } else
         result.vertices.push([v[0] + q[0], v[1] + q[1], v[2] + q[2], v[3], v[4], v[5], v[6], v[7]]);
     }
   }
-  return result;
+  return { ...result, groups };
 }

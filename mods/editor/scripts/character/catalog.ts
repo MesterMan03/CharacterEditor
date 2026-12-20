@@ -1,3 +1,4 @@
+import { validLinks, type LinkEdit } from "./links.ts";
 import { hex, rgb } from "../math.ts";
 import type {
   BodyBase,
@@ -334,7 +335,7 @@ export const markings = [
 ] as const;
 export const channels = ["Coat", "Bib", "Points", "Accent", "Pads"] as const;
 export type Colors = [string, string, string, string, string];
-export type Selection = BodySelection;
+export type Selection = BodySelection & { links?: LinkEdit[] };
 export const minDimension = 0.55,
   maxDimension = 1.65;
 export const dimensionRange = (v: number) =>
@@ -494,6 +495,7 @@ export function validateBody(b: Body) {
     const a = b.parts[k];
     const d = option(partOf(k), a?.style);
     check(d);
+    if (a.links !== undefined) check(validLinks(partOf(k), a.links));
     for (const field of ["width", "length", "depth"] as const) {
       const v = a[field];
       if (v !== undefined)

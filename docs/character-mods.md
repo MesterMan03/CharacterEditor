@@ -48,7 +48,7 @@ A mask uses a rectangular grid of hexadecimal opacity values, with 0 transparent
 
 A body type can provide a `starter` and an array of `examples`. The examples can reference a square portrait asset and a serialized character project. A supplied project is checked against the selected family and goes through the normal project loader. It may include brush strokes, pose changes and surface pins. The gallery does not add geometry. The compact examples without project data still work.
 
-- **Build.** A socket can override width, depth and length. Fullness uses `volume`, with `peak` along the segment. Angle, pitch, turn, tail swing and drape determine the cage and the frames of attached parts. The bones represent the static construction hierarchy. They do not provide animation weights.
+- **Build.** A socket can override width, depth and length. Fullness uses `volume`, with `peak` along the segment. Angle, pitch, turn, tail swing and drape determine the cage and the frames of attached parts. Optional `links` shape individual sections from root to tip. The baker uses the fitted chains to generate a skeleton, skin weights and physics joints.
 - **Paws.** A digit cut can override digit count, spread, pads, pad color, claws and tip contrast. The thumb is separate. Finger curl is in the range 0–1.6. A digit can override length (65–155 percent) and add a local curl offset. The independent settings follow the digit when the wrist turns.
 - **Face.** The shared values are in `face.fit`. Paired features may have partial overrides in `face.left` and `face.right`. Dimensions use percent, offsets use millimetres and rotations use degrees. A transformation preserves the original section IDs. The jaw follows the muzzle, and the tongue follows the jaw. Changing a cut can select a different section.
 - **Groom.** Short and bare bases retain independent regional lengths. The scalp and orbital support limit the raised foam under the cheeks and fringe. Brush data stays on top of that fitted cloth. Each saved guide may include sparse layer overrides, so unedited fibers inherit their shared data. Keep the matching version of `mods/fur` with baked projects that use these overrides.
@@ -66,7 +66,11 @@ bun native/bake.ts character.json mods/game/assets/actor mods/game/scripts/actor
 
 Ship the resulting descriptor, mesh, anchors, order, dye, roots and any pile buffer. Give the actor a mesh renderer using `game://actor.mesh.json` and `fur://shaders/character.wgsl`, enable `castShadows`, call `attachBakedCoat(entity, "game://actor", descriptor)`, and update it with projected scale each frame. Destroy the handle when the actor leaves. See `native/game.ts` and `native/standalone.ts` for a complete smoke-test consumer.
 
+For animation or ragdolls, include the matching `actor.rig.ts` and numbered JSON files beside the descriptor. Follow the [game integration guide](rig.md).
+
 ## Verification
+
+- `bun native/chain-check.ts` checks joint containment, the baked hierarchy, limits, sectional edits, facial mapping, undo and replay.
 
 - `bun native/studies-check.ts` loads all fourteen shipped projects. It checks mesh indices, attachment bookmarks, undo, guide buffers and serialization.
 - `bun native/pose-check.ts` and `bun native/proportion-check.ts` cover tilted heads, linked sides, mesh continuity, pose changes and base coats.

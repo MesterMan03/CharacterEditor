@@ -119,6 +119,39 @@ Engine.on("tick", () => {
       c.profile.length === start.length && c.profile.width === start.width,
       "Handle history split",
     );
+    frame();
+    const h0 = handles(editor).find((h) => h.selected)!;
+    click(h0.mid[0], h0.mid[1]);
+    frame();
+    check(c.shapePage === 2, "Section selection");
+    const selected = handles(editor).find((h) => h.selected)!;
+    const dial = selected.dials[0];
+    const initial = JSON.stringify(lab.save());
+    const geometry = lab.surface.vertices;
+    // Grab the painted arc outside of the center knob.
+    drag(
+      selected.mid[0] + selected.ring * Math.cos(dial.theta + 0.3),
+      selected.mid[1] + selected.ring * Math.sin(dial.theta + 0.3),
+      -Math.sin(dial.theta) * 38,
+      Math.cos(dial.theta) * 38,
+    );
+    check(
+      lab.surface.vertices.some((p, i) => Math.abs(p[2] - geometry[i][2]) > 0.01),
+      "Section changed only the guide",
+    );
+    check(
+      c.selection.links?.[c.sectionIndex]?.bend && lab.strokeCount === 1,
+      "Section dial failed",
+    );
+    check(editor.body!.parts.armR.links?.[c.sectionIndex]?.bend, "Mirrored bend missing");
+    editor.undo();
+    check(JSON.stringify(lab.save()) === initial, "Undo failed to restore chain");
+    frame();
+    const grab = handles(editor).find((h) => h.selected)!;
+    drag(grab.mid[0], grab.mid[1], -12, 3);
+    check(c.selection.links?.[c.sectionIndex]?.sway, "Direct grab did not bend the link");
+    editor.undo();
+    check(JSON.stringify(lab.save()) === initial, "Undo failed to restore grab");
   } else if (step === 3) {
     frame();
     const c = editor.characters;

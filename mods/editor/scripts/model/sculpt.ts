@@ -1,3 +1,4 @@
+import { offsetFrame } from "../character/surface.ts";
 import { falloff } from "./brush.ts";
 import { splitSection, headMesh, edge, type HeadMesh } from "../character/head.ts";
 import { maxSplits, noRelief, type HeadEdits } from "../character/sculpted.ts";
@@ -338,11 +339,12 @@ export function startSculpt(initial: Surface, view: View, brush: Sculpt, x: numb
           ((p[3] - 0.5) * (shape.closed ? 360 : shape.bend) - shape.twist * (p[4] - 0.5)) * rad;
         const cs = Math.cos(angle),
           sn = Math.sin(angle);
-        const pose = base.body?.cage.pose;
-        const change =
-          pose && base.body!.cage.faces[base.body!.net.owners[k]].part === "head"
-            ? pose.undo(delta[0], delta[1], delta[2])
-            : [delta[0] * cs - delta[1] * sn, delta[0] * sn + delta[1] * cs, delta[2]];
+        const pose =
+          base.body &&
+          offsetFrame(base.body.cage, base.body.net.owners[k], base.body.net.positions[k]);
+        const change = pose
+          ? pose.undo(delta[0], delta[1], delta[2])
+          : [delta[0] * cs - delta[1] * sn, delta[0] * sn + delta[1] * cs, delta[2]];
         const mirror = base.body
           ? base.body.net.mirror[k]
           : base.lookup.get(latticeId((1 - p[3]) * columns, p[4] * rows));

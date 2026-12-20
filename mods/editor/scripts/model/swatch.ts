@@ -133,6 +133,7 @@ export function createSwatch(id = 0, layout: TiledLayout, initialize = true) {
             a.depth === c.depth &&
             a.volume === c.volume &&
             a.peak === c.peak &&
+            a.links === c.links &&
             a.pitch === c.pitch &&
             a.turn === c.turn &&
             a.angle === c.angle &&

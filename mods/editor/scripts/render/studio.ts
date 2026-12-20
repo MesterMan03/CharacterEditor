@@ -6,7 +6,13 @@ import type { Swatch } from "../model/swatch.ts";
 import { axes, rad, rgb } from "../math.ts";
 import { pointLight, studioRig } from "./frame.ts";
 import type { View } from "./view.ts";
-import { detailParts, undercoat, undercoatSteps, placedItems, pileGeometry } from "../character/appearance.ts";
+import {
+  detailParts,
+  undercoat,
+  undercoatSteps,
+  placedItems,
+  pileGeometry,
+} from "../character/appearance.ts";
 
 type V3 = [number, number, number];
 const color = (s: string) => rgb(s).map((v) => v / 255) as V3;
@@ -140,7 +146,7 @@ export function studio(lab: Swatch, gpu: ReturnType<typeof allocateCoat>) {
           lastParts?.head === parts.head &&
           lastParts.paw.indices === parts.paw.indices
         ) {
-          // Each paw is a rigid translation of its cached template. Neither
+          // Each paw is a rigid transform of its cached template. Neither
           // triangle areas nor the strand distribution can change here.
           const data = lastPile.data;
           let at = (lastPile.detailed ? 98304 : 49152) + parts.head.vertices.length * 8;
@@ -148,6 +154,10 @@ export function studio(lab: Swatch, gpu: ReturnType<typeof allocateCoat>) {
             data[at] = p[0];
             data[at + 1] = p[1];
             data[at + 2] = p[2];
+            data[at + 4] = p[4];
+            data[at + 5] = p[5];
+            data[at + 6] = p[6];
+            data[at + 7] = p[7];
             at += 8;
           }
         } else if (preparedPile?.surface === lab.surface) lastPile = preparedPile.pile;

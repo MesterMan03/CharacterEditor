@@ -56,6 +56,7 @@ export function clearProportions(body: Body, part?: Part, side: Side = 0, link =
       "width",
       "depth",
       "length",
+      "links",
       "volume",
       "peak",
       "angle",

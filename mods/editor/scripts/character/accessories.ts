@@ -131,17 +131,20 @@ export function accessories(s: Surface, parts: Parts) {
   const mesh = blank(),
     ends: number[] = [];
   const anchors: Vec[] = [];
+  const pins: { start: number; point: Vec; slot: AttachmentPoint }[] = [];
   let fluffy = false;
   for (const a of s.shape.body!.attachments) {
     const { o, frame } = mount(s, parts, a);
     const model = models.get(a.kind)!;
     for (const mirror of a.pair ? [false, true] : [false]) {
-      let at = frame;
+      let at = frame,
+        slot: AttachmentPoint = a;
       if (mirror) {
         if (!a.support) {
           // Mirror in the garment charts, not just space. Opposite sleeves
           // need not have the same size, length, or elbow angle.
           const [u, v] = mirrorUV(s.body!, a.u, a.v);
+          slot = { u, v };
           const other = mount(s, parts, {
             ...a,
             u,
@@ -161,6 +164,7 @@ export function accessories(s: Surface, parts: Parts) {
             return p;
           };
       }
+      pins.push({ start: mesh.vertices.length, point: at(0, 0, 0), slot });
       const g = builder(mesh, at, a.flip !== mirror);
       ornament(g, model, a.color, a);
       g.finish();
@@ -171,7 +175,7 @@ export function accessories(s: Surface, parts: Parts) {
     anchors.push(o);
     ends.push(mesh.indices.length);
   }
-  return { mesh, ends, anchors, fluffy };
+  return { mesh, ends, anchors, fluffy, pins };
 }
 export type Placed = ReturnType<typeof accessories>;
 

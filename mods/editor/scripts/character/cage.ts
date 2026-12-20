@@ -1,6 +1,7 @@
 // Loft compatible section loops and extrude real openings in the shoulder,
 // pelvis and back. There are no intersecting limb shells or hidden end caps.
 // All variants use the same face order, including the flush tail socket.
+import { shapeChains, type Rings } from "./chain.ts";
 import { articulation, neckJoint, palmTurn } from "./articulation.ts";
 import { clamp, mix, rad } from "../math.ts";
 import {
@@ -177,15 +178,19 @@ export function buildCage(body: Body) {
     }
   }
   const bones: Bone[] = [];
+  const rings: Rings = {};
+  function track(part: Part, side: Side, t: number, keys: number[]) {
+    (rings[socket(part, side)] ??= []).push({ keys, t });
+  }
   const joint = (x: number, y: number, z = 0): Vec => [x * 0.01, (y - center) * 0.01, z * 0.01];
-  function bone(part: Part, side: Side, root: Vec, tip: Vec, parent?: Part, middle: Vec[] = []) {
+  function bone(part: Part, side: Side, root: Vec, tip: Vec, parent?: Part) {
     bones.push({
       id: socket(part, side),
       part,
       side,
       root,
       tip,
-      path: [root, ...middle, tip],
+      path: [root, tip],
       ...(parent ? { parent: socket(parent, side) } : {}),
     });
   }
@@ -267,6 +272,7 @@ export function buildCage(body: Body) {
           (k <= 2 && (i === 7 || i === 8)) ||
           ((k === 7 || k === 8) && ((i >= 2 && i < 6) || (i >= 10 && i < 14))),
       );
+    track(part, 0, t, ring);
     trunk.push(ring);
     prevPart = part;
     prevT = t;
@@ -377,6 +383,7 @@ export function buildCage(body: Body) {
     );
   }
   const top = point(0, crown - (lined ? 0.063 * head.length : 0), front, head.pile, 0, 0);
+  track("head", 0, 1, [top]);
   pair(top, top);
   cap(trunk.at(-1)!, top, "head", 0);
 
@@ -420,13 +427,7 @@ export function buildCage(body: Body) {
     const knee = joint(side * kneeX, kneeY, kneeZ);
     const ankle = joint(side * ankleX, ankleY, ankleZ);
     bone("thigh", side, joint(side * hipOffset, 0), knee, "hips");
-    bone("shin", side, knee, ankle, "thigh", [
-      joint(
-        side * mix(kneeX, ankleX, 0.59),
-        mix(kneeY, ankleY, 0.59),
-        mix(kneeZ, ankleZ, 0.59) - bend,
-      ),
-    ]);
+    bone("shin", side, knee, ankle, "thigh");
     const splay = articulation((foot.turn ?? 0) * side, 0);
     bone(
       "foot",
@@ -469,6 +470,7 @@ export function buildCage(body: Body) {
       if (part === "foot" && foot.turn)
         for (const k of ring) nodes[k].p = splay.position(nodes[k].p, ankle);
       mirrorRing(ring);
+      track(part, side, t, ring);
       loft(ring, loop, part, side, t, q0 - t);
       q0 = t;
       loop = ring;
@@ -560,7 +562,7 @@ export function buildCage(body: Body) {
     if (foot.turn) nodes[sole].p = splay.position(nodes[sole].p, ankle);
     mirrorRing([sole]);
     cap(loop, sole, "foot", side, true);
-    sockets.feet.push(nodes[sole].p);
+    track("foot", side, 1, [sole]);
     function edge(j: number, i: number) {
       return trunk[j][(16 + i * side) % 16];
     }
@@ -570,6 +572,7 @@ export function buildCage(body: Body) {
       ...range(5).map((i) => edge(8, 6 - i)),
       edge(7, 2),
     ];
+    track("arm", side, 0, loop);
     const upper = profile(body, "arm", side),
       lower = profile(body, "forearm", side),
       hand = profile(body, "hand", side);
@@ -707,6 +710,7 @@ export function buildCage(body: Body) {
         }
       }
       mirrorRing(ring);
+      track(part, side, t, ring);
       loft(loop, ring, part, side, q0, t - q0);
       q0 = t;
       loop = ring;
@@ -811,7 +815,7 @@ export function buildCage(body: Body) {
     nodes[tip].flow = pose(nodes[tip].flow, "hand", 1, true);
     mirrorRing([tip]);
     cap(loop, tip, "hand", side);
-    sockets.hands.push(nodes[tip].p);
+    track("hand", side, 1, [tip]);
   }
   const start = [
     trunk[0][7],
@@ -831,8 +835,7 @@ export function buildCage(body: Body) {
     z = -hips.depth * 0.43;
   const bare = tail.length === 0;
   const drape = (tail.drape ?? 0) * 0.01;
-  const tailStart = joint(x, y, z),
-    tailPath: Vec[] = [];
+  const tailStart = joint(x, y, z);
   let dx = 0,
     dy = 0,
     dz = -1;
@@ -864,7 +867,6 @@ export function buildCage(body: Body) {
     x += len * dx;
     y += len * dy;
     z += len * dz;
-    tailPath.push(joint(x + ox, y, z + oz));
     const ring2 = range(8).map((i) => {
       const angle = ((i - 1) * tau) / 8;
       const rx = -Math.sin(angle),
@@ -893,6 +895,7 @@ export function buildCage(body: Body) {
       );
     });
     for (let i = 0; i < 8; i++) pair(ring2[i], ring2[(10 - i) % 8]);
+    if (!bare) track("tail", 0, t, ring2);
     loft(ring, ring2, "tail", 0, t - 0.1, 0.1);
     ring = ring2;
   }
@@ -914,10 +917,11 @@ export function buildCage(body: Body) {
         0,
         [dx, dy, dz],
       );
+  if (!bare) track("tail", 0, 1, [tip]);
   pair(tip, tip);
   cap(ring, tip, "tail", 0);
   applyPatterns(body, faces, nodes, mirror);
-  if (!bare) bone("tail", 0, tailStart, nodes[tip].p, "hips", tailPath);
+  if (!bare) bone("tail", 0, tailStart, nodes[tip].p, "hips");
   const skull = {
     width: head.width * 0.01,
     depth: head.depth * 0.01,
@@ -926,7 +930,10 @@ export function buildCage(body: Body) {
     z: front * 0.01,
   };
   const pose = neckJoint(skull, head);
-  const neutral = pose ? nodes.map((n) => n.p) : undefined;
+  const neutral =
+    pose || bones.some((b) => !b.side && b.part !== "tail" && body.parts[b.id].links?.length)
+      ? nodes.map((n) => n.p)
+      : undefined;
   if (pose) {
     const affected = new Set<number>();
     for (const f of faces) if (f.part === "head") for (const k of f.corners) affected.add(k);
@@ -950,12 +957,17 @@ export function buildCage(body: Body) {
     headBone.path = [headBone.root, headBone.tip];
     neckBone.path = [neckBone.root, neckBone.tip];
   }
+  const chain = shapeChains(body, bones, rings, nodes, pose);
+  for (const [j, side] of ([1, -1] as const).entries()) {
+    sockets.hands[j] = nodes[rings[socket("hand", side)]!.at(-1)!.keys[0]].p;
+    sockets.feet[j] = nodes[rings[socket("foot", side)]!.at(-1)!.keys[0]].p;
+  }
   return {
     nodes,
     bones,
     faces,
     mirror,
-    pose,
+    ...chain,
     neutral,
     head: skull,
     sockets,

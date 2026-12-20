@@ -1,5 +1,6 @@
 import type { Sheet, Topology, Vec, Vertex } from "../model/sheet.ts";
-import { openShell } from "./catalog.ts";
+import { chartRotation } from "./chain.ts";
+import { socket, openShell } from "./catalog.ts";
 import { buildCage, type Cage, type Quad } from "./cage.ts";
 import { clamp } from "../math.ts";
 
@@ -330,6 +331,16 @@ export function positionAt(points: Vec[], grid: Int32Array, coord: number): Vec 
 
 // Chart coordinates are per corner. A vertex shared by four patches still
 // has one position, one normal and one sculpt displacement.
+export function offsetFrame(cage: Cage, patch: number, coord: number) {
+  const f = cage.faces[patch];
+  if (f.part === "head") return cage.pose;
+  if (cage.frames.size)
+    return chartRotation(
+      cage.frames,
+      socket(f.part, f.side),
+      f.along + (Math.floor(coord / 17) / 16) * f.step,
+    );
+}
 export function* characterMeshSteps(
   shape: Sheet,
   previous: Topology | undefined,
@@ -374,8 +385,7 @@ export function* characterMeshSteps(
     }
     const pos = rest[k],
       delta = shape.offsets[keys[k]];
-    const d =
-      delta && cage.pose && cage.faces[p].part === "head" ? cage.pose.vector(...delta) : delta;
+    const d = delta && (offsetFrame(cage, p, coord)?.vector(...delta) ?? delta);
     const u = ((p % atlasWidth) + a) / atlasWidth,
       v = (Math.floor(p / atlasWidth) + b) / atlasHeight;
     vertices.push([

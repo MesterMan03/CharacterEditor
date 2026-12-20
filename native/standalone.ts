@@ -1,3 +1,4 @@
+import { editLink } from "../mods/editor/scripts/character/links.ts";
 import { surfacePicker } from "../mods/editor/scripts/model/sculpt.ts";
 import { headMesh, isFabric } from "../mods/editor/scripts/character/head.ts";
 import { makeView } from "../mods/editor/scripts/render/view.ts";
@@ -76,7 +77,10 @@ if (
 installCollections();
 const family = "fursuit:fursuit";
 const editor = createSwatch(0, tiledLayout());
-editor.character(newBody(family, bodyTypes.get(family)!.examples![0]));
+const suit = newBody(family, bodyTypes.get(family)!.examples![0]);
+suit.parts = editLink(suit, "tail", 0, false, 3, { bend: 17, sway: 12, length: 113 });
+suit.parts = editLink(suit, "arm", 1, false, 1, { roll: 18, width: 120 });
+editor.character(suit);
 // Bake a real head edit. A default suit alone never exercises detailed guide data.
 const view = makeView({ yaw: 0, tilt: 0, x: 0, y: 0, zoom: 1 }, 1280, 640, { free: true });
 const head = headMesh(editor.surface)!;
@@ -89,7 +93,8 @@ const visible = head.vertices.slice(cheek.start, cheek.end).filter((v) => {
   return hit && Math.abs(hit[2] - v[2]) < 0.00001;
 });
 const p = visible[Math.floor(visible.length / 2)];
-const [x, y] = view.screen(...view.project(p[0], p[1], p[2]));
+const [px, py] = view.project(p[0], p[1], p[2]);
+const [x, y] = view.screen(px, py);
 Object.assign(editor.brush, { size: 6, strength: 100, hard: 60 });
 Object.assign(editor.palette, { pigment: "#1467ba", bandA: 5, coat: 0 });
 editor.beginStroke("Tips", x, y, 1, {

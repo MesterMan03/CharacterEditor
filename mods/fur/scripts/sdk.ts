@@ -1,4 +1,21 @@
-import { Graphics as G, Scene, Engine, Message, Mods, type Entity } from "@whatever-engine/api";
+import {
+  Graphics as G,
+  Scene,
+  Engine,
+  Message,
+  Mods,
+  type Entity,
+  AnimationController,
+  Skeleton,
+  PoseMath as P,
+  Physics,
+  BuiltInComponents as C,
+  type Point3,
+  type Rotation4,
+  type AnimationPose,
+  type AnimationClip,
+  type JointPose,
+} from "@whatever-engine/api";
 
 // Character extensions are plain data. Each importer has its own VM, so a
 // consumer subscribes to providers and receives both existing and late entries.
@@ -54,6 +71,8 @@ export type PatternFit = {
   tail?: "match" | "solid" | "tip" | "bands" | "rings" | "dip" | "folds" | "brush";
 };
 export type BodySelection = {
+  /** Optional proximal-to-distal section overrides. Angles in degrees, sizes in percent. */
+  links?: Partial<Record<"bend" | "sway" | "roll" | "length" | "width" | "depth", number>>[];
   /** Optional solid fabric palette slot below brush paint. */
   fabricColor?: number;
   paw?: PawFit;
@@ -1431,6 +1450,17 @@ export function attachBakedCoat(entity: Entity, base: string, data: BakedCoat) {
     update();
     return {
       update,
+      deform(frame: SkinFrame) {
+        if (
+          !sheet?.packedWords ||
+          frame.anchors.length !== sheet.packedWords ||
+          frame.pile?.length !== data.pile?.words
+        )
+          throw Error("Rig does not match the baked character");
+        entity.setMeshGeometry(frame.vertices, frame.indices, true);
+        gpu.setSurface(frame.anchors, sheet.columns, sheet.rows, sheet.closed, sheet.radius, true);
+        if (data.pile && frame.pile) gpu.setPile({ ...data.pile, data: frame.pile });
+      },
       destroy() {
         batch?.destroy();
         gpu.destroy();
@@ -1440,4 +1470,391 @@ export function attachBakedCoat(entity: Entity, base: string, data: BakedCoat) {
     gpu.destroy();
     throw error;
   }
+}
+export interface RigLink {
+  name: string;
+  parent: string | null;
+  position: Point3;
+  origin: Point3;
+  end: Point3;
+  owner: string;
+  mass: number;
+  radius: number;
+  limit: number;
+  hinge?: [number, number];
+  hingeAxis?: Point3;
+}
+export interface CharacterRig {
+  version: number;
+  links: RigLink[];
+  points: string;
+  indices: string;
+  weights: string;
+  anchors: string;
+  pile?: string;
+  pileStart: number;
+  pileVertices: number;
+}
+export interface SkinFrame {
+  vertices: Float32Array;
+  indices: Uint32Array;
+  anchors: Float32Array;
+  pile?: Float32Array;
+}
+// The game VM can import JSON but does not expose a browser or Node decoder.
+function decode(data: string) {
+  const lookup = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+  const table = new Int16Array(256).fill(-1);
+  for (let i = 0; i < 64; i++) table[lookup.charCodeAt(i)] = i;
+  const n = data.length - (data.endsWith("==") ? 2 : data.endsWith("=") ? 1 : 0);
+  if (data.length % 4 || n % 4 === 1) throw Error("Invalid rig stream");
+  const bytes = new Uint8Array(Math.floor((n * 6) / 8));
+  let bits = 0,
+    v = 0,
+    j = 0;
+  for (let i = 0; i < n; i++) {
+    const k = table[data.charCodeAt(i)];
+    if (!(k >= 0)) throw Error("Invalid rig byte");
+    v = (v << 6) | k;
+    bits += 6;
+    if (bits >= 8) {
+      bits -= 8;
+      bytes[j++] = (v >> bits) & 255;
+    }
+  }
+  return bytes.buffer;
+}
+const one: Point3 = [1, 1, 1],
+  id: Rotation4 = [0, 0, 0, 1];
+const origin: JointPose = { position: [0, 0, 0], rotation: id, scale: one };
+function refit(a: Float32Array) {
+  // Packed tree uses preorder skip pointers. Children precede their parent
+  // in reverse order, so this needs neither recursion nor a scratch stack.
+  for (let k = a[2] - 8; k >= a[1]; k -= 8) {
+    if (a[k + 3]) {
+      for (let q = 0; q < 3; q++) {
+        let lo = Infinity,
+          hi = -Infinity;
+        for (let j = a[k + 3]; j < a[k + 7]; j++) {
+          const v = a[4 + (a[j] & 32767) * 12 + q];
+          lo = Math.min(lo, v);
+          hi = Math.max(hi, v);
+        }
+        a[k + q] = lo;
+        a[k + 4 + q] = hi;
+      }
+    } else {
+      const l = k + 8,
+        r = a[l + 3] ? l + 8 : a[l + 7];
+      for (let q = 0; q < 3; q++) {
+        a[k + q] = Math.min(a[l + q], a[r + q]);
+        a[k + 4 + q] = Math.max(a[l + 4 + q], a[r + 4 + q]);
+      }
+    }
+  }
+}
+function nap(value: number, m: Float64Array, at: number, other: number, t: number) {
+  if (value > -2097152) return value;
+  const code = -value - 2097152;
+  let x = (code & 255) / 127.5 - 1,
+    y = ((code >> 8) & 255) / 127.5 - 1;
+  const z = 1 - Math.abs(x) - Math.abs(y);
+  x += Math.sign(x) * Math.min(z, 0);
+  y += Math.sign(y) * Math.min(z, 0);
+  const row = (k: number) => x * m[k] + y * m[k + 1] + z * m[k + 2];
+  const a = row(at) * (1 - t) + row(other) * t,
+    b = row(at + 4) * (1 - t) + row(other + 4) * t,
+    c = row(at + 8) * (1 - t) + row(other + 8) * t;
+  const len = Math.abs(a) + Math.abs(b) + Math.abs(c) || 1;
+  const packed = (v: number, w: number) =>
+    Math.round(127.5 + 127.5 * (c >= 0 ? v / len : Math.sign(v || 1) * (1 - Math.abs(w) / len)));
+  return -(2097152 + (code & ~65535) + packed(a, b) + 256 * packed(b, a));
+}
+function skinning(data: CharacterRig, skeleton: Skeleton) {
+  const points = new Float32Array(decode(data.points)),
+    weights = new Uint8Array(decode(data.weights));
+  const rest = new Float32Array(decode(data.anchors)),
+    count = -rest[3];
+  const frame: SkinFrame = {
+    vertices: points.slice(),
+    indices: new Uint32Array(decode(data.indices)),
+    anchors: rest.slice(),
+    pile: data.pile ? new Float32Array(decode(data.pile)) : undefined,
+  };
+  const { vertices, anchors, pile } = frame;
+  const matrices = new Float64Array(12 * data.links.length);
+  const total = points.length / 8;
+  if (
+    !Number.isInteger(total) ||
+    weights.length !== 3 * total ||
+    !Number.isInteger(count) ||
+    count <= 0 ||
+    count > total ||
+    rest[0] !== count * 12 + 4 ||
+    rest[2] !== rest.length ||
+    rest[1] < rest[0] ||
+    (rest[2] - rest[1]) % 8 ||
+    data.links.length > 255 ||
+    frame.indices.some((v) => v >= total) ||
+    weights.some((w, i) => i % 3 !== 2 && w >= data.links.length)
+  )
+    throw Error("Inconsistent character rig streams");
+  for (let k = rest[1]; k < rest[2]; k += 8) {
+    const start = rest[k + 3],
+      end = rest[k + 7];
+    if (
+      !Number.isInteger(start) ||
+      !Number.isInteger(end) ||
+      (start
+        ? start < rest[0] || start >= end || end > rest[1]
+        : end < k + 24 || end > rest[2] || (end - k) % 8)
+    )
+      throw Error("Invalid rig surface tree");
+  }
+  const offset = data.pileStart;
+  if (
+    !Number.isInteger(data.pileVertices) ||
+    data.pileVertices < 0 ||
+    data.pileVertices > total - count
+  )
+    throw Error("Invalid number of pile vertices");
+  if (pile && (data.pileVertices + count > total || offset + 8 * data.pileVertices > pile.length))
+    throw Error("Invalid pile binding");
+  const records = new Uint32Array(data.pileVertices);
+  if (pile)
+    for (let k = 0; k < records.length; k++) {
+      const i = offset + 8 * k + 4;
+      records[k] = pile[i] >= offset + 8 * records.length ? pile[i] : i;
+    }
+  return function skin(pose: AnimationPose) {
+    const world = skeleton.evaluate(pose);
+    for (let i = 0; i < data.links.length; i++) {
+      const link = data.links[i],
+        p = world[link.name],
+        r = p.rotation;
+      const a = P.rotate(r, [p.scale[0], 0, 0]),
+        b = P.rotate(r, [0, p.scale[1], 0]),
+        c = P.rotate(r, [0, 0, p.scale[2]]);
+      for (let j = 0; j < 3; j++) {
+        const n = 12 * i + j * 4;
+        matrices[n] = a[j];
+        matrices[n + 1] = b[j];
+        matrices[n + 2] = c[j];
+        matrices[n + 3] = p.position[j] - P.dot([a[j], b[j], c[j]], link.origin);
+      }
+    }
+    for (let i = 0; i < total; i++) {
+      const k = 8 * i,
+        t = weights[3 * i + 2] / 255,
+        a = weights[3 * i] * 12,
+        b = weights[3 * i + 1] * 12;
+      const x = points[k],
+        y = points[k + 1],
+        z = points[k + 2],
+        nx = points[k + 5],
+        ny = points[k + 6],
+        nz = points[k + 7];
+      const q = 4 + i * 12;
+      for (let axis = 0; axis < 3; axis++) {
+        const ia = a + axis * 4,
+          ib = b + axis * 4;
+        const u = matrices[ia] * (1 - t) + matrices[ib] * t,
+          v = matrices[ia + 1] * (1 - t) + matrices[ib + 1] * t,
+          w = matrices[ia + 2] * (1 - t) + matrices[ib + 2] * t;
+        vertices[k + axis] =
+          u * x + v * y + w * z + matrices[ia + 3] * (1 - t) + matrices[ib + 3] * t;
+        vertices[k + axis + 5] = u * nx + v * ny + w * nz;
+        if (i < count) {
+          anchors[q + axis] = vertices[k + axis];
+          anchors[q + 8 + axis] = u * rest[q + 8] + v * rest[q + 9] + w * rest[q + 10];
+        }
+      }
+      const l = Math.hypot(vertices[k + 5], vertices[k + 6], vertices[k + 7]) || 1;
+      for (let j = 0; j < 3; j++) {
+        vertices[k + 5 + j] /= l;
+        if (i < count) anchors[q + 4 + j] = vertices[k + 5 + j];
+      }
+      if (i < count) continue;
+      vertices[k + 4] = nap(points[k + 4], matrices, a, b, t);
+      if (pile && i - count < records.length) {
+        const o = offset + 8 * (i - count);
+        for (let j = 0; j < 3; j++) {
+          pile[o + j] = vertices[k + j];
+          pile[o + j + 5] = vertices[k + j + 5];
+        }
+        pile[records[i - count]] = vertices[k + 4];
+      }
+    }
+    refit(anchors);
+    return frame;
+  };
+}
+export type RagdollOptions = {
+  world?: Physics.EntityInput;
+  groups?: Physics.Groups;
+  transform?: JointPose;
+  massKg?: number;
+};
+function physicsRig(
+  links: RigLink[],
+  skeleton: Skeleton,
+  pose: AnimationPose,
+  options: RagdollOptions,
+) {
+  const root = options.transform ?? origin;
+  if (options.massKg !== undefined && (!Number.isFinite(options.massKg) || options.massKg <= 0))
+    throw Error("Invalid ragdoll mass");
+  if ([...Object.values(pose), root].some((p) => p.scale.some((s) => s !== 1)))
+    throw Error("Bake proportions before starting physics");
+  const bound = skeleton.pose(pose);
+  const world = skeleton.evaluate(bound, root);
+  const byName = new Map(links.map((l) => [l.name, l]));
+  const all = links.filter((l) => l.owner === l.name);
+  const total = all.reduce((a, b) => a + b.mass, 0);
+  const bodies = new Map<string, Entity>();
+  const destroy = () => {
+    for (const e of Array.from(bodies.values()).reverse()) if (e.exists) e.destroy();
+    bodies.clear();
+  };
+  try {
+    for (const l of all) {
+      const tr = world[l.name],
+        inv = P.inverse(tr.rotation);
+      const group = links.filter((j) => j.owner === l.name);
+      const tail = group.at(-1)!;
+      const end = P.plus(
+        world[tail.name].position,
+        P.rotate(world[tail.name].rotation, P.minus(tail.end, tail.origin)),
+      );
+      const delta = P.rotate(inv, P.minus(end, tr.position)),
+        length = P.length(delta);
+      const radius = group.reduce((a, b) => a + b.radius, 0) / group.length;
+      const entity = Scene.createEntity();
+      bodies.set(l.name, entity);
+      entity
+        .setComponent(new C.Transform({ position: tr.position, rotation: tr.rotation }))
+        .setComponent(
+          Physics.RigidBody.dynamic({
+            world: options.world,
+            linearDamping: 0.28,
+            angularDamping: 2.6,
+            ccd: true,
+          }),
+        )
+        .setComponent(
+          new Physics.Collider({
+            shape:
+              length > 2 * radius
+                ? Physics.Shape.capsule({ height: length, radius })
+                : Physics.Shape.sphere(radius),
+            rotation: P.between([0, 1, 0], P.unit(delta, [0, 1, 0])),
+            position: P.scale(delta, 0.5),
+            mass: (l.mass * (options.massKg ?? 75)) / total,
+            friction: 0.7,
+            rapier: {
+              collisionGroups: options.groups ?? { memberships: 0x40000000, filter: 0xbfffffff },
+            },
+          }),
+        );
+      if (!l.parent) continue;
+      const parent = byName.get(l.parent)!.owner;
+      const parentTR = world[parent],
+        ib = P.inverse(parentTR.rotation);
+      // Child owns the joint. Local frames coincide in the transfer pose,
+      // so enabling dynamics never snaps an already posed limb to zero.
+      const direction = l.hingeAxis ?? [1, 0, 0];
+      const frame = l.hinge
+        ? P.between([1, 0, 0], direction)
+        : P.between([0, 1, 0], P.unit(delta, [0, 1, 0]));
+      const joint: Physics.JointOptions = {
+        connectedBody: bodies.get(parent)!,
+        anchorA: [0, 0, 0],
+        anchorB: P.rotate(ib, P.minus(tr.position, parentTR.position)),
+        rotationA: frame,
+        rotationB: P.combine(P.combine(ib, tr.rotation), frame),
+        contactsEnabled: false,
+      };
+      const limits = { min: -l.limit, max: l.limit };
+      // Rapier measures B relative to A (the child). Account for the
+      // animated twist before reversing the child-relative limits.
+      const q = bound[l.name].rotation;
+      const projected = q[0] * direction[0] + q[1] * direction[1] + q[2] * direction[2];
+      const animated = 2 * Math.atan2(q[3] < 0 ? -projected : projected, Math.abs(q[3]));
+      entity.setComponent(
+        l.hinge
+          ? Physics.Joint.revolute({
+              ...joint,
+              limits: {
+                min: Math.min(0, animated - l.hinge[1]),
+                max: Math.max(0, animated - l.hinge[0]),
+              },
+            })
+          : Physics.Joint.generic({
+              ...joint,
+              rapier: {
+                lockedAxes: ["linearX", "linearY", "linearZ"],
+                limits: {
+                  angularX: limits,
+                  angularY: { min: -l.limit * 0.7, max: l.limit * 0.7 },
+                  angularZ: limits,
+                },
+              },
+            }),
+      );
+    }
+  } catch (e) {
+    destroy();
+    throw e;
+  }
+  function read() {
+    if (!bodies.size) throw Error("Ragdoll has been released");
+    const result = skeleton.pose(bound);
+    const rotation = new Map<string, Rotation4>();
+    for (const l of links) {
+      const up = l.parent ? rotation.get(l.parent)! : root.rotation;
+      if (l.owner === l.name) {
+        const state = Physics.body(bodies.get(l.name)!).state();
+        if (!l.parent)
+          result[l.name].position = P.rotate(P.inverse(up), P.minus(state.position, root.position));
+        result[l.name].rotation = P.combine(P.inverse(up), state.rotation);
+        rotation.set(l.name, state.rotation);
+      } else rotation.set(l.name, P.combine(up, bound[l.name].rotation));
+    }
+    return result;
+  }
+  return { bodies, read, destroy };
+}
+// A single immutable bind definition can be used by multiple actors. The
+// working skin buffers are private to each instance and reused every frame.
+export function createCharacterRig(data: CharacterRig, clips: Record<string, AnimationClip> = {}) {
+  if (data.version !== 1 || !data.links.length) throw Error("Unsupported character rig");
+  const owners = new Set<string>();
+  for (const link of data.links) {
+    if (link.name === link.owner) owners.add(link.name);
+    if (
+      !owners.has(link.owner) ||
+      !(link.radius > 0 && link.mass > 0 && link.limit > 0) ||
+      ![
+        ...link.origin,
+        ...link.end,
+        link.radius,
+        link.mass,
+        link.limit,
+        ...(link.hinge ?? []),
+        ...(link.hingeAxis ?? []),
+      ].every(Number.isFinite) ||
+      (link.hinge && link.hinge[0] >= link.hinge[1])
+    )
+      throw Error("Invalid physics link " + link.name);
+  }
+  const skeleton = new Skeleton(data.links);
+  const animation = new AnimationController(skeleton, clips);
+  const skin = skinning(data, skeleton);
+  return {
+    skeleton,
+    animation,
+    skin,
+    ragdoll: (pose: AnimationPose = animation.pose, options: RagdollOptions = {}) =>
+      physicsRig(data.links, skeleton, pose, options),
+  };
 }
