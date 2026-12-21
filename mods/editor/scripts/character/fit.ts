@@ -19,6 +19,7 @@ const roleMap: Record<string, FaceRegion> = {
   jaw: "mouth",
   lining: "mouth",
   lens: "eyes",
+  socket: "forehead",
   brow: "brows",
   fringe: "fringe",
   eyes: "eyes",

@@ -1032,6 +1032,10 @@ export function suitFace(s: Surface, sections?: FaceSection[]) {
     mark(side + "temple");
     const lens = face.eyes === b.face.eyes && face.eyes < 6 && pieces.sew(g, "lens", side);
     mark(side + "lens");
+    if (lens) {
+      pieces.socket(g, side);
+      mark(side + "socket", true);
+    }
     const brow = face.brows === b.face.brows && pieces.sew(g, "brow", side);
     mark(side + "brow");
     eyes(g, half, side, lens, brow, supportPanel ? (x, y) => panel(x, y) + 0.021 : pieces.browSeat);

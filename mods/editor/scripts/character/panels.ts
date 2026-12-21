@@ -206,6 +206,94 @@ export function inserts(b: Body, h: Cage["head"]) {
     g.pile(0);
     return true;
   }
+  // Back the actual cut edge of an imported lens. A few panels share a
+  // position only at the ends of a seam and leave an opening into the head
+  // between the eye, cheek and nose. Copy the edge into a recessed cloth
+  // flange so even a shaved head has a continuous surface at oblique angles.
+  function socket(g: Builder, side: number) {
+    for (const lens of groups.get("lens") ?? []) {
+      if (!lens.mirror && side < 0) continue;
+      const { points: a, indices } = lens;
+      const edges = new Map<string, [number, number]>();
+      const point = (i: number): Vec => [
+        a[8 * i] * 0.001,
+        a[8 * i + 1] * 0.001,
+        a[8 * i + 2] * 0.001,
+      ];
+      const keys = Array.from({ length: a.length / 8 }, (_, i) => point(i).join());
+      for (let j = 0; j < indices.length; j += 3)
+        for (let k = 0; k < 3; k++) {
+          const i = indices[j + k],
+            n = indices[j + ((k + 1) % 3)];
+          const key = keys[i] < keys[n] ? keys[i] + "/" + keys[n] : keys[n] + "/" + keys[i];
+          if (!edges.delete(key)) edges.set(key, [i, n]);
+        }
+      if (!edges.size) continue;
+      let x = 0,
+        y = 0;
+      for (const [i] of edges.values()) {
+        const q = point(i);
+        x += q[0] / edges.size;
+        y += q[1] / edges.size;
+      }
+      // Borrow the dyed cloth next to each corner, excluding lash piping.
+      const clothPanels = (groups.get("temple") ?? []).filter((p) => p.fabric === "pile");
+      function backing(x: number, y: number, z: number) {
+        let near = Infinity,
+          shade = packed(b.colors[0]);
+        for (const { points: p } of clothPanels)
+          for (let k = 0; k < p.length; k += 8) {
+            const d =
+              (p[k] - 1000 * x) ** 2 + (p[k + 1] - 1000 * y) ** 2 + (p[k + 2] - 1000 * z) ** 2;
+            if (d >= near) continue;
+            near = d;
+            const gain = scales[p[k + 3]] ?? [1, 1, 1],
+              c = p[k + 4];
+            shade =
+              (clamp(Math.round((c >> 16) * gain[0]), 0, 255) << 16) |
+              (clamp(Math.round(((c >> 8) & 255) * gain[1]), 0, 255) << 8) |
+              clamp(Math.round((c & 255) * gain[2]), 0, 255);
+          }
+        return shade;
+      }
+      const rows = new Map<number, number[]>();
+      function row(i: number) {
+        let ring = rows.get(i);
+        if (ring) return ring;
+        const [u, v, z] = point(i);
+        const scale = 1 / Math.max(0.035, Math.hypot(u - x, v - y));
+        const dx = (u - x) * scale,
+          dy = (v - y) * scale;
+        const shade = backing(u, v, z);
+        const outer = smooth((u - x + 0.01) * 9);
+        ring = [0, 0.013, 0.024, 0.094, 0.17].map((span, n) => {
+          const r = span * (1 - 0.59 * outer);
+          const px = u + dx * r,
+            py = v + dy * r;
+          const depth =
+            z - r * (0.52 * dx + 0.26 * dy) - [0, 0.001, 0.005, 0.016, 0.083][n] - r * outer * 0.98;
+          const cloth = n > 1;
+          g.pile(cloth ? 4 : 0, [dx * 0.37, -0.7, 0.1]);
+          return g.vertex(
+            ...snout(px, py, depth),
+            cloth ? shade : "#181618",
+            cloth ? plush : matte,
+          );
+        });
+        rows.set(i, ring);
+        return ring;
+      }
+      for (const [i, n] of edges.values()) {
+        const l = row(i),
+          r = row(n);
+        for (let j = 0; j + 1 < l.length; j++) {
+          g.face(r[j], l[j], l[j + 1]);
+          g.face(r[j], l[j + 1], r[j + 1]);
+        }
+      }
+      g.pile(0);
+    }
+  }
   function sew(g: Builder, role: Role, side = 1) {
     const list = groups.get(role);
     if (!list) return false;
@@ -296,6 +384,7 @@ export function inserts(b: Body, h: Cage["head"]) {
   }
   return {
     capEar,
+    socket,
     closeMouth,
     sew,
     snout,
