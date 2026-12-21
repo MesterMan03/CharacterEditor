@@ -111,6 +111,82 @@ function model(
   };
 }
 
+const flare = "#ff7448",
+  foam = "#ffbd51",
+  blue = "#244459";
+function launcher(): Weapon {
+  const parts: Part[] = [
+    box([0, -0.01, -0.006], [0.064, 0.2, 0.08], grip, [15, 0, 0]),
+    box([0, -0.084, -0.026], [0.077, 0.05, 0.094], foam, [15, 0, 0]),
+    box([0, 0.061, 0.122], [0.104, 0.092, 0.37], blue),
+    box([0, 0.01, 0.297], [0.08, 0.141, 0.094], grip, [-14, 0, 0]),
+    box([0, -0.043, 0.288], [0.088, 0.041, 0.107], flare, [-14, 0, 0]),
+    tube(0, 0.132, 0.118, 0.177, 0.756, blue),
+    tube(0, 0.132, -0.196, 0.218, 0.107, grip),
+    tube(0, 0.132, -0.23, 0.226, 0.043, flare),
+    tube(0, 0.132, -0.264, 0.135, 0.018, ink),
+    tube(0, 0.132, -0.277, 0.097, 0.01, foam),
+    tube(0, 0.132, 0.057, 0.196, 0.346, shell),
+    tube(0, 0.132, -0.096, 0.202, 0.058, flare),
+    tube(0, 0.132, 0.22, 0.213, 0.054, flare),
+    tube(0, 0.132, 0.384, 0.187, 0.238, ink),
+    tube(0, 0.132, 0.5, 0.239, 0.169, flare),
+    tube(0, 0.132, 0.564, 0.251, 0.06, foam),
+    tube(0, 0.132, 0.593, 0.174, 0.008, black),
+    tube(0, 0.132, 0.601, 0.117, 0.013, blue),
+    { shape: "ball", size: [0.117, 0.117, 0.147], position: [0, 0.132, 0.612], color: flare },
+    box([0, 0.224, 0.074], [0.07, 0.05, 0.137], blue),
+    box([0, 0.249, 0.042], [0.045, 0.019, 0.071], "#65fcd1"),
+  ];
+  for (let i = 0; i < 5; i++) {
+    parts.push(tube(0, 0.132, 0.274 + i * 0.033, 0.208, 0.013, rail));
+    for (const sign of [-1, 1])
+      parts.push(
+        box(
+          [sign * 0.096, 0.132, -0.026 + i * 0.042],
+          [0.013, 0.079, 0.021],
+          i === 4 ? flare : blue,
+          [-30, 0, 0],
+        ),
+      );
+  }
+  return {
+    id: "rocket",
+    name: "Rocket launcher",
+    description:
+      "Fire at your feet to rocket jump. Aim behind you to boost forward. Direct hits make characters go floppy.",
+    color: foam,
+    parts,
+    muzzle: [0, 0.132, 0.681],
+    support: [0, 0.015, 0.298],
+    interval: 0.72,
+    magazine: 3,
+    reload: 1.75,
+    range: 96,
+    impulse: 23,
+    lift: 3,
+    hits: 1,
+    seconds: 2.4,
+    recoil: 8.1,
+    zoom: 1.23,
+    projectile: {
+      speed: 24,
+      radius: 5.8,
+      power: 21,
+      kick: 13.6,
+      self: 0.25,
+      parts: [
+        { shape: "ball", size: [0.156, 0.156, 0.19], position: [0, 0, -0.094], color: flare },
+        tube(0, 0, -0.202, 0.145, 0.223, shell),
+        tube(0, 0, -0.133, 0.157, 0.039, foam),
+        tube(0, 0, -0.28, 0.158, 0.078, blue),
+        box([0, 0, -0.284], [0.024, 0.265, 0.092], flare),
+        box([0, 0, -0.284], [0.265, 0.024, 0.092], flare),
+        tube(0, 0, -0.332, 0.102, 0.034, foam),
+      ],
+    },
+  };
+}
 const weapons: Weapon[] = [
   {
     id: "zip",
@@ -212,18 +288,22 @@ const weapons: Weapon[] = [
     recoil: 3.4,
     zoom: 1.4,
   },
+  launcher(),
 ];
 registerPack({
   weapons,
-  events: ["shot", "reload"],
+  events: ["shot", "reload", "detonate"],
   settings: [{ key: "volume", name: "Sound effects", min: 0, max: 1, step: 0.05, value: 0.35 }],
 });
 onPlayground(({ event, settings }) => {
-  if ((event.kind !== "shot" && event.kind !== "reload") || !event.weapon.startsWith("blasters:"))
+  if (
+    (event.kind !== "shot" && event.kind !== "reload" && event.kind !== "detonate") ||
+    !event.weapon.startsWith("blasters:")
+  )
     return;
   const id = event.weapon.slice("blasters:".length);
   if (!weapons.some((w) => w.id === id) || !Number(settings.volume)) return;
-  const sample = event.kind === "reload" ? "click" : id;
+  const sample = event.kind === "reload" ? "click" : event.kind === "detonate" ? "boom" : id;
   Audio.play({
     path: "blasters://sounds/" + sample + ".wav",
     volume: Number(settings.volume),

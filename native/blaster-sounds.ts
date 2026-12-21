@@ -68,6 +68,25 @@ const patches: Record<string, [number, (t: number, n: number, low: number) => nu
       0.8 * pop(t - 0.213, l) +
       0.6 * pop(t - 0.239, n),
   ],
+  rocket: [
+    0.62,
+    (t, n, l) =>
+      0.62 * pop(t, n) +
+      0.75 * Math.exp(-t * 14) * chirp(t, 296, 52, 0.029) +
+      (0.9 * l + 0.12 * n + 0.31 * chirp(t, 915, 201, 0.15)) *
+        (1 - Math.exp(-t * 46)) *
+        Math.exp(-t * 6.4),
+  ],
+  boom: [
+    0.96,
+    (t, n, l) =>
+      0.29 * pop(t, n) +
+      0.57 * Math.exp(-t * 4.9) * chirp(t, 188, 42, 0.044) +
+      0.31 * chirp(t, 329, 72, 0.076) * Math.exp(-t * 7) +
+      (1.4 * l + 0.23 * n * Math.exp(-t * 6)) * Math.exp(-t * 4.8) +
+      0.21 * pop(t - 0.179, n) +
+      0.18 * pop(t - 0.259, l),
+  ],
 };
 for (const [id, [seconds, sample]] of Object.entries(patches)) {
   const count = Math.floor(rate * seconds);
