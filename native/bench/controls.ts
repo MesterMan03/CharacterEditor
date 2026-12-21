@@ -127,7 +127,7 @@ run("controls", function* (): Generator<Step> {
     "Blur through Settings dropped control",
   );
   yield { p: { ...p(450, 530).p, scroll: -8 } };
-  yield* click(567, 472);
+  yield* click(567, 436);
   check(app.settings.binding === "reload", "Clicked wrong binding " + String(app.settings.binding));
   yield* press("F3");
   check(
@@ -142,7 +142,7 @@ run("controls", function* (): Generator<Step> {
     app.overlay === "settings" && !app.settings.binding && i.label("ragdoll") === "L",
     "Cancel changed binding",
   );
-  yield* click(567, 472);
+  yield* click(567, 436);
   yield* press("KeyL");
   yield* click(616, 240);
   check(i.label("reload") === "L" && i.label("ragdoll") === "R", "Swap not atomic");
