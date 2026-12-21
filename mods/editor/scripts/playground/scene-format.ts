@@ -177,6 +177,7 @@ export function validateProp(p: PropState) {
       number(a.radius, 0.02, 500) &&
       flag(a.fixed) &&
       flag(a.on) &&
+      (a.collision === undefined || ["auto", "hull", "primitive"].includes(a.collision)) &&
       flag(a.collide),
     "Invalid prop settings",
   );

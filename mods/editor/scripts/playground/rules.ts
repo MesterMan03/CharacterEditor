@@ -182,6 +182,7 @@ export function checkPropOptions(a: PropOptions) {
       optional(a.radius, 0.02, 500) &&
       flag(a.fixed) &&
       flag(a.on) &&
+      (a.collision === undefined || ["auto", "hull", "primitive"].includes(a.collision)) &&
       flag(a.collide),
     "Invalid prop settings",
   );

@@ -99,6 +99,18 @@ function part(p: Part) {
     "Invalid shape",
   );
 }
+function modelPath(provider: string, raw: string) {
+  check(typeof raw === "string" && raw.length <= 384, "Missing model path");
+  const prefix = provider + "://";
+  const path = raw.startsWith(prefix) ? raw.slice(prefix.length) : raw;
+  check(
+    !/[:\\\x00-\x1f]/.test(path) &&
+      /\.(glb|gltf|obj|json)$/i.test(path) &&
+      path.split("/").every((x) => x && x !== ".." && x !== "."),
+    "Models must be assets of their provider",
+  );
+  return prefix + path;
+}
 function placements(provider: string, objects?: Placement[]) {
   if (!objects) return;
   check(Array.isArray(objects) && objects.length <= 256, "Invalid layout");
@@ -254,6 +266,23 @@ function validate(provider: string, p: Pack) {
   for (const c of p.animations ?? []) checkClip(c);
   for (const o of p.props ?? []) {
     part(o);
+    if (o.model !== undefined) {
+      const m = o.model;
+      check(
+        m && typeof m === "object" && !Array.isArray(m) && !o.boundsOnly && !o.parts?.length,
+        "Use one model instead of primitive parts",
+      );
+      m.mesh = modelPath(provider, m.mesh);
+      if (m.collider !== undefined) m.collider = modelPath(provider, m.collider);
+      check(
+        m.scene === undefined || (named(m.scene) && /\.gl(tf|b)$/i.test(m.mesh)),
+        "Named scenes require glTF",
+      );
+      check(
+        m.collision === undefined || ["auto", "hull", "primitive"].includes(m.collision),
+        "Invalid model collision mode",
+      );
+    }
     check(
       o.size.every((n) => n >= 0.02) &&
         (!o.category || named(o.category)) &&

@@ -105,6 +105,34 @@ assert.deepEqual(recoverKeys({ reload: "KeyL", ragdoll: "KeyK", kick: "Digit9" }
 assert.equal(propose(bindings, "jump", "KeyQ").conflicts.length, 0);
 assert.deepEqual(propose(bindings, "reload", "KeyE").conflicts.sort(), ["up", "use"]);
 const catalog = new Content();
+const models = new Content();
+const part = { id: "gear", name: "Gear", size: [1, 1, 1], color: "#ffffff", shape: "box" };
+for (const mesh of [
+  "another://file.glb",
+  "/secret.glb",
+  "assets/../file.glb",
+  "bad\\file.obj",
+  "bad.ts",
+  "a//b.glb",
+]) {
+  assert.throws(() => models.publish("lab", { props: [{ ...part, model: { mesh } }] } as Pack));
+}
+models.publish("lab", {
+  props: [
+    {
+      ...part,
+      model: { mesh: "models/Gear.glb", collider: "lab://physics/gear.obj", scene: "one" },
+    },
+  ],
+} as Pack);
+assert.equal(models.shelf.props.get("lab:gear")?.model?.mesh, "lab://models/Gear.glb");
+assert.equal(models.shelf.props.get("lab:gear")?.model?.collider, "lab://physics/gear.obj");
+assert.throws(() =>
+  models.publish("lab", {
+    props: [{ ...part, model: { mesh: "base.glb", collider: "other://shape.glb" } }],
+  } as Pack),
+);
+assert.equal(models.shelf.props.size, 1);
 catalog.publish("stunts", { props, stages, mounts });
 assert.equal(catalog.shelf.stages.get("stunts:yard")?.objects?.[0].prop, "stunts:crate");
 catalog.publish("other", { props: [props[0]] });

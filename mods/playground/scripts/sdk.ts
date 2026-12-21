@@ -23,9 +23,21 @@ export type Part = {
   /** Omit the bounding primitive from rendering for multipart designs. */
   boundsOnly?: boolean;
 };
+export type ModelCollision = "auto" | "hull" | "primitive";
+export type PropModel = {
+  /** Self-contained GLB, glTF, OBJ or mesh JSON in this provider's VFS. */
+  mesh: string;
+  /** Optional named glTF scene. */
+  scene?: string;
+  /** Optional simpler collision model in the same model coordinates. */
+  collider?: string;
+  /** Auto uses triangles when fixed and a convex hull when moving. */
+  collision?: ModelCollision;
+};
 export type Prop = Named &
   Part & {
     category?: string;
+    model?: PropModel;
     parts?: Part[];
     mass?: number;
     bounce?: number;
@@ -44,6 +56,22 @@ export type Prop = Named &
       | "balloon";
     power?: number;
   };
+/** A model is fitted to the supplied dimensions. Color multiplies the imported
+ * materials, and shape is used if a collision mesh is unavailable. */
+export function modelProp(
+  prop: Omit<Prop, "shape" | "color" | "model" | "parts" | "boundsOnly"> &
+    Pick<Partial<Prop>, "shape" | "color"> &
+    PropModel,
+): Prop {
+  const { mesh, scene, collider, collision, ...settings } = prop;
+  return {
+    shape: "box",
+    color: "#ffffff",
+    category: "Models",
+    ...settings,
+    model: { mesh, scene, collider, collision },
+  };
+}
 /** Per-instance overrides. A plan uses the same dimensions, physics and finish
  * settings as the Build inspector. */
 export type PropOptions = {
@@ -59,6 +87,7 @@ export type PropOptions = {
   shine?: number;
   gravity?: number;
   collide?: boolean;
+  collision?: ModelCollision;
 };
 export type Placement = { prop: Id; at: Point3; angles?: Point3; fixed?: boolean };
 /** Host-resolved hitscan. The local origin of parts is the hand grip. +Z
