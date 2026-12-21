@@ -41,20 +41,16 @@ function build(d: Stage, grid: boolean, sky: boolean) {
     grid ? 1 : 0,
   );
   if (sky) {
-    const r = 480,
-      s = packed(d.sky),
-      h = packed(d.horizon);
-    for (let i = 0; i < 3; i++)
-      for (const k of [-1, 1]) {
-        const corner = (a: number, b: number) => {
-          const p: Point3 = [0, 0, 0];
-          p[i] = k * r;
-          p[(i + 1) % 3] = a * r;
-          p[(i + 2) % 3] = b * r;
-          return p;
-        };
-        quad(corner(-1, -1), corner(1, -1), corner(1, 1), corner(-1, 1), s, h, -1);
-      }
+    // An oversized clip-space triangle covers the entire image. No cube
+    // seams or near-plane intersections, including for reflected cameras.
+    const first = vertices.length / 8;
+    for (const [x, y] of [
+      [-1, -1],
+      [3, -1],
+      [-1, 3],
+    ])
+      vertices.push(x, y, 0, packed(d.sky), packed(d.horizon), 0, -1, 0);
+    triangles.push(first, first + 1, first + 2);
   }
   return { vertices: new Float32Array(vertices), indices: new Uint32Array(triangles) };
 }
