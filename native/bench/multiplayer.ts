@@ -231,6 +231,11 @@ function* host(players: number, steam: boolean): Generator<Step> {
   yield* wait("guest released", () => !one.play.actor!.riding);
   yield* wait("guest mod", () => [...s.props.values()].some((t) => t.type === "mischief:comet"));
   info.guestTools = s.props.size;
+  yield* wait("remote launcher", () => s.weapons.get(actor.id)?.ref === "blasters:rocket");
+  const guest = one.play.actor!;
+  const floor = guest.position[1];
+  yield* wait("remote rocket jump", () => guest.position[1] > floor + 3);
+  info.rocket = guest.position[1] - floor;
   yield* wait("disconnect", () => !h.links.size && !p.seats.size);
   check(s.authority.claims.get(owned.id)?.owner === s.authority.host, "Guest prop orphaned");
   check(
@@ -333,6 +338,12 @@ function* guest(index: number, players: number): Generator<Step> {
     world = room.room;
   yield* wait("actors", () => world.actors.size === players);
   const id = client.welcome!.actor;
+  const cues: string[] = [];
+  const onCue = app.ext.cue.bind(app.ext);
+  app.ext.cue = (cue) => {
+    if (cue.weapon === "blasters:rocket" && cue.shooter === id) cues.push(cue.kind);
+    onCue(cue);
+  };
   check(
     !s.onscreen &&
       s.actors.size === 1 &&
@@ -447,6 +458,19 @@ function* guest(index: number, players: number): Generator<Step> {
       [...world.props.values()].some((t) => t.type === "mischief:comet"),
     );
     yield* shot("meteor");
+    yield* press("Digit7");
+    yield* wait("guest launcher", () => room.hud?.gun?.ref === "blasters:rocket");
+    for (let i = 0; i < 8; i++) yield { mouse: mouse(0, 94) };
+    yield* wait("aim at floor", () => room.latest!.view.pitch < -79);
+    const y = room.latest!.view.at[1];
+    yield { mouse: mouse(0, 0, true) };
+    yield;
+    yield* wait("remote blast", () => !!room.latest?.flashes.some((f) => f.shock));
+    yield* wait("rocket jump", () => room.latest!.view.at[1] > y + 4);
+    yield* shot("guest-jump");
+    info.jump = room.latest!.view.at[1] - y;
+    info.cues = cues;
+    check(cues.join(",") === "shot,detonate", "Wrong remote weapon cues " + cues.join(","));
     info.edited = client.revision;
   }
   info.seat = client.index;

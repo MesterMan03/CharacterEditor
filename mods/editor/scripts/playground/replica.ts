@@ -22,6 +22,7 @@ export class Replica {
   private props = new Map<string, string>();
   private modelJobs?: { model: number; job: Build };
   private serial = 0;
+  private heard = 0;
   private age = 0;
   private previous?: Moment;
   private data?: Data;
@@ -134,6 +135,13 @@ export class Replica {
   sample(serial: number, body: string, actor: string) {
     check(serial === this.serial && this.roster, "Missing shared scene");
     const { data, hud } = readFrame(body, this.roster, actor);
+    // Cues are repeated for a small window. Play each sequence number once,
+    // including across roster changes and skipped snapshots.
+    for (const cue of hud.sounds ?? [])
+      if (cue.serial > this.heard) {
+        this.heard = cue.serial;
+        if (this.room.onscreen) this.game.extensions.cue(cue);
+      }
     const earlier = this.latest;
     this.previous =
       earlier && P.length(P.minus(earlier.view.at, data.frames[0].view.at)) < 3

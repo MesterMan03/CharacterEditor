@@ -1,4 +1,5 @@
 import { validStagger, type Stagger } from "./stagger.ts";
+import type { WeaponCue } from "@mods/playground";
 import { Mods } from "@whatever-engine/api";
 import { modList } from "./mod-list.ts";
 import { limbNames, type Limb } from "./limbs.ts";
@@ -28,6 +29,7 @@ export type Hud = {
   stagger?: Stagger;
   request?: Ask;
   hit?: string;
+  sounds?: (WeaponCue & { serial: number })[];
   gun?: { ref: string; rounds: number; loading: number; zoom: number };
 };
 type Snapshot = { frame: Reel["frames"][number]; hud: Hud };
@@ -147,6 +149,7 @@ export class SceneStream {
     const feedback = s.weapons.feedback;
     const hud: Hud = {
       request,
+      sounds: s.sounds.length ? s.sounds.map(({ serial, cue }) => ({ serial, ...cue })) : undefined,
       tools,
       status: title(a.status),
       paused: s.paused,
@@ -254,6 +257,21 @@ export function readFrame(text: string, r: Roster, actor: string) {
       (!h.hit || validTitle(h.hit)),
     "Invalid player state",
   );
+  if (h.sounds !== undefined) {
+    check(
+      Array.isArray(h.sounds) &&
+        h.sounds.length <= 12 &&
+        h.sounds.every(
+          (v) =>
+            v &&
+            natural(v.serial) &&
+            key(v.weapon) &&
+            ["shot", "reload", "detonate"].includes(v.kind) &&
+            (v.shooter === undefined || key(v.shooter)),
+        ),
+      "Invalid weapon cue",
+    );
+  }
   if (q)
     check(
       natural(q.id) &&

@@ -444,6 +444,15 @@ export type Context = {
   // One dispatch is one event response and one undo group for construction.
   dispatch: (...commands: Command[]) => void;
 };
+/** Cosmetic weapon event on both the simulation host and visiting clients.
+ * Only the weapon's own provider receives a cue. No commands are returned. */
+export type WeaponCue = { kind: "shot" | "reload" | "detonate"; weapon: Id; shooter?: Id };
+type CueListener = (cue: WeaponCue, settings: Settings) => void;
+const cueListeners = new Set<CueListener>();
+export function onWeaponCue(fn: CueListener) {
+  cueListeners.add(fn);
+  return () => cueListeners.delete(fn);
+}
 type Listener = (context: Context) => void;
 const protocol = "playground:1";
 const host = "editor";
@@ -482,7 +491,19 @@ Message.onNotification(({ message, sourceModId }) => {
     subscribers.delete(host);
     return;
   }
-  if (m.kind !== "event" || !subscribers.has(host)) return;
+  if (!subscribers.has(host)) return;
+  if (m.kind === "cue") {
+    const { cue, settings } = JSON.parse(m.data) as { cue: WeaponCue; settings: Settings };
+    for (const fn of cueListeners) {
+      try {
+        fn(cue, settings);
+      } catch (e) {
+        Engine.log("warn", "Playground weapon cue failed: " + String(e));
+      }
+    }
+    return;
+  }
+  if (m.kind !== "event") return;
   const context = JSON.parse(m.data) as Omit<Context, "dispatch">;
   const { session, tick } = context.view;
   const dispatch = (...commands: Command[]) =>
@@ -550,6 +571,9 @@ export function playgroundHost(
   for (const id of providers) notify(id, "subscribe", null);
   return {
     providers,
+    cue(id: string, cue: WeaponCue, settings: Settings) {
+      if (providers.includes(id)) notify(id, "cue", { cue, settings });
+    },
     send(id: string, context: Omit<Context, "dispatch">) {
       if (providers.includes(id)) notify(id, "event", context);
     },

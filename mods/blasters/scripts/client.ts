@@ -1,7 +1,7 @@
 // The whole pack is portable. No privileged editor imports or hard-coded
 // gun IDs in the sandbox. Model parts are in grip-local metres.
 import { Audio, type Point3 } from "@whatever-engine/api";
-import { registerPack, onPlayground, type Part, type Weapon } from "@mods/playground";
+import { registerPack, onWeaponCue, type Part, type Weapon } from "@mods/playground";
 
 const shell = "#ecebf4",
   grip = "#353247",
@@ -292,15 +292,9 @@ const weapons: Weapon[] = [
 ];
 registerPack({
   weapons,
-  events: ["shot", "reload", "detonate"],
   settings: [{ key: "volume", name: "Sound effects", min: 0, max: 1, step: 0.05, value: 0.35 }],
 });
-onPlayground(({ event, settings }) => {
-  if (
-    (event.kind !== "shot" && event.kind !== "reload" && event.kind !== "detonate") ||
-    !event.weapon.startsWith("blasters:")
-  )
-    return;
+onWeaponCue((event, settings) => {
   const id = event.weapon.slice("blasters:".length);
   if (!weapons.some((w) => w.id === id) || !Number(settings.volume)) return;
   const sample = event.kind === "reload" ? "click" : event.kind === "detonate" ? "boom" : id;

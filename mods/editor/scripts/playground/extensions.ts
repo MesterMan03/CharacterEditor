@@ -2,6 +2,7 @@ import { Engine, type JsonValue } from "@whatever-engine/api";
 import {
   playgroundHost,
   type Event,
+  type WeaponCue,
   type Response,
   type InputHit,
   type View,
@@ -57,6 +58,12 @@ export class Extensions {
       settings: this.catalog.values[provider] ?? {},
       state: this.active.state[provider] ?? {},
     });
+  }
+  cue({ weapon, kind, shooter }: WeaponCue) {
+    // Look up the installed provider locally. A network cue cannot address a
+    // different mod, supply a file path or set the listener's sound level.
+    const id = this.catalog.shelf.weapons.get(weapon)?.provider;
+    if (id) this.broker?.cue(id, { kind, weapon, shooter }, this.catalog.values[id] ?? {});
   }
   emit(e: Event) {
     if (!this.active) return;

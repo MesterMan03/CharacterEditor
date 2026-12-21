@@ -3,7 +3,7 @@ import { tickDamage, support } from "./stagger.ts";
 import { preparePlan } from "./blueprint.ts";
 import { stamp } from "./assembly.ts";
 import { Physics, type JsonValue } from "@whatever-engine/api";
-import type { Command, Event, Response, View } from "@mods/playground";
+import type { Command, Event, Response, View, WeaponCue } from "@mods/playground";
 import { Room, type Object3D, type Services } from "./room.ts";
 import { type Actor } from "./actor.ts";
 import { type Origin, type Request, type EditTicket } from "./authority.ts";
@@ -28,6 +28,8 @@ export class Session extends Room implements Receiver {
   readonly circuit: Circuit;
   readonly fields = new Map<string, Field>();
   readonly weapons = new Armory(this);
+  private soundSerial = 0;
+  readonly sounds: { serial: number; expires: number; cue: WeaponCue }[] = [];
   readonly tuning = defaults();
   readonly multi = new Set<string>();
   readonly flashes: Flash[] = [];
@@ -123,7 +125,16 @@ export class Session extends Room implements Receiver {
   observe?: (event: Event) => void;
   event(e: Event) {
     this.observe?.(e);
-    if (this.activeEvents && !this.staging) this.extensions.emit(e);
+    if (!this.activeEvents || this.staging) return;
+    if (e.kind === "shot" || e.kind === "detonate" || e.kind === "reload") {
+      const cue = { kind: e.kind, weapon: e.weapon, shooter: e.shooter };
+      this.extensions.cue(cue);
+      if (this.shared) {
+        this.sounds.push({ serial: ++this.soundSerial, expires: this.seconds + 0.22, cue });
+        if (this.sounds.length > 12) this.sounds.shift();
+      }
+    }
+    this.extensions.emit(e);
   }
   view(): View {
     const a = this.authority;
@@ -574,6 +585,7 @@ export class Session extends Room implements Receiver {
   }
   pre(dt: number) {
     this.extensions.flush();
+    while (this.sounds.length && this.sounds[0].expires < this.seconds) this.sounds.shift();
     this.weapons.tick(dt);
     tickDamage(this, dt);
     if (dt > 0) {
@@ -619,6 +631,7 @@ export class Session extends Room implements Receiver {
   }
   clear() {
     this.weapons.clear();
+    this.sounds.length = 0;
     this.joints.clear();
     this.circuit.clear();
     this.mounts.clear();
