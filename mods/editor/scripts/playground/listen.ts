@@ -1,0 +1,401 @@
+import type { Game } from "./game.ts";
+import type { Seat } from "./party.ts";
+import type { EditTicket } from "./authority.ts";
+import type { Build, Asset } from "./closet.ts";
+import type { Source } from "./wardrobe.ts";
+import type { Drive } from "./drive.ts";
+import { bodyTypes } from "../character/catalog.ts";
+import { check, named } from "./rules.ts";
+import { SceneStream, catalog } from "./net-state.ts";
+import {
+  chunks,
+  Incoming,
+  messageOf,
+  type Server,
+  type Peer,
+  type Piece,
+  type Hello,
+  type InputFrame,
+  type BeginUpload,
+} from "./protocol.ts";
+
+export type GuestAction = { serial: number; tick: number; body: string };
+type Upload = {
+  name: string;
+  model: number;
+  data: Incoming;
+  ticket?: EditTicket;
+  source?: Source;
+  job?: Build;
+};
+export type Link = {
+  peer: Peer;
+  key: string;
+  hello?: Hello;
+  seat?: Seat;
+  actor?: string;
+  upload?: Upload;
+  left?: string;
+  timeout: number;
+  ack: number;
+  sample: number;
+  seen: number;
+  replied: number;
+  serial: number;
+  action: number;
+  credits: number;
+  sending: boolean;
+  sent: Set<number>;
+  transfer?: Generator<Piece>;
+  cooldown: number;
+};
+const playerName = (v: string) => {
+  const name = v.replace(/[\x00-\x1f\x7f]+/g, " ").trim();
+  check(named(name), "Choose a shorter character name");
+  return name;
+};
+let serial = 0;
+export class Listen {
+  readonly links = new Map<string, Link>();
+  readonly scene: SceneStream;
+  readonly manifest: string;
+  readonly events: (() => void)[] = [];
+  tools = true;
+  closed = false;
+  private clock = 0;
+  private interval = 0;
+  onAction?: (l: Link, action: GuestAction) => void;
+  constructor(
+    readonly game: Game,
+    readonly server: Server,
+    readonly lan: boolean,
+  ) {
+    this.scene = new SceneStream(game);
+    this.manifest = catalog(game.room);
+    server.onConnect((peer) => {
+      if (this.closed) return;
+      this.links.set(peer.id, {
+        peer,
+        key: "remote-" + ++serial,
+        timeout: 15,
+        ack: 0,
+        sample: 0,
+        seen: 0,
+        replied: 0,
+        serial: 0,
+        sending: false,
+        sent: new Set(),
+        action: 0,
+        credits: 8,
+        cooldown: 0,
+      });
+    });
+    server.onDisconnect((peer, reason) => {
+      const link = this.links.get(peer.id);
+      if (link) link.left = reason || "Player disconnected";
+    });
+    // Network callbacks can run between game frames. Queue scene mutations for
+    // the beginning of a tick. Raw inputs and partial files contain no entities.
+    server.on("party.hello", (h, p) => this.handle(p, (l) => this.hello(l, h)));
+    server.on("party.drive", (m, p) => this.handle(p, (l) => this.receive(l, m)));
+    server.on("party.outfit", (m, p) => this.handle(p, (l) => this.outfit(l, m)));
+    server.on("party.update", (m, p) =>
+      this.handle(
+        p,
+        (l) => {
+          check(l.seat, "Join before editing");
+          try {
+            this.update(l, m);
+          } catch (e) {
+            this.decline(l, e);
+          }
+        },
+        true,
+      ),
+    );
+    server.on("party.answer", (m, p) =>
+      this.handle(
+        p,
+        (l) => {
+          check(l.seat, "Join before mounting");
+          this.game.party.answer(l.key, m.id, m.allow);
+        },
+        true,
+      ),
+    );
+    server.on("party.action", (m, p) =>
+      this.handle(
+        p,
+        (l) => {
+          const a = this.game.room.authority;
+          check(
+            l.seat && m.serial > l.action && m.tick >= a.tick - 30 && m.tick <= a.tick + 2,
+            "Expired action",
+          );
+          l.action = m.serial;
+          check(this.onAction, "Tools are unavailable");
+          this.onAction(l, m);
+        },
+        true,
+      ),
+    );
+  }
+  get pending() {
+    return [...this.links.values()].find((l) => l.hello && !l.left && !l.upload && !l.seat);
+  }
+  private handle(p: Peer, run: (l: Link) => void, deferred = false) {
+    const l = this.links.get(p.id);
+    if (this.closed || !l || l.left) return;
+    const fn = () => {
+      if (this.closed || l.left || this.links.get(p.id) !== l) return;
+      try {
+        run(l);
+      } catch (e) {
+        if (!deferred || !l.seat) l.left = messageOf(e) || "Bad connection";
+        else this.tell(l, messageOf(e));
+      }
+    };
+    if (!deferred) return fn();
+    if (l.credits < 1 || this.events.length >= 40) {
+      l.left = "Too many actions";
+      return;
+    }
+    l.credits--;
+    this.events.push(fn);
+  }
+  private hello(l: Link, h: Hello) {
+    check(!l.hello && !l.upload && !l.seat, "Already joined");
+    check(
+      h.catalog === this.manifest && bodyTypes.has(h.family),
+      "Use matching character and Playground packs",
+    );
+    check(this.game.party.seats.size < 3, "Party is full");
+    l.hello = { ...h, name: playerName(h.name) };
+    l.timeout = 60;
+  }
+  accept(id: string, allow = true) {
+    const l = this.links.get(id);
+    if (!l?.hello || l.seat || l.upload || l.left) return;
+    if (!allow) return this.remove(l, "The host declined the request");
+    if (this.game.party.seats.size >= 3) return this.remove(l, "Party is full");
+    l.timeout = 120;
+    l.upload = { name: l.hello.name, model: 0, data: new Incoming() };
+    this.server.send(l.peer, "party.accepted", {}).catch((e) => {
+      l.left = messageOf(e);
+    });
+  }
+  private receive(l: Link, m: InputFrame) {
+    const { session, actor, lease, serial, tick, revision, seen, ...input } = m;
+    const a = this.game.room.authority;
+    check(
+      l.seat && l.actor === actor && l.seat.stream.lease === lease && session === a.session,
+      "Invalid player assignment",
+    );
+    if (serial <= l.ack) return;
+    check(seen >= l.seen && seen <= l.sample, "Invalid scene acknowledgement");
+    // Confirm consumption even of a control that expired (or arrived during
+    // a rebake). This lets the client immediately resume with fresh input.
+    l.ack = serial;
+    l.seen = seen;
+    if (tick < a.tick - 30 || revision !== (a.claims.get(actor)?.revision ?? 0)) return;
+    this.game.party.receive(l.key, {
+      session,
+      actor,
+      lease,
+      serial,
+      tick,
+      revision,
+      input: input as Drive,
+    });
+  }
+  private decline(l: Link, reason: unknown) {
+    this.server.send(l.peer, "party.declined", { text: messageOf(reason) }).catch((e) => {
+      l.left = messageOf(e);
+    });
+  }
+  private update(l: Link, m: BeginUpload) {
+    const s = this.game.room;
+    check(
+      l.seat && l.actor && !l.upload && l.cooldown <= 0,
+      "A character update is already pending",
+    );
+    check(m.revision === (s.authority.claims.get(l.actor)?.revision ?? 0), "Character has changed");
+    const name = playerName(m.name),
+      ticket = s.beginEdit(l.actor, l.key);
+    l.timeout = 120;
+    l.upload = { name, model: m.revision + 1, data: new Incoming(), ticket };
+    this.server.send(l.peer, "party.accepted", {}).catch((e) => {
+      l.left = messageOf(e);
+    });
+  }
+  private outfit(l: Link, p: Piece) {
+    const u = l.upload;
+    check(u && !u.job && !u.source && p.model === u.model, "Unexpected character");
+    u.source = u.data.take(p);
+    if (u.source) {
+      check("file" in u.source && u.source.file.sheet?.body, "Missing character");
+      const family = u.source.file.sheet.body.family;
+      check(
+        bodyTypes.has(family) && (u.ticket || l.hello?.family === family),
+        "Unknown character family",
+      );
+    }
+  }
+  private install(l: Link, u: Upload, asset: Asset) {
+    const g = this.game,
+      s = g.room;
+    if (u.ticket) {
+      check(l.actor === u.ticket.id && g.party.seats.get(l.key) === l.seat, "Player has left");
+      s.commitEdit(u.ticket, asset, u.name, l.key);
+      l.cooldown = 0.25;
+      s.report(u.name + " changed their character");
+    } else {
+      check(g.party.seats.size < 3, "Party is full");
+      const at = g.nextTo(asset.costume.model.ground + 0.014);
+      const a = s.actor(asset, at, undefined, l.key);
+      a.name = u.name;
+      l.actor = a.id;
+      const t = (l.seat = g.party.invite(l.key, a));
+      if (!s.onscreen) s.show(false, true);
+      this.server
+        .send(l.peer, "party.welcome", {
+          session: s.authority.session,
+          actor: a.id,
+          index: t.index,
+          lease: t.stream.lease,
+        })
+        .catch((e) => {
+          l.left = messageOf(e);
+        });
+    }
+    l.upload = undefined;
+  }
+  private cancel(l: Link) {
+    const u = l.upload;
+    if (u?.job) u.job.cancelled = true;
+    if (u?.ticket) this.game.room.authority.cancelEdit(l.key, u.ticket);
+    l.upload = undefined;
+  }
+  step(dt: number) {
+    for (const run of this.events.splice(0)) run();
+    let budget = true;
+    for (const l of this.links.values()) {
+      const u = l.upload;
+      l.credits = Math.min(l.credits + dt * 5, 8);
+      l.cooldown = Math.max(0, l.cooldown - dt);
+      if (l.left || !l.peer.connected) return this.remove(l, l.left || "Connection closed");
+      if (l.seat && this.game.party.seats.get(l.key) !== l.seat)
+        return this.remove(l, "The host ended your turn");
+      if ((!l.seat || u) && (l.timeout -= dt) <= 0) return this.remove(l, "Join request timed out");
+      if (!u?.source || !budget) continue;
+      budget = false;
+      u.job ??= this.game.room.assets.build(
+        u.source,
+        (asset) => this.install(l, u, asset),
+        (e) => {
+          this.cancel(l);
+          if (l.seat) this.decline(l, e);
+          else l.left = messageOf(e);
+        },
+      );
+      u.job.next(7);
+    }
+  }
+  tell(l: Link, text: string) {
+    this.server.send(l.peer, "party.message", { text: text.slice(0, 148) }).catch((e) => {
+      l.left = messageOf(e);
+    });
+  }
+  push(dt: number) {
+    if (!this.links.size || this.closed) return;
+    this.clock += dt;
+    this.interval += dt;
+    if (this.interval < 1 / 30) return;
+    const alive = [...this.links.values()].filter(
+      (l) =>
+        l.seat?.view &&
+        l.seat.play.actor &&
+        !l.left &&
+        !l.sending &&
+        // Bound the downstream queue when the guest is busy. An outstanding
+        // drive still gets a reply, so two full windows can never deadlock.
+        (l.sample - l.seen < 3 || l.ack > l.replied),
+    );
+    if (!alive.length) return;
+    this.interval %= 1 / 30;
+    const base = this.scene.capture(this.clock);
+    this.clock = 0;
+    for (const l of alive) {
+      const a = this.game.room.authority,
+        seat = l.seat!;
+      const body = this.scene.frame(base, seat, this.tools);
+      const frame = {
+        serial: this.scene.serial,
+        tick: a.tick,
+        ack: l.ack,
+        sample: ++l.sample,
+        revision: a.claims.get(l.actor!)?.revision ?? 0,
+        body,
+      };
+      l.replied = l.ack;
+      l.sending = true;
+      this.flush(l, frame)
+        .catch((e) => {
+          l.left = messageOf(e);
+        })
+        .finally(() => {
+          l.sending = false;
+        });
+    }
+  }
+  // Serialize one transfer per connection. Skip intermediate snapshots if
+  // a previous write is still queued. A slow guest never stalls another.
+  private async flush(
+    l: Link,
+    frame: {
+      serial: number;
+      tick: number;
+      ack: number;
+      sample: number;
+      revision: number;
+      body: string;
+    },
+  ) {
+    if (l.serial !== frame.serial) {
+      l.serial = frame.serial;
+      for (const id of l.sent) if (!this.scene.models.has(id)) l.sent.delete(id);
+      await this.server.send(l.peer, "party.roster", { serial: l.serial, body: this.scene.text });
+    }
+    if (this.closed || l.left) return;
+    await this.server.send(l.peer, "party.frame", frame);
+    if (!l.transfer) {
+      const next = [...this.scene.models].find(([id]) => !l.sent.has(id));
+      if (!next) return;
+      l.sent.add(next[0]);
+      l.transfer = chunks(next[0], JSON.stringify(next[1].costume.recipe));
+    }
+    for (let i = 0; i < 4 && !this.closed && !l.left; i++) {
+      const piece = l.transfer.next();
+      if (piece.done) {
+        l.transfer = undefined;
+        break;
+      }
+      await this.server.send(l.peer, "party.outfit", piece.value);
+    }
+  }
+  remove(l: Link, reason = "Removed by host") {
+    if (!this.links.delete(l.peer.id)) return;
+    l.left = reason;
+    this.cancel(l);
+    this.game.party.leave(l.key);
+    if (l.actor) this.game.room.forget(l.actor);
+    if (l.peer.connected && !this.closed)
+      this.server.disconnect(l.peer, reason.slice(0, 112)).catch(() => {});
+  }
+  close() {
+    this.closed = true;
+    this.events.length = 0;
+    for (const l of this.links.values()) this.remove(l);
+    return this.server.close();
+  }
+}

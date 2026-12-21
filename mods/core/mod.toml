@@ -1,5 +1,8 @@
 initial_scene = "core://studio"
 
+[permissions]
+listen_servers = ["editor"]
+
 [mod]
 id = "core"
 name = "Studio"
