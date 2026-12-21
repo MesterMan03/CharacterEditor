@@ -13,6 +13,9 @@ mods = [
     "mods/editor",
 ]
 
+[platform.steam]
+app_id = 480
+
 [build]
 script_vm = "jsc-trusted"
 exclude_mods = []

@@ -1,3 +1,4 @@
+import { lobbyCode, lobbyId, steamRoute } from "../mods/editor/scripts/playground/lobby-code.ts";
 import { modList, modDifferences } from "../mods/editor/scripts/playground/mod-list.ts";
 import {
   padButtons,
@@ -24,6 +25,20 @@ import { props, stages } from "../mods/stunts/scripts/props.ts";
 import { mounts } from "../mods/stunts/scripts/mounts.ts";
 import type { Command, Mount, Pack } from "../mods/playground/scripts/sdk.ts";
 
+for (const id of [
+  "109775241012345678",
+  "109212290963734528",
+  "109775245211762687",
+  "18446744073709551615",
+  "109212295258701823",
+]) {
+  const code = lobbyCode(id);
+  assert.equal(lobbyId(code), id);
+  assert.equal(lobbyId(code.toLowerCase().replace("-", " ")), id);
+  assert.equal(lobbyId(steamRoute(code)), id);
+}
+for (const invalid of ["", "SZZZ-ZZZZ", "100", "-", "18446744073709551616", "steam://oops"])
+  assert.throws(() => lobbyId(invalid));
 const addon = { id: "zoo", name: "Zoë 🦊", version: "0.3.12" };
 const loader = { id: "box", name: "Boxes", version: "0.1.0" };
 const installed = modList([addon, loader], new Set());

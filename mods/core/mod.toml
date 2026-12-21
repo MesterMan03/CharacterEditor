@@ -2,6 +2,7 @@ initial_scene = "core://studio"
 
 [permissions]
 listen_servers = ["editor"]
+steam_network = ["editor"]
 
 [mod]
 id = "core"
