@@ -253,6 +253,19 @@ function validate(provider: string, p: Pack) {
         number(w.zoom ?? 1, 1, 8),
       "Invalid weapon settings",
     );
+    const flight = w.projectile;
+    if (flight !== undefined)
+      check(
+        flight &&
+          (w.pellets ?? 1) === 1 &&
+          (w.bounces ?? 0) === 0 &&
+          number(flight.speed, 2, 200) &&
+          number(flight.radius, 0.1, 25) &&
+          number(flight.power, -72, 72) &&
+          number(flight.kick, 0, 40) &&
+          number(flight.self ?? 1, 0, 2),
+        "Invalid projectile settings",
+      );
   }
   for (const t of p.behaviors ?? []) {
     fields(t.settings);

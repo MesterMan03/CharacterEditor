@@ -2,7 +2,7 @@
 id = "playground"
 name = "Playground SDK"
 description = "Tools, scene content, commands and events for Character Editor"
-version = "0.1.0"
+version = "0.1.1"
 sides = ["client","server"]
 
 [script]

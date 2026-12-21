@@ -106,6 +106,32 @@ assert.equal(propose(bindings, "jump", "KeyQ").conflicts.length, 0);
 assert.deepEqual(propose(bindings, "reload", "KeyE").conflicts.sort(), ["up", "use"]);
 const catalog = new Content();
 const models = new Content();
+const launcher = {
+  id: "squash",
+  name: "Squash",
+  muzzle: [0, 0, 0.2],
+  color: "#ffaa44",
+  parts: [{ shape: "box", size: [0.1, 0.1, 0.2], color: "#ffaa44" }],
+  interval: 1,
+  reload: 1,
+  magazine: 1,
+  hits: 2,
+  seconds: 2,
+  impulse: 12,
+  projectile: { speed: 30, radius: 6, power: 20, kick: 14 },
+};
+const armory = new Content();
+armory.publish("lab", { weapons: [launcher] } as Pack);
+for (const overrides of [
+  { pellets: 2 },
+  { bounces: 1 },
+  { projectile: null },
+  ...[{ speed: 0 }, { radius: Infinity }, { kick: 41 }, { power: -100 }, { self: 4 }].map((o) => ({
+    projectile: { ...launcher.projectile, ...o },
+  })),
+])
+  assert.throws(() => armory.publish("lab", { weapons: [{ ...launcher, ...overrides }] } as Pack));
+assert.equal(armory.shelf.weapons.get("lab:squash")?.projectile?.kick, 14);
 const part = { id: "gear", name: "Gear", size: [1, 1, 1], color: "#ffffff", shape: "box" };
 for (const mesh of [
   "another://file.glb",

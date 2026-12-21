@@ -93,6 +93,18 @@ export type Placement = { prop: Id; at: Point3; angles?: Point3; fixed?: boolean
 /** Host-resolved hitscan. The local origin of parts is the hand grip. +Z
  * points out of the muzzle. Each trigger discharge counts at most once
  * per limb, including a fan of pellets and reflected rays. */
+/** A single swept projectile. The host resolves direct hits and the radial
+ * impulse. Speed, kick and power are measured in m/s, radius in metres. */
+export type Projectile = {
+  speed: number;
+  radius: number;
+  /** Peak change in speed at the centre, negative for an implosion. */
+  power: number;
+  /** Opposite the aim direction. Applied immediately, even in mid-air. */
+  kick: number;
+  /** Share of the radial impulse applied to the shooter. Defaults to 1. */
+  self?: number;
+};
 export type Weapon = Named & {
   color: string;
   parts: Part[];
@@ -110,6 +122,8 @@ export type Weapon = Named & {
   torsoHits?: number;
   knockdownSeconds?: number;
   automatic?: boolean;
+  /** Overrides hitscan. Use one pellet and zero bounces with this mode. */
+  projectile?: Projectile;
   pellets?: number;
   spread?: number;
   bounces?: number;
@@ -385,6 +399,7 @@ export type Event =
   | { kind: "built"; plan?: Id; tag?: Id; provider?: Id; parts: Record<string, Id> }
   | { kind: "marker"; id: Id; clip: string; layer: boolean; name: string; time: number }
   | { kind: "shot"; weapon: Id; shooter?: Id; origin: Point3; direction: Point3; hits: InputHit[] }
+  | { kind: "detonate"; weapon: Id; shooter?: Id; at: Point3; radius: number; hit?: InputHit }
   | { kind: "reload"; weapon: Id; shooter?: Id }
   | { kind: "limb"; id: Id; limb: string; remaining: number }
   | { kind: "knockdown"; id: Id; zone: "Head" | "Torso" | "Legs"; remaining: number }
