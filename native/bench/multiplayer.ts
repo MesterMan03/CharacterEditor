@@ -201,11 +201,24 @@ function* host(players: number, steam: boolean): Generator<Step> {
     guests.every((t) => t === one || s.weapons.get(t.play.actor!.id)?.ref === "blasters:confetti"),
   );
   s.state.midway = { score: 37, internal: "private value" };
+  const disco = () =>
+    s.extensions.use(s.mod.shelf.tools.get("disco:play")!, {
+      at: [3, 0, 7],
+      normal: [0, 1, 0],
+      direction: [0, -1, 0],
+    });
+  disco();
+  yield* wait("live disco", () => !!s.state.disco?.round);
   s.issue({ op: "resize", id: block.id, size: [1.32, 0.82, 0.96] });
   yield* wait("new appearance", () => s.authority.claims.get(actor.id)?.revision === 1);
   check(
     one.play.actor !== actor && one.play.actor!.name === "Visor guest" && g.play.active,
     "Seat lost on edit",
+  );
+  disco();
+  yield* wait(
+    "disco cleanup",
+    () => !s.state.disco?.round && ![...s.props.values()].some((t) => t.type === "disco:saucer"),
   );
   // Spectators draw their second blaster only after the new rig is on screen.
   yield* wait("other players saw new rig", () =>
@@ -461,6 +474,13 @@ function* guest(index: number, players: number): Generator<Step> {
       () => !!room.hud?.readings?.some(([name, v]) => name === "Bullseyes" && v === "37"),
     );
     check(!JSON.stringify(room.hud).includes("private value"), "Guest received private state");
+    yield* wait(
+      "Disco Panic on guest",
+      () =>
+        !!room.hud?.readings?.some(([name]) => name === "Disco Panic") &&
+        [...world.props.values()].some((t) => t.type === "disco:saucer"),
+    );
+    info.disco = true;
     yield* idle(42);
     const turning: Point3[] = [];
     for (let n = 0; n < 36; n++) {
