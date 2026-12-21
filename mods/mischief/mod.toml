@@ -1,0 +1,12 @@
+[mod]
+id = "mischief"
+name = "Mischief"
+version = "0.1.0"
+description = "A standalone example pack of toy tools and event handlers"
+sides = ["client"]
+
+[script]
+client = "scripts/client.ts"
+
+[dependencies]
+playground = "^0.1.0"

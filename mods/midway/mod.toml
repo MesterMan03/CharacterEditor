@@ -1,0 +1,13 @@
+[mod]
+id = "midway"
+name = "Midway"
+version = "0.1.0"
+description = "Spin through a sweeper, knock down targets or adopt a very bouncy friend."
+sides = ["client"]
+
+[script]
+client = "scripts/client.ts"
+
+[dependencies]
+playground = "^0.1.0"
+stunts = "^0.1.0"
