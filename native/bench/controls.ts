@@ -43,6 +43,50 @@ run("controls", function* (): Generator<Step> {
   yield* press("Escape");
   yield* press("KeyP");
   check(g.play.active && s.player === a, "Could not possess");
+  // Blur while possessed with and without solo auto-pause. The first click
+  // back into the window must not move the aim or fire the equipped gun.
+  const mouse = {
+    dx: 93,
+    dy: -17,
+    left: true,
+    right: false,
+    middle: false,
+    pressed: true,
+    alt: false,
+  };
+  yield* press("Digit2");
+  const held = s.weapons.get(a.id)!;
+  for (const pause of [true, false]) {
+    prefs.values.autoPause = pause;
+    const time = s.seconds,
+      yaw = g.play.yaw,
+      rounds = held.rounds;
+    for (let n = 0; n < 6; n++) yield { focused: false, keys: new Set(["KeyP", "KeyW"]) };
+    check(
+      g.play.active &&
+        s.player === a &&
+        s.authority.claims.get(a.id)?.controller === s.authority.host,
+      "Focus loss released the FPS seat",
+    );
+    check((s.seconds === time) === pause, "Solo pause preference ignored");
+    yield { mouse };
+    yield { mouse: { ...mouse, pressed: false } };
+    check(
+      g.play.active && g.play.yaw === yaw && held.rounds === rounds,
+      "Refocus click fired or turned",
+    );
+    yield { mouse: { ...mouse, left: false, pressed: false } };
+    check(g.play.yaw !== yaw, "Mouse look did not resume");
+  }
+  prefs.values.autoPause = true;
+  yield* press("Escape");
+  check(!s.player && !g.play.active, "Escape left a stale camera");
+  yield* press("F4");
+  check(b.dialogs.visible, "Toolbar still locked after blur");
+  yield* press("Escape");
+  yield* press("KeyP");
+  yield* press("Digit0");
+  info.focusRecovered = true;
   const start = a.position;
   for (let n = 0; n < 21; n++) yield { keys: new Set(["ControlLeft", "KeyS"]) };
   check(
@@ -75,6 +119,12 @@ run("controls", function* (): Generator<Step> {
   check(
     g.play.active && app.overlay === "settings" && s.player === a,
     "Control panel lost possession",
+  );
+  yield { focused: false };
+  yield;
+  check(
+    app.overlay === "settings" && g.play.active && s.player === a,
+    "Blur through Settings dropped control",
   );
   yield { p: { ...p(450, 530).p, scroll: -8 } };
   yield* click(567, 472);
@@ -110,6 +160,10 @@ run("controls", function* (): Generator<Step> {
   yield* press("Escape");
   check(!g.play.active, "Escape did not leave FPS");
   yield* press("KeyV");
+  const before = s.cameras.free.yaw;
+  yield { focused: false };
+  yield { mouse };
+  check(b.flying && s.cameras.free.yaw === before, "Focus change dropped or turned free flight");
   const pos = s.cameras.free.at;
   for (let n = 0; n < 12; n++) yield { keys: new Set(["ControlRight", "KeyS"]) };
   check(

@@ -52,6 +52,7 @@ export class Controls {
   scale = 1;
   dt = 0;
   focused = true;
+  private refocusClick = false;
   captured = false;
   padCapture = false;
   p = outside;
@@ -105,6 +106,7 @@ export class Controls {
   }
   update(f: Frame) {
     this.dt = clamp(f.seconds, 0, 0.1);
+    const returning = !this.focused && f.focused;
     this.focused = f.focused;
     this.pads = f.pads ?? [];
     this.padCapture = false;
@@ -114,10 +116,38 @@ export class Controls {
     this.previous = this.keys;
     this.keys = new Set<string>();
     if (f.focused) for (const key of f.keys) this.keys.add(canonical(key));
-    const m = f.mouse,
-      p = f.p,
+    const m = f.focused ? f.mouse : undefined,
+      p = f.focused ? f.p : null,
       last = this.p;
+    // The click used to activate a window belongs to the desktop. Swallow
+    // held buttons until release, including a switch to relative mouse input.
+    this.refocusClick =
+      (returning || this.refocusClick) &&
+      !!(
+        m?.left ||
+        m?.right ||
+        m?.middle ||
+        m?.pressed ||
+        m?.alt ||
+        p?.down ||
+        p?.secondary ||
+        p?.middle ||
+        p?.pressed
+      );
     this.captured = !!m;
+    if (this.refocusClick || returning) {
+      this.p = outside;
+      this.dx = this.dy = this.wheel = 0;
+      this.pressed =
+        this.alt =
+        this.middle =
+        this.held =
+        this.right =
+        this.middleDown =
+        this.released =
+          false;
+      return;
+    }
     this.p =
       p && f.focused ? { ...p, x: p.x / this.fit, y: (p.y - 360) / this.fit + 360 } : outside;
     const valid = last.inside && this.p.inside;

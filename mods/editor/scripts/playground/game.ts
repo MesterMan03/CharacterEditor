@@ -328,18 +328,16 @@ export class Game {
     }
     c.resize(i);
     b.refresh();
-    if (!i.focused) {
-      if (this.play.active) {
-        if (!this.net.host) this.play.release();
-        else if (!this.blurred) {
-          this.blurred = true;
-          Window.setInputMode("pointer");
-        }
-      }
-      if (b.flying) b.fly(false);
-    } else if (this.blurred && !locked) {
+    // Window focus controls pointer capture, never possession or the camera.
+    // The single-player auto-pause option only affects the simulation clock.
+    if (!i.focused && !this.blurred) {
+      this.blurred = true;
+      b.cancelInput();
+      if (this.play.active || b.flying) Window.setInputMode("pointer");
+    } else if (this.blurred && i.focused && !locked) {
       this.blurred = false;
       if (this.play.active) this.play.resume();
+      else if (b.flying) Window.setInputMode("game");
     }
     if (this.reportPhoto) {
       s.report(this.reportPhoto);

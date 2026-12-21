@@ -262,9 +262,12 @@ export class Toolbox {
     this.cursor = undefined;
     this.releaseExtension();
   }
-  interrupt() {
+  cancelInput() {
     this.clear();
     this.wheel = false;
+  }
+  interrupt() {
+    this.cancelInput();
     this.fly(false);
   }
   reset() {
@@ -421,7 +424,6 @@ export class Toolbox {
     if (!allowed) {
       this.active.idle?.();
       this.cursor = undefined;
-      if (!i.focused) this.interrupt();
       return;
     }
     if (

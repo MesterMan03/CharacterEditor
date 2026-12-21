@@ -304,7 +304,7 @@ export class Play {
     steer(a, dir, wanted, dt, run, ground, s.air);
   }
   input(i: Controls, dt: number, locked: boolean) {
-    if (!i.focused && this.active) this.suspend();
+    if (!i.focused) this.buffer = 0;
     const v = this.session.prefs.values;
     this.drive(
       this.active && i.focused && !locked
