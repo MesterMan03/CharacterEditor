@@ -1,2 +1,2 @@
-import { launch } from "./app.ts";
-launch();
+import { launchStudio } from "./playground/app.ts";
+launchStudio();

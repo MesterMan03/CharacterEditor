@@ -78,6 +78,17 @@ export function drawUI(a: Editor, paint: Painter) {
     // The picker is the whole workspace until a character is ready.
     box(0, 0, width, 720, "#181621");
     if (a.dialog) dialog(a, w);
+    if (a.navigation && !a.job)
+      button(
+        15,
+        13,
+        104,
+        32,
+        a.navigation.draft ? "Cancel edit" : "Main menu",
+        a.navigation.home,
+        "plain",
+        13,
+      );
     if (a.job || a.notice)
       text(
         a.job ? a.job.message + "…" : a.notice,
@@ -121,8 +132,12 @@ export function drawUI(a: Editor, paint: Painter) {
   gradient(0, 0, rail, 720, "#0d0c13", "#18171f", 0.37, 0.22);
   box(rail - 1, 69, 1, 573, ink, 0, 0, 0.08);
   mark(w, mx);
+  if (a.navigation && hit(6, 8, rail - 12, 42, a.navigation.home))
+    tip = { x: 62, y: 62, s: a.navigation.draft ? "Cancel edit" : "Main menu" };
   text("Character Editor", rail + 1, 28, 23, ink, true);
-  button(a.panel - 92, 12, 70, 32, "+  New", () => a.modal("New character"), "plain", 13);
+  if (a.navigation?.draft)
+    button(a.panel - 118, 12, 102, 32, "Cancel edit", a.navigation.home, "plain", 13);
+  else button(a.panel - 92, 12, 70, 32, "+  New", () => a.modal("New character"), "plain", 13);
   const selected = a.tab;
   const sections: [number, string][] = [
     [4, "anatomy"],
@@ -158,6 +173,43 @@ export function drawUI(a: Editor, paint: Painter) {
   tool(mx, 615, "settings", "Settings", () => a.modal("Settings"), 24);
   if (a.anatomy) anatomy(a, w);
   else inspector(a, w);
+  if (a.navigation && !a.job) {
+    const hot = hit(mx - 23, 535, 46, 46, a.navigation.play);
+    box(mx - 20, 538, 40, 40, hot ? ink : accent, 10);
+    w.polygons(
+      mx - 6,
+      549,
+      15,
+      18,
+      [
+        [
+          [0, 0],
+          [1, 0.5],
+          [0, 1],
+        ],
+      ],
+      bar,
+    );
+    if (hot)
+      tip = {
+        x: 97,
+        y: 558,
+        s: a.navigation.draft ? "Apply to scene   F5" : "Send to Playground   F5",
+      };
+    if (width - a.panel > (compact ? 459 : 587))
+      button(
+        width - (compact ? 461 : 585),
+        13,
+        126,
+        32,
+        a.navigation.draft ? "Apply   F5" : "Playground   F5",
+        a.navigation.play,
+        a.navigation.draft ? "solid" : "on",
+        12,
+      );
+    else if (a.navigation.draft)
+      button(a.panel + 12, 106, 108, 30, "Apply   F5", a.navigation.play, "solid", 12);
+  }
 
   // Lightweight command strip, kept outside the hit area of the inspector.
   const tw = compact ? 311 : 435,

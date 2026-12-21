@@ -355,6 +355,31 @@ export function createCapture(lab: Swatch, gpu: ReturnType<typeof allocateCoat>,
   let hidden = false;
   return {
     draw,
+    destroy() {
+      for (const resource of [
+        present,
+        render,
+        depthPass,
+        color,
+        shadow,
+        display,
+        sampler,
+        coat,
+        caster.pipeline,
+        character.pipeline,
+        plain.pipeline,
+        floor.pipeline,
+        base.pipeline,
+        indices,
+        positions,
+        meshDepth,
+        photoFrame,
+        fabric,
+        stage,
+        frame,
+      ])
+        resource?.destroy();
+    },
     hide() {
       if (present && !hidden) {
         present.setEnabled(false);

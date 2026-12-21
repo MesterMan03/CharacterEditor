@@ -2,7 +2,7 @@
 root = "assets"
 
 [mod]
-description = "Editable strand material workbench"
+description = "Character creation and Playground"
 id = "editor"
 name = "Character Editor"
 sides = ["client"]
@@ -14,3 +14,4 @@ client = "scripts/client.ts"
 [dependencies]
 core = "*"
 fur = "^0.1.0"
+playground = "^0.1.0"

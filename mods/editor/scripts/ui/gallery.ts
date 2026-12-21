@@ -65,6 +65,13 @@ function hide(cards: Card[] | undefined, from = 0) {
     }
   }
 }
+export function hideGallery(a: Editor) {
+  hide(catalogs.get(a));
+}
+export function disposeGallery(a: Editor) {
+  for (const slot of catalogs.get(a) ?? []) slot.entity.destroy();
+  catalogs.delete(a);
+}
 export function gallery(a: Editor, w: Widgets) {
   const family = families[0],
     def = bodyTypes.get(family);
@@ -107,6 +114,17 @@ export function gallery(a: Editor, w: Widgets) {
   const baseY = top + (bottom - top - hero - 116) * 0.5;
   const begin = () => state.create(family);
   text("New " + def.name.toLowerCase(), x, 52, 30, ink, true);
+  if (a.navigation)
+    button(
+      last - (a.body ? 142 : 92),
+      40,
+      92,
+      35,
+      a.navigation.draft ? "Cancel edit" : "Main menu",
+      a.navigation.home,
+      "plain",
+      13,
+    );
   text("Build from a base or open an example. Every part stays editable.", x + 1, 89, 14, mute);
   if (a.body) button(last - 35, 40, 35, 35, "×", () => a.close(), "plain", 24);
   box(x, 113, width, 1, mute, 0, 0, 0.15);

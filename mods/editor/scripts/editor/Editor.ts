@@ -200,6 +200,7 @@ export class Editor {
   busy = false;
   reflow = false;
   customName?: string;
+  navigation?: { home(): void; play(): void; draft?: boolean };
   saved: string;
   view!: View;
   dialog: Dialog | null = null;
@@ -377,7 +378,7 @@ export class Editor {
       this.modal("Discard edits?", { action });
     else action();
   }
-  private loadCharacter(recipe: Recipe, name: string) {
+  loadCharacter(recipe: Recipe, name: string) {
     this.close();
     this.defer(this.model.loadSteps(recipe, this.guideBatch), "Loading character", () => {
       this.characters.reset();
@@ -490,6 +491,7 @@ export class Editor {
     const d = this.dialog;
     if (d) {
       if (edge("Escape")) {
+        if (!this.body && d.kind === "New character" && this.navigation) this.navigation.home();
         this.close();
         return;
       }
@@ -518,6 +520,7 @@ export class Editor {
       return;
     }
     if (edge("Escape")) this.characters.cancel();
+    if (this.navigation && !ctrl && edge("F5") && this.body) this.navigation.play();
     if (ctrl && edge("KeyN")) {
       this.modal("New character");
       return;

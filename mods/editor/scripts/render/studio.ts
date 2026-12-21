@@ -69,11 +69,13 @@ export function studio(lab: Swatch, gpu: ReturnType<typeof allocateCoat>) {
     .setComponent(new BuiltInComponents.Transform())
     .setComponent(new BuiltInComponents.PointLight({ intensity: 0 }));
   lamp.setEnabled(false);
+  const lights = [lamp, key, rim, fill];
   function softbox() {
     const box = Scene.createEntity()
       .setComponent(new BuiltInComponents.Transform())
       .setComponent(new BuiltInComponents.SpotLight({ innerDegrees: 38, outerDegrees: 46 }));
     box.setEnabled(false);
+    lights.push(box);
     return (
       info: ReturnType<typeof studioRig>["main"],
       tint: V3,
@@ -119,7 +121,7 @@ export function studio(lab: Swatch, gpu: ReturnType<typeof allocateCoat>) {
   let lastCamera = "",
     lastLights = "",
     lastColors = "",
-    hidden = false;
+    hidden = true;
   function sync(
     v: View,
     width: number,
@@ -276,5 +278,29 @@ export function studio(lab: Swatch, gpu: ReturnType<typeof allocateCoat>) {
       lastColors = colorKey;
     }
   }
-  return { coat, sync, prepareCharacter };
+  function show(visible: boolean) {
+    if (visible) {
+      Engine.setMainCamera(camera);
+      for (const e of [key, rim, fill]) e.setEnabled(true);
+      return;
+    }
+    for (const e of [floor, coat, detail, paws, extras, ...lights]) e.setEnabled(false);
+    hidden = true;
+    // Both the ordinary editor and a session draft can upload the shared
+    // scene backing. Rebind the correct mesh when returning to this editor.
+    source = undefined;
+    lastMode = -1;
+    lastLights = lastColors = lastCamera = "";
+  }
+  function destroy() {
+    show(false);
+    for (const e of [
+      detail,
+      paws,
+      extras,
+      ...lights.filter((e) => e !== key && e !== rim && e !== fill),
+    ])
+      e.destroy();
+  }
+  return { coat, sync, prepareCharacter, show, destroy };
 }

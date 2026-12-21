@@ -298,6 +298,20 @@ export function createRenderer(lab: Swatch, layout: TiledLayout, coverage = fals
     attach() {
       scene = studio(lab, gpu);
     },
+    destroy() {
+      scene?.destroy();
+      capture?.destroy();
+      batch?.destroy();
+      gpu.destroy();
+    },
+    show(visible: boolean) {
+      if (!visible) {
+        gpu.visible(false);
+        batch?.visible(false);
+        capture?.hide();
+      }
+      scene?.show(visible);
+    },
     refresh,
     sync,
     prepareCharacter,

@@ -10,12 +10,12 @@ import { Editor } from "./editor/Editor.ts";
 import { TouchControls } from "./editor/touch.ts";
 import { paint } from "./ui/paint.ts";
 import { drawUI } from "./ui/workspace.ts";
+import { hideGallery, disposeGallery } from "./ui/gallery.ts";
 
-export function workbench(initialize = true) {
+export function workbench(initialize = true, painter = paint()) {
   const layout = tiledLayout(),
     model = createSwatch(0, layout, initialize);
   const editor = new Editor(model, createRenderer(model, layout));
-  const painter = paint();
   let presentJob: "refresh" | "paint" | undefined;
   let brushReady = false;
 
@@ -84,7 +84,21 @@ export function workbench(initialize = true) {
       }
     }
   }
-  return { editor, frame };
+  function show(visible: boolean) {
+    if (!visible) {
+      hideGallery(editor);
+      editor.end();
+      editor.close();
+    }
+    editor.gpu.show(visible);
+    editor.dirty = true;
+    editor.hits = [];
+  }
+  function destroy() {
+    disposeGallery(editor);
+    editor.gpu.destroy();
+  }
+  return { editor, frame, show, destroy };
 }
 
 export function launch() {
