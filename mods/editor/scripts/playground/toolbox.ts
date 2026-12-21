@@ -13,6 +13,8 @@ import { drawAim } from "./reticle.ts";
 
 export const pages = {
   Cast: ["cast", "Characters"],
+  Play: ["target", "Play"],
+  Multiplayer: ["multiplayer", "Multiplayer"],
   Physics: ["physics", "Physics"],
   Build: ["cube", "Build"],
   Wiring: ["wire", "Wiring"],
@@ -20,7 +22,6 @@ export const pages = {
   Mount: ["mount", "Mounting"],
   Motion: ["motion", "Animation"],
   Cameras: ["camera", "Cameras"],
-  Play: ["target", "First person"],
   Takes: ["take", "Takes"],
   World: ["world", "World"],
   Mods: ["community", "Mod tools"],
@@ -287,7 +288,7 @@ export class Toolbox {
     if (!this.panels.has(page)) return;
     const changed = page !== this.page;
     if (changed) {
-      if (this.game.party.framing && page !== "Play") this.s.cameras.detach();
+      if (this.game.party.framing && page !== "Multiplayer") this.s.cameras.detach();
       this.clear();
       this.panels.get(this.page)?.leave?.();
       this.page = page;

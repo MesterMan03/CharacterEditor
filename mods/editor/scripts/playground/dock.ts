@@ -280,7 +280,7 @@ export function sidebar(b: Toolbox, ui: UI) {
     const entries = pageNames.filter((k) => b.panels.has(k));
     let y = top + 10;
     for (const k of entries) {
-      if (k === "Pose" || k === "Cameras" || k === "World") {
+      if (k === "Physics" || k === "Pose" || k === "Cameras" || k === "World") {
         w.box(13, y + 1, 28, 1, ink, 0, 0, 0.1);
         y += 7;
       }
@@ -288,7 +288,8 @@ export function sidebar(b: Toolbox, ui: UI) {
         on = k === b.page;
       if (on) w.box(1, y + 7, 3, 23, accent, 2);
       ui.symbol(8, y, 38, 38, glyph, () => b.open(k), name, on, 20);
-      y += 43;
+      if (k === "Multiplayer" && game.net.host) w.ring(42, y + 6, 3, 3, cyan);
+      y += 41;
     }
     ui.symbol(
       8,

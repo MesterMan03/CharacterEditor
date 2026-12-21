@@ -29,6 +29,10 @@ run("workshop", function* (): Generator<Step> {
 
   yield* shot("toolbar");
   yield* click(24, 118);
+  check(String(b.page) === "Play", "Play page missing");
+  yield* click(24, 161);
+  check(String(b.page) === "Multiplayer", "Multiplayer page missing");
+  yield* click(24, 209);
   check(b.page === "Physics", "Rail failed");
   yield* click(114, 132);
   check(b.tool === "grab", "Grab button failed");

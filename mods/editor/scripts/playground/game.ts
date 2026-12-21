@@ -1,3 +1,4 @@
+import { multiplayerTools } from "./multiplayer-tools.ts";
 import { Multiplayer } from "./multiplayer.ts";
 import { invitations } from "./network-tools.ts";
 import { hotkeys } from "./hotbar.ts";
@@ -100,6 +101,7 @@ export class Game {
     wiringTools(tools);
     cameraTools(tools);
     playTools(tools);
+    multiplayerTools(tools);
     sceneTools(tools);
     mountTools(tools);
     poseTools(tools);
