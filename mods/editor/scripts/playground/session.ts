@@ -187,19 +187,24 @@ export class Session extends Room implements Receiver {
   }
   respond = (provider: string, res: Response) => {
     const origin = { peer: this.authority.host, mod: provider };
-    this.submit(origin, { ...res, serial: this.authority.next(origin) });
+    this.submit(origin, { ...res, serial: this.authority.next(origin) }, res.simulation === true);
   };
   issue(...commands: Command[]) {
     const a = this.authority,
       origin = { peer: a.host };
     this.submit(origin, { session: a.session, tick: a.tick, serial: a.next(origin), commands });
   }
-  submit(origin: Origin, packet: Request) {
+  submit(origin: Origin, packet: Request, simulation = false) {
     // Name resolution is scoped to the sender's registered pack. A physical
     // action always carries its simulation tick, even for this local host.
     this.authority.submit(origin, packet, (commands) => {
       const edited = commands.some(
         (c) =>
+          !(
+            simulation &&
+            origin.mod &&
+            (c.op === "move" || c.op === "paint" || c.op === "freeze")
+          ) &&
           ![
             "impulse",
             "say",

@@ -21,7 +21,7 @@ registerPack({
   props: [
     {
       id: "fruit",
-      name: "Bad Apple",
+      name: "Angry fruit",
       category: "Arcade",
       shape: "ball",
       size: [0.86, 0.86, 0.86],

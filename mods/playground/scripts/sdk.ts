@@ -536,8 +536,11 @@ Message.onNotification(({ message, sourceModId }) => {
   if (m.kind !== "event") return;
   const context = JSON.parse(m.data) as Omit<Context, "dispatch">;
   const { session, tick } = context.view;
+  // Simulation-driven prop animation must not push an undo entry on every
+  // update. Construction and user-initiated changes still have normal history.
+  const simulation = context.event.kind === "tick" || context.event.kind === "think";
   const dispatch = (...commands: Command[]) =>
-    notify(host, "commands", { session, tick, commands });
+    notify(host, "commands", { session, tick, commands, simulation });
   for (const fn of listeners) {
     try {
       fn({ ...context, dispatch });
@@ -620,7 +623,7 @@ export function registerActivity(activity: {
   registerPack({
     ...local,
     events: [...new Set<Event["kind"]>(["built", "tick", ...(activity.events ?? [])])],
-    tickWhile: "round",
+    tickWhile: "active",
     readouts: [
       ...(local.readouts ?? []),
       { id: "timer", key: "clock", name: tool.name, color, unit: " s", max: duration },
@@ -646,6 +649,7 @@ export function registerActivity(activity: {
   const stop = (ctx: Context, r: Round) => [
     ...clean(ctx, r),
     set("round", null),
+    set("active", null),
     set("clock", null),
   ];
   registerItem(
@@ -670,7 +674,7 @@ export function registerActivity(activity: {
           set("action", "Get ready!"),
           set("table", null),
         );
-      } else ctx.dispatch(set("action", null), set("table", null));
+      } else ctx.dispatch(set("active", null), set("action", null), set("table", null));
     },
   );
   return onPlayground((ctx) => {
@@ -687,6 +691,12 @@ export function registerActivity(activity: {
         names: {},
         data: {},
       };
+    }
+    // Retire finished scoreboards, then unsubscribe from the game clock.
+    // The deadline follows pause, slow motion and saved scene time.
+    if (!r && e.kind === "tick" && typeof state.active === "number" && v.seconds >= state.active) {
+      ctx.dispatch(set("active", null), set("action", null), set("table", null));
+      return;
     }
     if (!r || e.kind === "use" || e.kind === "drag" || e.kind === "release") return;
     const round = r;
@@ -737,16 +747,18 @@ export function registerActivity(activity: {
       const tied = leaders.length > 1 && round.scores[first] === round.scores[leaders[1]];
       queue.push(
         ...stop(ctx, round),
+        set("active", v.seconds + 7),
         set("action", !first ? "Round over" : tied ? "Draw!" : round.names[first] + " wins!"),
       );
     } else {
+      if (e.kind === "built") queue.push(set("active", true));
       if (state.clock !== Math.ceil(left)) queue.push(set("clock", Math.ceil(left)));
       if (e.kind === "built" || JSON.stringify(round) !== before) queue.push(set("round", round));
     }
     if (queue.length) ctx.dispatch(...queue);
   });
 }
-export type Response = { session: Id; tick: number; commands: Command[] };
+export type Response = { session: Id; tick: number; commands: Command[]; simulation?: boolean };
 /** Host entry. Each VM receives only the data the host sends to that VM. */
 export function playgroundHost(
   receive: (provider: string, pack: Pack) => void,

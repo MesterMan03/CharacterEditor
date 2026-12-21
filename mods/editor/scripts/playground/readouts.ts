@@ -1,5 +1,5 @@
 import type { Session } from "./session.ts";
-import { bar, control, ink, fmt, cyan, short, measure, type UI } from "./ui.ts";
+import { bar, control, ink, fmt, cyan, short, measure, wrapText, type UI } from "./ui.ts";
 import { clamp } from "./space.ts";
 
 // Share only the same bounded scalar strings and progress displayed to the host.
@@ -7,7 +7,11 @@ import { clamp } from "./space.ts";
 export type Readings = [name: string, value: string, color: string, progress: number][];
 export function collectReadouts(s: Session) {
   const values: Readings = [];
-  for (const d of s.mod.shelf.readouts.values()) {
+  const definitions = [...s.mod.shelf.readouts.values()];
+  // Keep the live game ahead of old results and passive counters.
+  const playing = (p: string) => Number(!!s.state[p]?.round);
+  if (definitions.length > 6) definitions.sort((a, b) => playing(b.provider) - playing(a.provider));
+  for (const d of definitions) {
     const n = s.state[d.provider]?.[d.key];
     if (typeof n !== "string" && typeof n !== "number" && typeof n !== "boolean") continue;
     const value =
@@ -54,14 +58,27 @@ export function drawReadouts(ui: UI, r: Readings | undefined, y: number) {
   );
   const x = width - size - 16;
   for (const [name, value, tint, f] of r) {
-    w.box(x, y, size, 34, bar, 8, 0, 0.92);
+    const room = size - label - 32;
+    const lines = measure(value, 13, true) > room ? wrapText(value, room * 0.9, 13) : [value];
+    const h = lines.length > 1 ? 51 : 34;
+    w.box(x, y, size, h, bar, 8, 0, 0.92);
     w.text(short(name, label + 2, 12.5, true), x + 11, y + 16, 12.5, ink, true);
-    w.text(short(value, size - label - 32, 13, true), x + size - 11, y + 16, 13, tint, true, 1);
+    w.text(short(lines[0] ?? "", room, 13, true), x + size - 11, y + 16, 13, tint, true, 1);
+    if (lines.length > 1)
+      w.text(
+        short(lines.slice(1).join(" "), room, 13, true),
+        x + size - 11,
+        y + 33,
+        13,
+        tint,
+        true,
+        1,
+      );
     if (f >= 0) {
-      w.box(x + 8, y + 28, size - 16, 3, control, 1);
-      if (f > 0) w.box(x + 8, y + 28, (size - 16) * f, 3, tint, 1);
+      w.box(x + 8, y + h - 6, size - 16, 3, control, 1);
+      if (f > 0) w.box(x + 8, y + h - 6, (size - 16) * f, 3, tint, 1);
     }
-    ui.hit(x, y, size, 34, () => {}, false, name + "  ·  " + value);
-    y += 39;
+    ui.help(x, y, size, h, name + "  ·  " + value);
+    y += h + 5;
   }
 }
