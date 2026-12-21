@@ -107,7 +107,13 @@ function model(
   return {
     parts,
     muzzle: [0, 0.086, length + 0.026],
-    support: long ? [0, 0.017, 0.237] : undefined,
+    support: long
+      ? [
+          0,
+          style === "sucker" ? -0.009 : 0.006,
+          style === "pump" ? 0.205 : style === "repeater" ? 0.152 : 0.174,
+        ]
+      : undefined,
   };
 }
 
@@ -119,8 +125,8 @@ function launcher(): Weapon {
     box([0, -0.01, -0.006], [0.064, 0.2, 0.08], grip, [15, 0, 0]),
     box([0, -0.084, -0.026], [0.077, 0.05, 0.094], foam, [15, 0, 0]),
     box([0, 0.061, 0.122], [0.104, 0.092, 0.37], blue),
-    box([0, 0.01, 0.297], [0.08, 0.141, 0.094], grip, [-14, 0, 0]),
-    box([0, -0.043, 0.288], [0.088, 0.041, 0.107], flare, [-14, 0, 0]),
+    box([0, 0.01, 0.213], [0.08, 0.141, 0.094], grip, [-14, 0, 0]),
+    box([0, -0.043, 0.204], [0.088, 0.041, 0.107], flare, [-14, 0, 0]),
     tube(0, 0.132, 0.118, 0.177, 0.756, blue),
     tube(0, 0.132, -0.196, 0.218, 0.107, grip),
     tube(0, 0.132, -0.23, 0.226, 0.043, flare),
@@ -159,7 +165,14 @@ function launcher(): Weapon {
     color: foam,
     parts,
     muzzle: [0, 0.132, 0.681],
-    support: [0, 0.015, 0.298],
+    support: [0, -0.013, 0.187],
+    grip: {
+      rest: [-0.218, -0.336, 0.277],
+      aim: [-0.103, -0.279, 0.316],
+      palm: 49,
+      roll: 7,
+      reload: [0.048, 0.16, -0.138],
+    },
     interval: 0.72,
     magazine: 3,
     reload: 1.75,
@@ -191,6 +204,7 @@ function launcher(): Weapon {
 const weapons: Weapon[] = [
   {
     id: "zip",
+    grip: { rest: [-0.149, -0.225, 0.403], aim: [0, -0.166, 0.404], roll: -13 },
     item: { slot: 1, label: "Zip", icon: "gun" },
     name: "Zip pistol",
     description: "A precise pop with a quick reset. Three hits disable a limb.",
@@ -207,6 +221,13 @@ const weapons: Weapon[] = [
   },
   {
     id: "soda",
+    grip: {
+      rest: [-0.196, -0.27, 0.297],
+      aim: [0, -0.165, 0.338],
+      roll: -7,
+      palm: 53,
+      reload: [0.025, -0.199, 0.132],
+    },
     item: { slot: 2, label: "Soda", icon: "gun" },
     name: "Soda sprayer",
     description: "Hold to shower a target. A little less accurate at a distance.",
@@ -225,6 +246,13 @@ const weapons: Weapon[] = [
   },
   {
     id: "confetti",
+    grip: {
+      rest: [-0.181, -0.284, 0.27],
+      aim: [0, -0.171, 0.305],
+      roll: 3,
+      palm: 85,
+      reload: [0, -0.034, 0.137],
+    },
     item: { slot: 3, label: "Pop", icon: "blast" },
     name: "Confetti cannon",
     description: "Twelve pellets in a fan. Can hit more than one limb per shot.",
@@ -243,6 +271,13 @@ const weapons: Weapon[] = [
   },
   {
     id: "needle",
+    grip: {
+      rest: [-0.177, -0.301, 0.32],
+      aim: [0, -0.196, 0.29],
+      palm: 67,
+      roll: -2,
+      reload: [0.074, 0.042, 0.098],
+    },
     item: { slot: 4, label: "Star", icon: "target" },
     name: "Stargazer",
     description: "Pinpoint pulse with a scope. Hold aim for 4× magnification.",
@@ -260,6 +295,13 @@ const weapons: Weapon[] = [
   },
   {
     id: "skip",
+    grip: {
+      rest: [-0.205, -0.269, 0.317],
+      aim: [0, -0.183, 0.343],
+      palm: 37,
+      roll: -17,
+      reload: [0.076, 0.016, 0.218],
+    },
     item: { slot: 5, label: "Skip", icon: "path" },
     name: "Skip shot",
     description: "Bounces three times. Bank a shot off the floor or the mirror.",
@@ -278,6 +320,13 @@ const weapons: Weapon[] = [
   },
   {
     id: "hoover",
+    grip: {
+      rest: [-0.224, -0.315, 0.266],
+      aim: [-0.066, -0.216, 0.316],
+      palm: 81,
+      roll: 12,
+      reload: [0.097, -0.094, 0.25],
+    },
     item: { slot: 6, label: "Pull", icon: "wind" },
     name: "Backdraft",
     description: "Pull loose objects toward you and launch them upward.",

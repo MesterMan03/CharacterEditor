@@ -1,3 +1,4 @@
+import { holdWeapon } from "./weapon-grip.ts";
 import { bodyHit, support } from "./stagger.ts";
 import { BuiltInComponents as C, type Entity } from "@whatever-engine/api";
 import type { InputHit, Weapon } from "@mods/playground";
@@ -429,7 +430,7 @@ export class Armory {
       }
       if (!g.model || g.source !== w) {
         g.model?.destroy();
-        g.model = propEntity();
+        g.model = propEntity().setInterpolation(false);
         equip(g.model, { ...w, shape: "box", size: [1, 1, 1], boundsOnly: true }, { shine: 0.32 });
         g.source = w;
         g.scoped = false;
@@ -444,35 +445,18 @@ export class Armory {
       const q = P.combine(view, turn(180)),
         reload = g.loading ? Math.sin(Math.PI * clamp(g.loading / w.reload, 0, 1)) : 0;
       const kick = g.kick * (s.prefs.values.reduced ? 0.25 : 1);
-      const rot = P.combine(
-        q,
-        P.euler(reload * 43 - kick * 1.52, 0, reload * 43 - 5 * (1 - g.zoom)),
-      );
-      const eye = main ? main.at : a.fit.eye();
-      const p = pose(eye, q);
-      const anchor = worldPoint(p, [
-        -0.212 + 0.207 * g.zoom,
-        -0.226 + 0.068 * g.zoom - 0.19 * reload,
-        0.3 - 0.108 * g.zoom - 0.018 * kick,
-      ]);
-      const hold = { joint: "handR", fraction: 0.79 };
-      if (!a.frozen && !a.motion.action) {
-        a.fit.reach(hold, anchor, worldPoint(p, [-0.62, -0.63, -0.43]), 1, false);
-      }
-      const tr = pose(a.fit.point(hold), rot);
-      if (w.support && !a.frozen && !a.motion.action && !a.limbs.has("armL"))
-        a.fit.reach(
-          { joint: "handL", fraction: 0.78 },
-          worldPoint(tr, w.support),
-          worldPoint(p, [0.58, -0.68, -0.08]),
-          1,
-          false,
-        );
+      const tr = holdWeapon(a, w, pose(main ? main.at : a.fit.eye(), q), g.zoom, kick, reload);
       if (!a.frozen && !a.motion.action && !a.motion.state.hold) {
         const fingers = a.fit.digits;
         fingers.play(a.fit, "handR", "Trigger", 1 - 0.42 * reload, a.motion.state.pose);
         if (w.support && !a.limbs.has("armL"))
-          fingers.play(a.fit, "handL", "Grip", 1 - 0.64 * reload, a.motion.state.pose);
+          fingers.play(
+            a.fit,
+            "handL",
+            (w.grip?.palm ?? 63) > 38 ? "Fist" : "Grip",
+            1 - 0.64 * reload,
+            a.motion.state.pose,
+          );
       }
       const scoped = !!primary && (w.zoom ?? 1) > 2.25 && g.zoom > 0.36;
       if (scoped !== g.scoped) {
