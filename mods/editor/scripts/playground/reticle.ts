@@ -3,7 +3,7 @@ import type { Session } from "./session.ts";
 import { limbLabel } from "./limbs.ts";
 import { clamp } from "./space.ts";
 
-function scope(ui: UI, color: string, zoom: number) {
+export function scope(ui: UI, color: string, zoom: number) {
   const { w, width } = ui,
     x = width / 2,
     y = 360,
@@ -76,7 +76,10 @@ export function drawAim(ui: UI, s: Session, actor?: string, x = ui.width / 2, y 
     gun = h.get(actor),
     def = h.weapon(actor);
   const a = actor ? s.actors.get(actor) : undefined,
-    f = h.feedback;
+    f =
+      h.feedback?.shooter === (actor || undefined) || h.feedback?.shooter === (actor ?? "")
+        ? h.feedback
+        : undefined;
   if (gun && def) {
     const scoped = !!(actor && gun.scoped);
     if (scoped) scope(ui, def.color, def.zoom ?? 1);

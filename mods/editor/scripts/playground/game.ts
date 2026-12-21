@@ -1,3 +1,5 @@
+import { Multiplayer } from "./multiplayer.ts";
+import { invitations } from "./network-tools.ts";
 import { hotkeys } from "./hotbar.ts";
 import { Party } from "./party.ts";
 import { Graphics, Window } from "@whatever-engine/api";
@@ -45,6 +47,8 @@ export class Game {
   readonly room: Session;
   readonly play: Play;
   readonly party: Party;
+  readonly net: Multiplayer;
+  private blurred = false;
   readonly takes: Takes;
   get takingPhoto() {
     return this.photo;
@@ -79,6 +83,7 @@ export class Game {
     this.room = new Session(services, extensions, nav.report);
     this.play = new Play(this.room);
     this.party = new Party(this);
+    this.net = new Multiplayer(this);
     this.takes = new Takes(this);
     this.grab = new Grab(this.room);
     this.journal = new Journal(this.room, () => {
@@ -137,6 +142,7 @@ export class Game {
     c.focus(o.position, o.shape.height * 0.55, this.tools.width);
   }
   show(on: boolean, editing = false, hosting = false) {
+    if (this.net.show(on)) return;
     if (!on) {
       this.takes.exit(false);
       this.effects.hide();
@@ -151,7 +157,8 @@ export class Game {
     this.room.show(on, editing || hosting);
     if (!on) Window.setInputMode("pointer");
   }
-  background(i: Controls) {
+  background(i: Controls, pumped = false) {
+    if (!pumped && this.net.step(i)) return;
     const r = this.room;
     if (!r.shared) return;
     const dt = r.clock(i.dt);
@@ -161,6 +168,10 @@ export class Game {
     direct(r, dt, r.possessed);
     r.post(dt);
     this.party.solve(dt);
+    if (this.net.host) {
+      r.weapons.pose(undefined, this.party.viewFor);
+      this.net.host.push(i.dt);
+    }
     if (!r.onscreen && !r.shared) r.show(false);
   }
   capture() {
@@ -308,11 +319,24 @@ export class Game {
       s = this.room,
       c = s.cameras,
       b = this.tools;
+    if (this.net.step(i, ui, locked)) {
+      this.savePhoto();
+      return;
+    }
     c.resize(i);
     b.refresh();
     if (!i.focused) {
-      if (this.play.active) this.play.release();
+      if (this.play.active) {
+        if (!this.net.host) this.play.release();
+        else if (!this.blurred) {
+          this.blurred = true;
+          Window.setInputMode("pointer");
+        }
+      }
       if (b.flying) b.fly(false);
+    } else if (this.blurred && !locked) {
+      this.blurred = false;
+      if (this.play.active) this.play.resume();
     }
     if (this.reportPhoto) {
       s.report(this.reportPhoto);
@@ -362,7 +386,8 @@ export class Game {
     this.party.solve(dt);
     const group = this.party.overview(i.dt, view);
     const first = group ? undefined : view;
-    s.weapons.pose(first);
+    s.weapons.pose(first, this.party.viewFor);
+    this.net.host?.push(i.dt);
     s.render(i, group ?? first, !!first);
     this.effects.render(s);
     this.takes.sample(dt, !!first);
@@ -379,6 +404,7 @@ export class Game {
     if (!locked) {
       if (b.wheel) b.dial(ui);
       if (dialogWasOpen) b.dialogs.draw(ui);
+      else if (!this.photo && !b.wheel) invitations(b, ui);
     }
     this.savePhoto();
   }
@@ -391,6 +417,7 @@ export class Game {
     }
   }
   destroy() {
+    this.net.destroy();
     this.takes.exit(false);
     this.party.close();
     this.tools.destroy();

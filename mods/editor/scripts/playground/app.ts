@@ -168,7 +168,10 @@ export class StudioApp {
     edit.draft.destroy();
     this.editing = undefined;
     if (edit.resumeControl && s.player) game.play.resume();
-    if (applied) this.say("Character updated in this scene");
+    if (applied) {
+      if (game.net.client) game.net.client.sendEdit();
+      else this.say("Character updated in this scene");
+    }
   }
   applyDraft() {
     const edit = this.editing,
@@ -417,7 +420,8 @@ export class StudioApp {
     this.preferences.tick(i.dt);
     if (this.age > 0 && (this.age -= i.dt) <= 0) this.message = "";
     try {
-      if (this.page !== "game" && this.game?.room.shared) this.game.background(i);
+      if (this.page !== "game" && this.game && (this.game.room.shared || this.game.net.active))
+        this.game.background(i);
       if (this.busy && i.edge("Escape")) {
         this.cancelBake();
         return;
@@ -468,7 +472,10 @@ export class StudioApp {
             (this.game?.suppressUI || this.game?.takes.review || this.game?.party.pending)
           )
         ) {
-          const overlay = this.page === "game" && !this.game?.play.active ? this.game : undefined;
+          const overlay =
+            this.page === "game" && !this.game?.play.active && !this.game?.net.client
+              ? this.game
+              : undefined;
           const left = overlay?.tools.width ?? 0,
             right = ui.width - (overlay?.room.paused ? 192 : 0);
           const x = (left + right) * 0.5,

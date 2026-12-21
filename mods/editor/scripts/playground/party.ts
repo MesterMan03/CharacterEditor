@@ -265,6 +265,7 @@ export class Party {
     if (
       !this.group ||
       !this.seats.size ||
+      (this.game.net.host && ![...this.seats.values()].some((t) => t.device)) ||
       (first
         ? !this.together
         : !!(b.flying || c.path || c.current || c.follow || b.page === "Mount"))

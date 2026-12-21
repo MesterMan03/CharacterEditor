@@ -208,7 +208,7 @@ export class Takes {
       return;
     }
     s.hold(!s.shared);
-    if (s.shared) g.background(i);
+    if (s.shared) g.background(i, true);
     review.advance(i, block);
     g.suppressUI = review.hidden || g.takingPhoto;
     if (!g.suppressUI) {
