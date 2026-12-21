@@ -1,0 +1,12 @@
+[mod]
+id = "stunts"
+name = "Stunt Workshop"
+version = "0.1.0"
+description = "Practice props, sets, animation clips and mounting poses"
+sides = ["client"]
+
+[script]
+client = "scripts/client.ts"
+
+[dependencies]
+playground = "^0.1.0"
