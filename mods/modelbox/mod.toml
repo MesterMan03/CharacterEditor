@@ -1,0 +1,18 @@
+[mod]
+id = "modelbox"
+name = "Model Box"
+version = "0.1.0"
+description = "Drop GLB, self-contained glTF or OBJ files in mods/modelbox/Models and restart to add them to Build."
+sides = ["client"]
+
+[assets]
+root = "assets"
+
+[mounts]
+imports = "Models"
+
+[script]
+client = "scripts/client.ts"
+
+[dependencies]
+playground = "^0.1.0"

@@ -1,0 +1,19 @@
+Model Box · Playground
+
+Put .glb, self-contained .gltf or .obj files here. Restart the game.
+Open Playground, then Build > Place and choose the Models category.
+Loose OBJ files bring geometry only. GLB keeps the imported base colours and textures.
+
+One unit equals one metre. Very large or tiny models start at a friendlier scale.
+Use the scale tool or set dimensions in Build > Edit.
+Drop-ins start fixed. To start loose, name the file something like Top.loose.glb.
+You can freeze and unfreeze any model in Build > Edit.
+
+For an expensive asset such as Course.glb, export a simpler Course.collider.glb
+in the same coordinates. Exact collision uses at most 4,096 triangles and
+4,096 welded positions. A moving object needs a solid hull or a primitive.
+The inspector shows the active collision mode.
+
+Everyone in a session needs the same files at the same relative paths.
+The game does not upload models or download missing files.
+The first 128 valid models are loaded. Keep file names stable for saved scenes.

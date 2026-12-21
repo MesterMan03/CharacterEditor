@@ -10,6 +10,7 @@ mods = [
     "mods/mischief",
     "mods/blasters",
     "mods/midway",
+    "mods/modelbox",
     "mods/editor",
 ]
 
