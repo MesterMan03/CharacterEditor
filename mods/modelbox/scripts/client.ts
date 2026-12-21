@@ -93,7 +93,13 @@ function imports() {
 Engine.on("init", () => {
   let props = samples;
   try {
-    props = samples.concat(imports());
+    const files = imports();
+    if (files.length)
+      Engine.log(
+        "info",
+        "Model Box registered " + files.length + " drop-in model" + (files.length === 1 ? "" : "s"),
+      );
+    props = samples.concat(files);
   } catch (e) {
     Engine.log("warn", "Model Box · " + String(e));
   }
