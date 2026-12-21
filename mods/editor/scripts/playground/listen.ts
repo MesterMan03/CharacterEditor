@@ -19,7 +19,7 @@ import {
   type BeginUpload,
 } from "./protocol.ts";
 
-export type GuestAction = { serial: number; tick: number; body: string };
+import { gesture } from "./guest-actions.ts";
 type Upload = {
   name: string;
   model: number;
@@ -48,6 +48,7 @@ export type Link = {
   sent: Set<number>;
   transfer?: Generator<Piece>;
   cooldown: number;
+  lastTool: number;
 };
 const playerName = (v: string) => {
   const name = v.replace(/[\x00-\x1f\x7f]+/g, " ").trim();
@@ -64,7 +65,7 @@ export class Listen {
   closed = false;
   private clock = 0;
   private interval = 0;
-  onAction?: (l: Link, action: GuestAction) => void;
+
   constructor(
     readonly game: Game,
     readonly server: Server,
@@ -88,6 +89,7 @@ export class Listen {
         action: 0,
         credits: 8,
         cooldown: 0,
+        lastTool: -1,
       });
     });
     server.onDisconnect((peer, reason) => {
@@ -129,12 +131,17 @@ export class Listen {
         (l) => {
           const a = this.game.room.authority;
           check(
-            l.seat && m.serial > l.action && m.tick >= a.tick - 30 && m.tick <= a.tick + 2,
+            l.seat &&
+              l.actor &&
+              m.lease === l.seat.stream.lease &&
+              m.revision === (a.claims.get(l.actor)?.revision ?? 0) &&
+              m.serial > l.action &&
+              m.tick >= a.tick - 30 &&
+              m.tick <= a.tick + 2,
             "Expired action",
           );
           l.action = m.serial;
-          check(this.onAction, "Tools are unavailable");
-          this.onAction(l, m);
+          gesture(this, l, m);
         },
         true,
       ),
@@ -156,10 +163,7 @@ export class Listen {
       }
     };
     if (!deferred) return fn();
-    if (l.credits < 1 || this.events.length >= 40) {
-      l.left = "Too many actions";
-      return;
-    }
+    if (l.credits < 1 || this.events.length >= 40) return;
     l.credits--;
     this.events.push(fn);
   }
@@ -281,6 +285,7 @@ export class Listen {
     let budget = true;
     for (const l of this.links.values()) {
       const u = l.upload;
+      l.lastTool = Math.max(0, l.lastTool - dt);
       l.credits = Math.min(l.credits + dt * 5, 8);
       l.cooldown = Math.max(0, l.cooldown - dt);
       if (l.left || !l.peer.connected) return this.remove(l, l.left || "Connection closed");

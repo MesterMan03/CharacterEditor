@@ -44,6 +44,17 @@ const drive = Network.Packet({
   slot: Type.Optional(Type.VarInt.with({ min: 0, max: 9 })),
   press: Type.Array(text(12), { maxLength: 9 }),
 });
+const action = Network.Packet({
+  serial: sequence,
+  tick: sequence,
+  revision: sequence,
+  lease: sequence,
+  op: text(24),
+  ref: Type.Optional(text(384)),
+  target: Type.Optional(text(128)),
+});
+export type GuestAction = Infer<typeof action>;
+export type Gesture = Pick<GuestAction, "op" | "ref" | "target">;
 export const protocol = Network.Specification("editor:playground", {
   party: {
     serverbound: {
@@ -52,7 +63,7 @@ export const protocol = Network.Specification("editor:playground", {
       outfit,
       answer,
       drive,
-      action: Network.Packet({ serial: sequence, tick: sequence, body: text(8192) }),
+      action,
     },
     clientbound: {
       accepted: Network.Packet({}),

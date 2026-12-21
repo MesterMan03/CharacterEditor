@@ -481,8 +481,9 @@ export class StudioApp {
           const x = (left + right) * 0.5,
             span = Math.min(474, right - left - 32);
           ui.clip();
-          ui.w.box(x - span * 0.5, 65, span, 37, deep, 9, 0, 0.94);
-          ui.w.text(short(this.message, span - 22, 13), x, 83, 13, accent, false, 0.5);
+          const y = this.game?.net.client?.menu ? 9 : 65;
+          ui.w.box(x - span * 0.5, y, span, 37, deep, 9, 0, 0.94);
+          ui.w.text(short(this.message, span - 22, 13), x, y + 18, 13, accent, false, 0.5);
         }
         ui.finish();
       }

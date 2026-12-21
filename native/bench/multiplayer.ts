@@ -126,7 +126,27 @@ function* host(players: number): Generator<Step> {
   info.mount = true;
   yield* shot("host-mount");
   yield* wait("released", () => !one.play.actor!.riding);
+  const first = [...h.links.values()].find((l) => l.seat === one)!;
+  h.tools = false;
+  yield* wait("denied tool", () => first.action > 0);
+  check(s.props.size === 2 && !s.props.has("spoof"), "Guest bypassed host building setting");
+  h.tools = true;
+  yield* wait("guest ball", () =>
+    [...s.props.values()].some(
+      (t) => t.type === "stunts:ball" && s.authority.claims.get(t.id)?.owner === one.peer,
+    ),
+  );
+  const owned = [...s.props.values()].find((t) => t.type === "stunts:ball")!;
+  yield* wait("guest proposal", () => !!p.pending?.waiting.has(s.authority.host));
+  check(!one.play.actor!.riding, "Guest skipped host consent");
+  yield* shot("guest-request");
+  yield* press("Enter");
+  yield* wait("guest rode", () => one.play.actor!.riding);
+  yield* wait("guest released", () => !one.play.actor!.riding);
+  yield* wait("guest mod", () => [...s.props.values()].some((t) => t.type === "mischief:comet"));
+  info.guestTools = s.props.size;
   yield* wait("disconnect", () => !h.links.size && !p.seats.size);
+  check(s.authority.claims.get(owned.id)?.owner === s.authority.host, "Guest prop orphaned");
   check(
     s.actors.size === 1 && !s.shared && !s.mounts.pairs.size && s.player === a,
     "Guest cleanup failed",
@@ -239,8 +259,37 @@ function* guest(index: number, players: number): Generator<Step> {
     yield* shot("riding");
     yield* press("KeyX");
     yield* wait("dismount", () => room.hud?.status !== "Riding");
-    info.edited = client.revision;
     info.shots = ammo - room.hud!.gun!.rounds;
+    yield* wait("host lock", () => room.hud?.tools === false);
+    client.action({ op: "spawn", ref: "stunts:ball" });
+    yield* wait("host unlock", () => !!room.hud?.tools);
+    yield* press("Tab");
+    check(client.menu, "Tab did not open guest tools");
+    client.tab = "Tools";
+    yield* shot("tools");
+    client.equip({ name: "Ball", op: "spawn", ref: "stunts:ball" });
+    yield* idle(8);
+    yield { mouse: mouse(0, 0, true) };
+    yield;
+    yield* wait("shared ball", () =>
+      [...world.props.values()].some((t) => t.type === "stunts:ball"),
+    );
+    yield* press("Escape");
+    client.tab = "Mount";
+    yield* shot("mount-tools");
+    const host = room.roster!.actors.find((t) => t.player === 1)!;
+    check(host, "Host no longer in first person");
+    client.action({ op: "ride", target: host.id, ref: [...s.mod.shelf.mounts.keys()][0] });
+    yield* press("Escape");
+    yield* wait("accepted by host", () => room.hud?.status === "Riding");
+    yield* press("KeyX");
+    yield* wait("released guest request", () => room.hud?.status !== "Riding");
+    client.action({ op: "mod", ref: "mischief:meteor" });
+    yield* wait("meteors", () =>
+      [...world.props.values()].some((t) => t.type === "mischief:comet"),
+    );
+    yield* shot("meteor");
+    info.edited = client.revision;
   }
   info.seat = client.index;
   info.frames = client.received;

@@ -9,6 +9,7 @@ import {
   messageOf,
   recipeLimit,
   type Welcome,
+  type Gesture,
   type Guest as Client,
   type Piece,
 } from "./protocol.ts";
@@ -40,6 +41,13 @@ export class Guest {
   index = 0;
   editing = false;
   tab: "Session" | "Tools" | "Mount" = "Session";
+  tool?: Gesture & { name: string };
+  group = "";
+  subject = "";
+  riding = true;
+  pose = "";
+  private holster = false;
+  private useDelay = 0;
   private visible = true;
   private pointer = true;
   private closed = false;
@@ -188,13 +196,25 @@ export class Guest {
     const q = this.replica?.hud?.request;
     if (q) this.client.send("party.answer", { id: q.id, allow }).catch(this.fail);
   }
-  action(data: object) {
-    if (!this.live) return;
-    const body = JSON.stringify(data);
-    check(body.length < 4000, "Tool request is too large");
+  action(data: Gesture) {
+    if (!this.live || !this.welcome) return;
+    const { op, ref, target } = data;
     this.client
-      .send("party.action", { serial: ++this.act, tick: this.tick, body })
+      .send("party.action", {
+        op,
+        ref,
+        target,
+        revision: this.revision,
+        lease: this.welcome.lease,
+        serial: ++this.act,
+        tick: this.tick,
+      })
       .catch(this.fail);
+  }
+  equip(tool: Gesture & { name: string }) {
+    this.tool = tool;
+    this.holster = true;
+    this.view(true);
   }
   view(fps: boolean) {
     const c = this.replica?.room.cameras;
@@ -372,6 +392,23 @@ export class Guest {
         else this.camera(i);
       }
       this.ready = active;
+      this.useDelay = Math.max(0, this.useDelay - i.dt);
+      if (d.slot !== undefined || !r.hud?.tools) {
+        this.tool = undefined;
+        this.holster = false;
+      }
+      if (this.tool && this.fps && active) {
+        if (this.holster) {
+          d.slot = 0;
+          this.holster = false;
+        }
+        if (d.press.includes("trigger") && this.useDelay <= 0) {
+          this.action(this.tool);
+          this.useDelay = 0.21;
+        }
+        d.fire = d.aim = false;
+        d.press = d.press.filter((k) => k !== "trigger" && k !== "secondary");
+      }
       this.sendDrive(d, i.dt);
       if (this.live) r.render(i, this.fps, this.predicted());
       if (!blocked && !this.game.takingPhoto) {

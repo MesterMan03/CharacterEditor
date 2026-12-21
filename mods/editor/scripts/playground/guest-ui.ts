@@ -1,4 +1,5 @@
 import type { Guest } from "./guest.ts";
+import { guestTools, guestMount } from "./guest-tools.ts";
 import {
   type UI,
   type List,
@@ -22,7 +23,13 @@ const invitation = (c: Guest) => {
   const q = c.replica?.hud?.request;
   if (q)
     return (
-      title(c, q.rider) + " on " + title(c, q.carrier) + "   ·   " + Math.ceil(q.seconds) + " s"
+      title(c, q.rider) +
+      " on " +
+      title(c, q.carrier) +
+      (q.preset ? "   ·   " + (c.replica?.room.mod.shelf.mounts.get(q.preset)?.name ?? "") : "") +
+      "   ·   " +
+      Math.ceil(q.seconds) +
+      " s"
     );
 };
 export function guestHud(c: Guest, ui: UI) {
@@ -46,7 +53,11 @@ export function guestHud(c: Guest, ui: UI) {
         w.ring(x, 360, 2.4, 2.4, def?.color ?? ink);
       }
     }
-    if (g && def) {
+    if (c.tool) {
+      w.box(width - 251, 631, 230, 65, bar, 10, 0, 0.9);
+      w.text(short(c.tool.name, 200, 15, true), width - 236, 652, 15, cyan, true);
+      w.text("Click to use     ·     0   Hands", width - 236, 678, 12, ink);
+    } else if (g && def) {
       w.box(width - 251, 631, 230, 65, bar, 10, 0, 0.9);
       w.text(short(def.name, 138, 14, true), width - 236, 652, 14, ink, true);
       w.text(
@@ -96,17 +107,20 @@ export function guestHud(c: Guest, ui: UI) {
       w.box(x - 219, 15, 438, 31, bar, 8, 0, 0.85);
       w.text(short(label, 416, 11.5), x, 31, 11.5, ink, false, 0.5);
     }
-    const note = c.pending
-      ? "Sharing character…"
-      : r.remaining
-        ? "Preparing " + r.remaining + " character" + (r.remaining === 1 ? "" : "s") + "…"
-        : h.paused
-          ? "Paused by host"
-          : c.fps
-            ? "First person"
-            : s.cameras.current
-              ? s.cameras.shot?.name
-              : "Freecam";
+    const note =
+      h.status === "Riding"
+        ? i.label("release") + "  Dismount"
+        : c.pending
+          ? "Sharing character…"
+          : r.remaining
+            ? "Preparing " + r.remaining + " character" + (r.remaining === 1 ? "" : "s") + "…"
+            : h.paused
+              ? "Paused by host"
+              : c.fps
+                ? "First person"
+                : s.cameras.current
+                  ? s.cameras.shot?.name
+                  : "Freecam";
     ui.badge(18, 684, "P" + c.index + "   ·   " + note, cyan);
   }
   const q = invitation(c);
@@ -177,7 +191,18 @@ export function guestMenu(c: Guest, ui: UI) {
   w.box(left, 59, 424, 602, ink, 17, 1, 0.16);
   w.text("Multiplayer", left + 24, 96, 23, ink, true);
   w.text("P" + c.index + "   ·   " + short(c.address, 144, 12), left + 400, 96, 12, cyan, true, 1);
-  const l = ui.list("guest/" + c.tab, left + 24, 119, 376, 640);
+  (["Session", "Tools", "Mount"] as const).forEach((tab, k) =>
+    ui.button(
+      left + 24 + 127 * k,
+      119,
+      122,
+      31,
+      tab,
+      () => (c.tab = tab),
+      c.tab === tab ? "on" : "",
+    ),
+  );
+  const l = ui.list("guest/" + c.tab, left + 24, 161, 376, 640);
   const q = invitation(c);
   if (q) {
     l.note(q, ink, 14);
@@ -187,6 +212,8 @@ export function guestMenu(c: Guest, ui: UI) {
     ]);
     l.rule();
   }
-  session(c, l);
+  if (c.tab === "Tools") guestTools(c, l);
+  else if (c.tab === "Mount") guestMount(c, l);
+  else session(c, l);
   l.finish();
 }
