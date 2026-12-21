@@ -6,6 +6,14 @@ $root=(Resolve-Path -LiteralPath $Build).Path
 $launcher=Join-Path $root 'Character Editor.exe'
 $meta=Get-Content -LiteralPath (Join-Path $root 'build.json') -Raw | ConvertFrom-Json
 if ($meta.engine_version -ne '0.18.0' -or !$meta.mods.blasters -or !$meta.mods.playground) {throw 'Build manifest is incomplete'}
+$appId=Join-Path $root 'steam_appid.txt'
+$isSteam=Test-Path -LiteralPath $appId
+if ($isSteam) {
+  if ((Get-Content -LiteralPath $appId -Raw).Trim() -ne '480') {throw 'Expected development Steam app 480'}
+  foreach ($lib in 'steam_api64.dll','whatever_steam.dll') {
+    if (!(Test-Path -LiteralPath (Join-Path $root "bin/$lib"))) {throw "Missing Steam dependency $lib"}
+  }
+}
 $work=Join-Path $PSScriptRoot ('../.bench/package-check/'+[guid]::NewGuid().ToString())
 New-Item -ItemType Directory -Path $work | Out-Null
 $work=(Resolve-Path $work).Path
@@ -21,6 +29,7 @@ $proc=Start-Process -FilePath $launcher -WorkingDirectory $root -WindowStyle Hid
 if (!$proc.WaitForExit($TimeoutSeconds*1000)){ throw "Launcher did not finish in time, see $work" }
 $proc.WaitForExit()
 $log=(Get-Content -LiteralPath $out,$err) -join "`n"
-Write-Output $log
+Write-Output ($log -replace '\d{16,20}', '<SteamID>')
+if ($isSteam -and $log -match 'Steamworks unavailable') {throw 'Packaged player could not load Steam. Start Steam before this test.'}
 if ($proc.ExitCode -or $log -cmatch 'ERROR|panicked' -or !($log -match 'STEP_FINISHED 3')) { throw ("Build test failed with status "+$proc.ExitCode) }
 Write-Output "Completed packaged menu and picker smoke test."
