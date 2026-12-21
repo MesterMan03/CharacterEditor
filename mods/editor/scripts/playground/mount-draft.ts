@@ -1,6 +1,6 @@
 import type { Lock, Mount } from "@mods/playground";
 import { P, clamp, duplicate, angles, distance } from "./space.ts";
-import { Fitted, leg } from "./skeleton.ts";
+import { Fitted, leg, sideChange } from "./skeleton.ts";
 import type { Session } from "./session.ts";
 import type { Actor } from "./actor.ts";
 import {
@@ -18,6 +18,12 @@ import { flipAttachment, flipAngle, flipPoint, flipPose } from "./rig-tools.ts";
 type Previous = { pair: string; revision: number };
 type MountState = { mount: Mount; name: string; preset: string };
 export type Seat = "carrier" | "rider";
+function flipGrip(g: NonNullable<Lock["carrierGrip"]>) {
+  return { ...g, along: flipPoint(g.along), palm: flipPoint(g.palm) };
+}
+function flipAim(aim: NonNullable<Mount["carrierAim"]>) {
+  return Object.fromEntries(Object.entries(aim).map(([k, v]) => [sideChange(k), flipPoint(v)]));
+}
 export function flipLock(l: Lock): Lock {
   return {
     ...duplicate(l),
@@ -25,6 +31,8 @@ export function flipLock(l: Lock): Lock {
     rider: flipAttachment(l.rider),
     position: l.position && flipPoint(l.position),
     rotation: l.rotation && flipAngle(l.rotation),
+    carrierGrip: l.carrierGrip && flipGrip(l.carrierGrip),
+    riderGrip: l.riderGrip && flipGrip(l.riderGrip),
     carrierPole: l.carrierPole && flipPoint(l.carrierPole),
     riderPole: l.riderPole && flipPoint(l.riderPole),
   };
@@ -35,6 +43,8 @@ export function mirrorMount(m: Mount): Mount {
   if (m.angles) reflected.angles = flipAngle(m.angles);
   if (m.carrierRoot) reflected.carrierRoot = flipAttachment(m.carrierRoot);
   if (m.riderRoot) reflected.riderRoot = flipAttachment(m.riderRoot);
+  if (m.carrierAim) reflected.carrierAim = flipAim(m.carrierAim);
+  if (m.riderAim) reflected.riderAim = flipAim(m.riderAim);
   if (m.carrierPose) reflected.carrierPose = flipPose(m.carrierPose);
   if (m.riderPose) reflected.riderPose = flipPose(m.riderPose);
   reflected.locks = m.locks.map(flipLock);

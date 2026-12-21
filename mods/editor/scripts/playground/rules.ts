@@ -66,6 +66,16 @@ export function checkPin(p: import("@mods/playground").IKPin) {
 export function checkLock(l: Lock) {
   checkAttachment(l.carrier, true);
   checkAttachment(l.rider);
+  for (const g of [l.carrierGrip, l.riderGrip])
+    if (g)
+      check(
+        vector(g.along, 10) &&
+          vector(g.palm, 10) &&
+          Math.hypot(...g.along) > 0.001 &&
+          Math.hypot(...g.palm) > 0.001 &&
+          optional(g.curl, 0, 1),
+        "Invalid hand grip",
+      );
   check(
     mask(l.axes) &&
       mask(l.rotationAxes) &&
@@ -100,11 +110,14 @@ export function checkMount(m: Mount) {
   if (m.riderRoot) checkAttachment(m.riderRoot);
   check(flag(m.followRotation), "Invalid pivot setting");
   for (const l of m.locks) checkLock(l);
-  for (const pose of [m.riderPose, m.carrierPose])
+  for (const pose of [m.riderPose, m.carrierPose, m.riderAim, m.carrierAim])
     if (pose)
       for (const [name, v] of Object.entries(pose)) {
         check(jointKey(name) && vector(v, 360), "Invalid mounting pose");
-        if (pose === m.carrierPose) check(!leg(name), "Carrier legs are reserved for walking");
+        if (pose === m.carrierAim || pose === m.riderAim)
+          check(Math.hypot(...v) > 0.001, "Choose a limb direction");
+        if (pose === m.carrierPose || pose === m.carrierAim)
+          check(!leg(name), "Carrier legs are reserved for walking");
       }
 }
 export const connections = [

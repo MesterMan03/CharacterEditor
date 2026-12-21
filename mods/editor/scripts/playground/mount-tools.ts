@@ -1,7 +1,7 @@
 import { mountHandles } from "./mount-handles.ts";
 import { nameFor } from "./keymap.ts";
 import type { Attachment, Lock, Mount } from "@mods/playground";
-import { P, zero, worldPoint, type Point3 } from "./space.ts";
+import { P, angles, zero, worldPoint, type Point3 } from "./space.ts";
 import type { Toolbox, Cursor } from "./toolbox.ts";
 import type { Guides } from "./guides.ts";
 import { MountDraft, mirrorMount, flipLock, type Seat } from "./mount-draft.ts";
@@ -447,6 +447,47 @@ export function mountTools(b: Toolbox) {
           (a) => change({ [actor]: a }),
           actor === "carrier",
         );
+        const bone = lock[actor].joint;
+        if (/^hand[LR](\.\d+)?$/.test(bone)) {
+          const key = actor === "carrier" ? "carrierGrip" : "riderGrip";
+          const grip = lock[key];
+          if (lock.rotationAxes?.some(Boolean)) {
+            l.note("Unlock rotation in Axes to guide the palm.");
+          } else {
+            const sign = bone[4] === "L" ? 1 : -1;
+            const kind = !grip
+              ? "Free"
+              : grip.palm[1] < -0.6
+                ? "Over"
+                : grip.palm[1] > 0.6
+                  ? "Under"
+                  : "Side";
+            l.options(
+              ["Free", "Over", "Under", "Side"] as const,
+              kind,
+              (v) => {
+                const palm: Point3 =
+                  v === "Over" ? [0, -1, -0.2] : v === "Under" ? [0, 1, -0.1] : [-sign, 0, 0];
+                const along: Point3 =
+                  v === "Over" ? [0, -0.45, 1] : v === "Under" ? [0, 0.13, 1] : [0, 0.38, 1];
+                change({
+                  [key]: v === "Free" ? undefined : { palm, along, curl: grip?.curl ?? 0.8 },
+                });
+              },
+              4,
+            );
+            if (grip)
+              l.slider(
+                "Finger curl",
+                (grip.curl ?? 0.8) * 100,
+                0,
+                100,
+                1,
+                (v) => change({ [key]: { ...grip, curl: v / 100 } }),
+                "%",
+              );
+          }
+        }
       }
     } else if (part === "Axes") {
       l.header("Locked axes");
@@ -553,10 +594,12 @@ export function mountTools(b: Toolbox) {
   }
   function poseEditor(l: List) {
     const key = who === "carrier" ? "carrierPose" : "riderPose";
+    const aimKey = who === "carrier" ? "carrierAim" : "riderAim";
+    const aim = d.mount[aimKey] ?? {};
     const rig = d.rig(who);
     if (!rig.bones.has(joint) || (who === "carrier" && leg(joint))) joint = "armL";
     const pose = d.mount[key] ?? {},
-      rot = pose[joint] ?? zero();
+      rot = pose[joint] ?? (aim[joint] ? angles(rig.local[joint].rotation) : zero());
     const other = mirrorNames(rig, joint);
     const held = l.ui.input.held;
     const set = (v: Point3) =>
@@ -609,12 +652,18 @@ export function mountTools(b: Toolbox) {
         () =>
           d.change("clear joint", (m) => {
             if (m[key]) delete m[key]![joint];
+            if (m[aimKey]) delete m[aimKey]![joint];
           }),
       ],
     ]);
-    l.button("Clear " + who + " pose", () => d.change("clear pose", (m) => delete m[key]));
-    if (Object.keys(pose).length)
-      l.options(Object.keys(pose), joint, (v) => (joint = v), 2, jointLabel);
+    l.button("Clear " + who + " pose", () =>
+      d.change("clear pose", (m) => {
+        delete m[key];
+        delete m[aimKey];
+      }),
+    );
+    const directed = Object.keys({ ...aim, ...pose });
+    if (directed.length) l.options(directed, joint, (v) => (joint = v), 2, jointLabel);
   }
   function draw(l: List) {
     d.refresh();

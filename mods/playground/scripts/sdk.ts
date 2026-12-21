@@ -184,6 +184,8 @@ export type IKPin = {
   follow?: Id;
   socket?: string;
 };
+/** Orient the fitted hand in its owner's root frame while reaching a contact. */
+export type HandGrip = { along: Point3; palm: Point3; curl?: number };
 export type Lock = {
   carrier: Attachment;
   rider: Attachment;
@@ -197,6 +199,8 @@ export type Lock = {
   slack?: number;
   breakForce?: number;
   priority?: number;
+  carrierGrip?: HandGrip;
+  riderGrip?: HandGrip;
   carrierPole?: Point3;
   riderPole?: Point3;
 };
@@ -212,6 +216,9 @@ export type Mount = {
   // Relative to fitted height of the carrier if set. Free pairs walk independently.
   relative?: boolean;
   free?: boolean;
+  /** Root-space directions, applied before contact IK. Explicit joint rotations take priority. */
+  carrierAim?: Record<string, Point3>;
+  riderAim?: Record<string, Point3>;
   carrierPose?: Record<string, Point3>;
   riderPose?: Record<string, Point3>;
 };

@@ -1,4 +1,5 @@
-import type { Attachment, Lock, Mount } from "@mods/playground";
+import { glove } from "./glove.ts";
+import type { Attachment, Lock, Mount, HandGrip } from "@mods/playground";
 import {
   P,
   clamp,
@@ -75,9 +76,9 @@ export function validatePair(c: Fitted, r: Fitted, m: Mount) {
     known(c, l.carrier);
     known(r, l.rider);
   }
-  for (const name of Object.keys(m.carrierPose ?? {}))
+  for (const name of [...Object.keys(m.carrierPose ?? {}), ...Object.keys(m.carrierAim ?? {})])
     check(c.bones.has(name), "Missing carrier joint " + name);
-  for (const name of Object.keys(m.riderPose ?? {}))
+  for (const name of [...Object.keys(m.riderPose ?? {}), ...Object.keys(m.riderAim ?? {})])
     check(r.bones.has(name), "Missing rider joint " + name);
 }
 function anchor(f: Fitted, a?: Attachment): JointPose {
@@ -95,6 +96,23 @@ export function mountedRoot(c: Fitted, r: Fitted, m: Mount) {
   const delta = m.riderRoot ? localPoint(r.root, r.point(m.riderRoot)) : zero();
   return pose(P.minus(target, P.rotate(rotation, delta)), rotation);
 }
+// A plantigrade and a digitigrade suit may have very different rest bends.
+// Resolve directions in parent-first order using the actual joint centres.
+function direct(f: Fitted, directions: Mount["riderAim"], overrides: Mount["riderPose"]) {
+  if (!directions) return;
+  for (const name of f.list) {
+    const d = directions[name];
+    if (!d || overrides?.[name]) continue;
+    const start = f.bones.get(name)!;
+    const next = (
+      { arm: "forearm", forearm: "hand", thigh: "shin", shin: "foot" } as Record<string, string>
+    )[name.slice(0, -1)];
+    const end =
+      (next && f.bones.get(next + name.slice(-1))?.origin) ||
+      (f.bones.get(name + ".2") ?? start).end;
+    f.setRotation(name, P.combine(f.root.rotation, P.between(P.minus(end, start.origin), d)));
+  }
+}
 export function positionPair(c: Fitted, r: Fitted, m: Mount, poseBoth = true) {
   if (poseBoth && m.carrierPose) {
     mixPose(c.local, m.carrierPose);
@@ -103,6 +121,10 @@ export function positionPair(c: Fitted, r: Fitted, m: Mount, poseBoth = true) {
   if (poseBoth && m.riderPose) {
     mixPose(r.local, m.riderPose);
     r.begin();
+  }
+  if (poseBoth) {
+    direct(c, m.carrierAim, m.carrierPose);
+    direct(r, m.riderAim, m.riderPose);
   }
   if (!m.free) r.begin(r.local, mountedRoot(c, r, m));
 }
@@ -145,6 +167,31 @@ function orient(c: Fitted, r: Fitted, l: Lock, s: Residual, strength: number, sh
       strength * (1 - share),
     );
 }
+// Solve the wrist, with its fitted contact subtracted in the requested
+// palm orientation. A locked rotation always supersedes the grip hint.
+function reachContact(
+  f: Fitted,
+  a: Attachment,
+  target: Point3,
+  pole: Point3 | undefined,
+  gain: number,
+  g?: HandGrip,
+) {
+  if (!g || !/^hand[LR](\.\d+)?$/.test(a.joint)) return f.reach(a, target, pole, gain);
+  const side = a.joint[4] as "L" | "R";
+  const { joint, rotation } = glove(f, side, g.along, g.palm);
+  const q = P.combine(f.root.rotation, rotation);
+  const offset = P.rotate(
+    P.inverse(f.world[joint].rotation),
+    P.minus(f.point(a), f.world[joint].position),
+  );
+  const wrist = P.minus(target, P.rotate(q, offset));
+  const miss = f.reach({ joint }, wrist, pole, gain, false);
+  f.setRotation(joint, q, gain);
+  // If the wrist hits full extension, let the palm tip toward the goal.
+  if (miss > 0.004) f.reach(a, target, pole, gain, false);
+  return miss;
+}
 function pass(c: Fitted, r: Fitted, l: Lock, s: Residual, iteration: number) {
   if (s.broken || c.passive.has(l.carrier.joint) || r.passive.has(l.rider.joint)) return;
   const strength = l.strength ?? 1;
@@ -157,10 +204,25 @@ function pass(c: Fitted, r: Fitted, l: Lock, s: Residual, iteration: number) {
   if (s.distance < distanceLimit) return;
   const cp = l.carrierPole && worldPoint(c.root, l.carrierPole);
   const rp = l.riderPole && worldPoint(r.root, l.riderPole);
+  const guided = !l.rotationAxes?.some(Boolean);
   if (share > 0)
-    c.reach(l.carrier, P.plus(s.carrier, delta, share * gain), cp, clamp(gain + 0.16, 0, 1));
+    reachContact(
+      c,
+      l.carrier,
+      P.plus(s.carrier, delta, share * gain),
+      cp,
+      clamp(gain + 0.16, 0, 1),
+      guided ? l.carrierGrip : undefined,
+    );
   if (share < 1)
-    r.reach(l.rider, P.plus(s.rider, delta, -(1 - share) * gain), rp, clamp(gain + 0.16, 0, 1));
+    reachContact(
+      r,
+      l.rider,
+      P.plus(s.rider, delta, -(1 - share) * gain),
+      rp,
+      clamp(gain + 0.16, 0, 1),
+      guided ? l.riderGrip : undefined,
+    );
 }
 export function solve(c: Fitted, r: Fitted, p: Pair, dt: number, iterations = 5, breakable = true) {
   const locks = p.mount.locks;
@@ -170,6 +232,26 @@ export function solve(c: Fitted, r: Fitted, p: Pair, dt: number, iterations = 5,
   const order = locks
     .map((_, i) => i)
     .sort((a, b) => (locks[a].priority ?? 1) - (locks[b].priority ?? 1));
+  for (const i of order) {
+    const l = locks[i];
+    if (p.links[i].broken || l.strength === 0 || l.rotationAxes?.some(Boolean)) continue;
+    if (l.carrierGrip && l.carrier.joint.startsWith("hand"))
+      c.digits.play(
+        c,
+        l.carrier.joint.split(".")[0],
+        "Grip",
+        l.carrierGrip.curl ?? 0.8,
+        p.mount.carrierPose,
+      );
+    if (l.riderGrip && l.rider.joint.startsWith("hand"))
+      r.digits.play(
+        r,
+        l.rider.joint.split(".")[0],
+        "Grip",
+        l.riderGrip.curl ?? 0.8,
+        p.mount.riderPose,
+      );
+  }
   for (let it = 0; it < iterations; it++) {
     let miss = 0;
     for (const i of order) {

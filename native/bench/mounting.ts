@@ -85,6 +85,8 @@ run("mounting", function* (): Generator<Step> {
   deny(() => d.setLock("leg", { carrier: { joint: "shinL.1" } }));
   deny(() => d.change("bad", (m) => (m.carrierRoot = { joint: "footR" })));
   deny(() => d.change("bad", (m) => (m.carrierPose = { footL: [1, 2, 3] })));
+  deny(() => d.change("bad aim", (m) => (m.carrierAim = { thighR: [1, 0, 0] })));
+  deny(() => d.setLock("bad grip", { riderGrip: { along: [0, 0, 0], palm: [1, 0, 0] } }));
   yield* click(106, 165);
   yield* idle(3);
   const pair = s.mounts.find(r.id)!;
