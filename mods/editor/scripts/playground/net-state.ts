@@ -46,6 +46,10 @@ export function catalog(room: Room) {
     [...m.packs.keys()].filter((k) => !m.disabled.has(k)).sort(),
     [...bodyTypes.keys()].sort(),
     [...m.shelf.weapons.keys()],
+    [...m.shelf.props.values()]
+      .filter((d) => d.model)
+      .map((d) => d.ref)
+      .sort(),
   ]);
   check(descriptor.length <= 4000, "Too many packs for multiplayer");
   return descriptor;

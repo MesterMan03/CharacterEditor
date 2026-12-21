@@ -1,6 +1,6 @@
 import { aperture, reflection, type Aperture } from "./reflect.ts";
 import { BuiltInComponents as C, Physics, Scene, type Entity } from "@whatever-engine/api";
-import type { Prop, PropOptions } from "@mods/playground";
+import type { Prop, PropOptions, ModelCollision } from "@mods/playground";
 import {
   P,
   clamp,
@@ -33,6 +33,7 @@ export function propSettings(source: Prop, options: Options = {}) {
     friction: options.friction ?? source.friction ?? 0.68,
     gravity: options.gravity ?? 1,
     collide: options.collide ?? true,
+    collision: source.model ? (options.collision ?? source.model.collision ?? "auto") : undefined,
     power: options.power ?? source.power ?? 1,
     radius: options.radius ?? (source.device === "magnet" ? 5 : 3.3),
     size: [...(options.size ?? source.size)] as Point3,
@@ -63,6 +64,7 @@ export class Thing {
   shine: number;
   color?: string;
   collide: boolean;
+  collision?: ModelCollision;
   sleeping = false;
   visible = true;
   cooldown = 0;
@@ -97,6 +99,7 @@ export class Thing {
     this.friction = config.friction;
     this.gravity = config.gravity;
     this.collide = config.collide;
+    this.collision = config.collision;
     this.power = config.power;
     this.radius = config.radius;
     this.size = config.size;
@@ -184,6 +187,7 @@ export class Thing {
       gravity,
       collide,
       fixed,
+      collision: this.collision,
     };
   }
   private mode() {
@@ -218,7 +222,7 @@ export class Thing {
   updateCollider() {
     this.body.setComponent(
       new Physics.Collider({
-        shape: collision(this.source, this.size),
+        shape: collision(this.source, this.size, this.mode() === "fixed", this.collision),
         mass: this.mass,
         friction: this.friction,
         restitution: this.bounce,
@@ -260,6 +264,7 @@ export class Thing {
     this.body.editComponent(Physics.RigidBody, (b) => {
       b.type = this.mode();
     });
+    if (this.source.model) this.updateCollider();
     if (on) {
       this.velocity = zero();
       this.angular = zero();
@@ -272,6 +277,7 @@ export class Thing {
       this.body.editComponent(Physics.RigidBody, (b) => {
         b.type = this.mode();
       });
+    if (this.device === "motor" && this.source.model) this.updateCollider();
     if (this.device === "lamp") this.repaint();
     if (on && !this.frozen) Physics.body(this.body).wake();
   }

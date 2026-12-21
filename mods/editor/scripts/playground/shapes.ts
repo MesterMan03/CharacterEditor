@@ -1,3 +1,4 @@
+import { equipModel, modelCollision } from "./models.ts";
 import type { Part, Prop } from "@mods/playground";
 import { BuiltInComponents as C, Scene, type Entity, Physics } from "@whatever-engine/api";
 import { P, clamp, packed, pose, worldPoint, unitQ, zero, type Point3 } from "./space.ts";
@@ -165,7 +166,13 @@ function collider(shape: Part["shape"], size: Point3): Physics.ShapeData {
     }
   }
 }
-export function collision(d: Prop, size: Point3): Physics.ShapeData {
+export function collision(
+  d: Prop,
+  size: Point3,
+  fixed = false,
+  mode = d.model?.collision ?? "auto",
+): Physics.ShapeData {
+  if (d.model) return modelCollision(d, size, fixed, mode) ?? collider(d.shape, size);
   if (!d.boundsOnly || !d.parts?.length) return collider(d.shape, size);
   const ratio = d.size.map((n, k) => size[k] / n) as Point3;
   return {
@@ -181,6 +188,10 @@ export function collision(d: Prop, size: Point3): Physics.ShapeData {
 }
 const cache = new WeakMap<Prop, Mesh>();
 export function equip(entity: Entity, d: Prop, m: Material = {}) {
+  if (d.model) {
+    const local = equipModel(entity, d, m);
+    if (local) return local;
+  }
   const basic =
     !m.ghost &&
     !m.color &&
@@ -190,6 +201,7 @@ export function equip(entity: Entity, d: Prop, m: Material = {}) {
   const mesh = (basic && cache.get(d)) || geometry(d, m);
   if (basic) cache.set(d, mesh);
   entity.setMeshGeometry(mesh.vertices, mesh.indices, true);
+  return pose();
 }
 export function propEntity(ghost = false) {
   return Scene.createEntity()

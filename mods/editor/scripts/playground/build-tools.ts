@@ -1,3 +1,4 @@
+import { modelLabel } from "./models.ts";
 import { behaviorList } from "./behaviors.ts";
 import { ScaleTool } from "./scale-tool.ts";
 import { preparePlan, exportPlan } from "./blueprint.ts";
@@ -52,6 +53,8 @@ export function buildTools(b: Toolbox) {
   let fixed: "Default" | "Fixed" | "Loose" = "Default";
   let ghost: Entity | undefined,
     seen = "",
+    previewModel = false,
+    localMesh = pose(),
     showing = false,
     plan: Assembly | undefined,
     fromPack: string | undefined,
@@ -79,13 +82,19 @@ export function buildTools(b: Toolbox) {
       P.plus(p.hit.at, n, extent + 0.012 + raise),
       gizmo.snap !== p.i.ctrl ? s.prefs.values.snap : 0,
     );
-    if (!ghost) ghost = propEntity(true);
-    const key = d.ref + "-" + dims.join() + "-" + s.mod.revision;
+    if (!ghost || previewModel !== !!d.model || (d.model && !seen.startsWith(d.ref + "/"))) {
+      ghost?.destroy();
+      ghost = propEntity(true);
+      previewModel = !!d.model;
+      seen = "";
+      showing = false;
+    }
+    const key = d.ref + "/" + dims.join() + "-" + s.mod.revision + (custom ? paint : "");
     if (key !== seen) {
-      equip(ghost, d, { ghost: true, size: dims });
+      localMesh = equip(ghost, d, { ghost: true, size: dims, color: custom ? paint : undefined });
       seen = key;
     }
-    place(ghost, pose(at, q));
+    place(ghost, pose(P.plus(at, P.rotate(q, localMesh.position)), q, localMesh.scale));
     if (!showing) {
       ghost.setEnabled(true);
       showing = true;
@@ -262,6 +271,10 @@ export function buildTools(b: Toolbox) {
     const categories = [...new Set(values.map((v) => v.category ?? "Props"))];
     if (!categories.includes(category)) category = categories[0];
     l.select("Category", categories, category, (v) => (category = v));
+    if (category === "Models" && s.mod.packs.has("modelbox"))
+      l.note(
+        "Add GLB, self-contained glTF or OBJ files in mods/modelbox/Models and restart. Use matching files to play together.",
+      );
     const group = values.filter((p) => (p.category ?? "Props") === category);
     b.grid(
       l,
@@ -278,6 +291,8 @@ export function buildTools(b: Toolbox) {
     );
     if (b.tool !== "prop-" + ref) b.button(l, "prop-" + ref, "Place " + current.name);
     l.options(["Default", "Fixed", "Loose"] as const, fixed, (v) => (fixed = v));
+    if (current.model)
+      l.note(modelLabel(current, fixed === "Default" ? !!current.fixed : fixed === "Fixed"));
     l.slider("Scale", scale, 0.1, 5, 0.05, (v) => (scale = v), "×");
     l.slider("Height offset", raise, -1, 3, 0.01, (v) => (raise = v), " m");
     vector(
@@ -444,7 +459,21 @@ export function buildTools(b: Toolbox) {
       l.button("Wire this device", () => b.arm("wire", true));
     }
     l.rule();
-    l.header("Size & physics", o.source.shape);
+    l.header("Size & physics", o.source.model ? "Model" : o.source.shape);
+    if (o.source.model) {
+      const modes = { Auto: "auto", Hull: "hull", Simple: "primitive" } as const;
+      const keys = Object.keys(modes) as (keyof typeof modes)[];
+      l.options(keys, keys.find((k) => modes[k] === o.collision) ?? "Auto", (k) =>
+        change("change collider", () => {
+          o.collision = modes[k];
+          o.updateCollider();
+        }),
+      );
+      l.note(modelLabel(o.source, o.frozen && !(o.device === "motor" && o.on), o.collision));
+      l.note(
+        "Auto keeps openings on fixed scenery. Moving props use a solid hull when possible. Simple uses the fallback shape.",
+      );
+    }
     l.slider(
       "Mass",
       o.mass,
