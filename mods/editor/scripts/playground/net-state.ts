@@ -1,3 +1,4 @@
+import { validStagger, type Stagger } from "./stagger.ts";
 import { Mods } from "@whatever-engine/api";
 import { modList } from "./mod-list.ts";
 import { limbNames, type Limb } from "./limbs.ts";
@@ -24,6 +25,7 @@ export type Hud = {
   paused: boolean;
   tools: boolean;
   hurt: Limb[];
+  stagger?: Stagger;
   request?: Ask;
   hit?: string;
   gun?: { ref: string; rounds: number; loading: number; zoom: number };
@@ -145,6 +147,7 @@ export class SceneStream {
       status: title(a.status),
       paused: s.paused,
       fov: s.prefs.values.viewFov,
+      stagger: a.stagger,
       hurt: a.limbs.states.size
         ? a.limbs
             .save()
@@ -156,7 +159,12 @@ export class SceneStream {
         : undefined,
       hit:
         feedback && feedback.shooter === a.id && feedback.marker > 0
-          ? title(feedback.name + "  ·  " + feedback.label + (feedback.disabled ? " disabled" : ""))
+          ? title(
+              feedback.name +
+                "  ·  " +
+                feedback.label +
+                (feedback.down ? "  ·  Down" : feedback.disabled ? " disabled" : ""),
+            )
           : undefined,
     };
     const scope = (s.weapons.weapon(a.id)?.zoom ?? 1) > 2.25 && (g?.zoom ?? 0) > 0.36;
@@ -235,6 +243,7 @@ export function readFrame(text: string, r: Roster, actor: string) {
       typeof h.paused === "boolean" &&
       typeof h.tools === "boolean" &&
       number(h.fov, 8, 145) &&
+      (h.stagger === undefined || validStagger(h.stagger)) &&
       Array.isArray(h.hurt) &&
       h.hurt.length <= limbNames.length &&
       h.hurt.every((k) => limbNames.includes(k)) &&

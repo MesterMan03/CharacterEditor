@@ -423,6 +423,7 @@ function transport(b: Toolbox, ui: UI) {
       mid = left + span * 0.5;
     w.box(mid - width * 0.5, top - 32, width, 24, bar, 6, 0, 0.71);
     w.text(hint, mid, top - 20, 11.5, ink, false, 0.5);
+    if (hint !== b.active.hint) ui.help(mid - width / 2, top - 32, width, 24, b.active.hint);
   }
   if (s.paused) {
     const label = "Paused   ·   " + i.label("pause") + " to resume";
@@ -439,18 +440,20 @@ export function firstPerson(game: Game, ui: UI) {
   if (!a) return;
   const gun = s.weapons.get(s.possessed);
   const [main, other] = s.prefs.values.swapMouse ? ["RMB", "LMB"] : ["LMB", "RMB"];
-  const hint = a.doll
-    ? i.label("ragdoll") + "   Get up"
-    : game.play.grab.current
-      ? main + "   Throw       " + i.label("use") + "   Drop"
-      : gun
-        ? main + "   Fire       " + other + "   Aim       1–9   Switch       0   Hands"
-        : main +
-          "   Punch       " +
-          other +
-          "   Kick       " +
-          i.label("use") +
-          "   Use       1–9   Blasters";
+  const hint = a.stagger?.remaining
+    ? "Getting up in " + a.stagger.remaining.toFixed(1) + " s"
+    : a.doll
+      ? i.label("ragdoll") + "   Get up"
+      : game.play.grab.current
+        ? main + "   Throw       " + i.label("use") + "   Drop"
+        : gun
+          ? main + "   Fire       " + other + "   Aim       1–9   Switch       0   Hands"
+          : main +
+            "   Punch       " +
+            other +
+            "   Kick       " +
+            i.label("use") +
+            "   Use       1–9   Blasters";
   if (s.prefs.values.hints && !gun?.scoped) {
     const label = hint + "       F6   Controls       Esc   Leave";
     const span = measure(label, 11.5) + 34;

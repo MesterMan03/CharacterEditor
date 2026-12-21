@@ -1,3 +1,4 @@
+import type { Stagger } from "./stagger.ts";
 import { Physics, type AnimationPose, type JsonValue } from "@whatever-engine/api";
 import type { Clip, Prop, Stage } from "@mods/playground";
 import type { Recipe } from "../model/recipe.ts";
@@ -44,6 +45,7 @@ export type ActorState = Placement & {
   local?: AnimationPose;
   doll?: BodyVelocity[];
   limbs: LimbState[];
+  stagger?: Stagger;
 };
 export type PropState = Placement & {
   type: string;
@@ -73,7 +75,13 @@ export type SceneState = {
   pulses: Pulse[];
   fields: Field[];
   weapons: Loadout[];
-  effects: { intensity: number; duration: number; endless: boolean; affectActors: boolean };
+  effects: {
+    intensity: number;
+    duration: number;
+    endless: boolean;
+    affectActors: boolean;
+    damage: boolean;
+  };
   cameras: CameraState;
   selected: string;
   multi: string[];
@@ -136,6 +144,7 @@ export function snapshot(s: Session): Snapshot {
       local: a.doll || a.frozen || a.limbs.states.size ? a.fit.local : undefined,
       doll: velocities(a),
       limbs: a.limbs.save(),
+      stagger: a.stagger,
     });
   }
   const props: PropState[] = [];
@@ -155,7 +164,7 @@ export function snapshot(s: Session): Snapshot {
       cooldown: p.cooldown,
     });
   }
-  const { intensity, duration, endless, affectActors } = s.weapons;
+  const { intensity, duration, endless, affectActors, damage } = s.weapons;
   const scene: SceneState = {
     stage: s.stage.ref,
     lighting: s.env.lighting,
@@ -174,7 +183,7 @@ export function snapshot(s: Session): Snapshot {
     selected: s.selected,
     multi: [...s.multi],
     weapons: s.weapons.save(),
-    effects: { intensity, duration, endless, affectActors },
+    effects: { intensity, duration, endless, affectActors, damage },
     tuning: s.tuning,
     mods: s.state,
   };
@@ -241,6 +250,7 @@ function restoreActor(s: Session, d: ActorState, asset: Asset) {
     a.limbs.restore(d.limbs);
     Physics.body(a.capsule).setLinearVelocity(d.velocity);
   }
+  if (d.stagger) a.stagger = { ...d.stagger };
   if (d.frozen) a.freeze(true);
   return a;
 }

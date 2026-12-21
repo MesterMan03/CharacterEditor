@@ -1,3 +1,4 @@
+import { clearDamage } from "./stagger.ts";
 import { connectionTools } from "./network-tools.ts";
 import { limbMode } from "./preferences.ts";
 import { padNames, type PadAction } from "./padmap.ts";
@@ -129,12 +130,22 @@ export function playTools(b: Toolbox) {
     l.header("Effects");
     l.toggle("Unlimited ammo", h.endless, (v) => change(() => (h.endless = v)));
     l.toggle("Affect characters", h.affectActors, (v) => change(() => (h.affectActors = v)));
+    damageSwitch(l);
     l.slider("Knockback", h.intensity, 0, 6, 0.05, (v) => change(() => (h.intensity = v)), "×");
-    l.slider("Limp duration", h.duration, 0.1, 5, 0.05, (v) => change(() => (h.duration = v)), "×");
-    l.button("Restore all limbs", () =>
-      s.edit("restore limbs", () => {
-        for (const t of s.actors.values()) t.limbs.clear();
+    l.slider("Recovery time", h.duration, 0.1, 5, 0.05, (v) => change(() => (h.duration = v)), "×");
+    l.button("Clear damage & get up", () => s.edit("clear damage", () => clearDamage(s)));
+  }
+  function damageSwitch(l: List) {
+    l.toggle("Character damage", h.damage, (v) =>
+      change(() => {
+        h.damage = v;
+        if (!v) clearDamage(s);
       }),
+    );
+    l.note(
+      h.damage
+        ? "Head and torso hits build up to a knockdown. Losing both legs also sends you tumbling. You get up automatically."
+        : "Hits still push. Shots won't disable limbs or knock you down. Punches and kicks only push.",
     );
   }
   function tuning(l: List) {
@@ -144,6 +155,7 @@ export function playTools(b: Toolbox) {
     l.slider("Jump impulse", t.jump, 0.25, 25, 0.05, (v) => change(() => (t.jump = v)), " m/s");
     l.slider("Air control", t.air, 0, 2, 0.02, (v) => change(() => (t.air = v)));
     l.header("Hands & feet");
+    damageSwitch(l);
     l.slider("Punch", t.power, 0, 48, 0.25, (v) => change(() => (t.power = v)));
     l.slider("Kick", t.kick, 0, 65, 0.25, (v) => change(() => (t.kick = v)));
     l.slider("Reach", t.reach, 0.25, 4, 0.02, (v) => change(() => (t.reach = v)), " m");

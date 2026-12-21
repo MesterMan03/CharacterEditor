@@ -83,6 +83,7 @@ export function prepareReplacement(s: Session, old: Actor, asset: Asset, name: s
       if (old.riding) next.mount(true);
       else Physics.body(next.capsule).setLinearVelocity(next.velocity);
     }
+    if (old.stagger) next.stagger = { ...old.stagger };
     if (old.frozen) next.freeze(true);
     return next;
   } catch (e) {

@@ -338,7 +338,7 @@ export class Play {
       this.issue({ op: "unmount", id: a.id });
       this.yaw = a.yaw;
     }
-    if (pulse.includes("ragdoll")) {
+    if (pulse.includes("ragdoll") && !a.stagger?.remaining) {
       this.grab.release();
       this.issue({ op: a.doll ? "recover" : "ragdoll", id: a.id });
     }
@@ -396,7 +396,8 @@ export class Play {
       if (!hit.object) continue;
       const o = hit.object;
       if (o.kind === "actor" && (!this.settings.hitFriends || o.riding)) continue;
-      if (o.kind === "actor" && this.settings.knockdown && !o.frozen && !o.doll) s.ragdoll(o);
+      if (o.kind === "actor" && s.weapons.damage && this.settings.knockdown && !o.frozen && !o.doll)
+        s.ragdoll(o);
       const force = P.unit(P.plus(d, up, k.kind === "kick" ? 0.32 : 0.13), d);
       const kick = P.scale(force, Math.min(o.mass, o.kind === "actor" ? 2.9 : 14) * power);
       if (o.kind === "actor") o.impulse(kick, hit.at, hit.anchor?.joint);
@@ -412,7 +413,7 @@ export class Play {
   view(dt: number): Lens | undefined {
     const a = this.actor;
     if (!a) return;
-    if (this.grab.current && a.limbs.has("armR")) this.grab.release();
+    if (this.grab.current && (a.doll || a.limbs.has("armR"))) this.grab.release();
     a.scoped = false;
     a.heldLimb = this.grab.current ? "armR" : "";
     const { values: v } = this.session.prefs;

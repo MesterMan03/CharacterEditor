@@ -137,7 +137,9 @@ export function drawAim(ui: UI, s: Session, actor?: string, x = ui.width / 2, y 
             w.line(x + dx * 9, y + dy * 9, x + dx * 15, y + dy * 15, c, 2.15);
           }
       const label = short(
-        f.name + (f.label ? "  ·  " + f.label : "") + (f.disabled ? "  ·  Limp" : ""),
+        f.name +
+          (f.label ? "  ·  " + f.label : "") +
+          (f.down ? "  ·  Down" : f.disabled ? "  ·  Limp" : ""),
         193,
         12,
         true,
@@ -154,6 +156,18 @@ export function drawAim(ui: UI, s: Session, actor?: string, x = ui.width / 2, y 
   }
   if (a) {
     let top = 683;
+    if (a.stagger) {
+      const t = a.stagger;
+      ui.badge(
+        18,
+        top - 3,
+        t.remaining
+          ? "Down   ·   " + fmt(t.remaining, 1) + " s"
+          : "Knockdown   ·   " + Math.round(t.damage * 100) + "%",
+        t.remaining ? rose : honey,
+      );
+      top -= 34;
+    }
     for (const state of a.limbs.states.values()) {
       const disabled = state.remaining > 0;
       const label = limbLabel(state.limb);

@@ -1,3 +1,4 @@
+import { bodyHit, support } from "./stagger.ts";
 import { BuiltInComponents as C, type Entity } from "@whatever-engine/api";
 import type { InputHit, Weapon } from "@mods/playground";
 import {
@@ -71,6 +72,7 @@ export class Armory {
   duration = 1;
   endless = false;
   affectActors = true;
+  damage = true;
   feedback?: {
     shooter?: string;
     marker: number;
@@ -78,6 +80,7 @@ export class Armory {
     label: string;
     damage: number;
     disabled: boolean;
+    down: boolean;
     id: string;
   };
   constructor(readonly session: Session) {}
@@ -226,9 +229,10 @@ export class Armory {
           const limb = joint && limbOf(joint);
           let label = joint ? jointLabel(group(joint)) : "",
             damage = 0,
-            disabled = false;
+            disabled = false,
+            down = false;
           if (o.kind === "actor") {
-            if (joint && limb && !o.doll && !o.frozen) {
+            if (this.damage && joint && limb && !o.doll && !o.frozen) {
               const key = o.id + "/" + limb;
               if (!struck.has(key)) {
                 const state = o.limbs.strike(
@@ -243,11 +247,25 @@ export class Armory {
                   label = limbLabel(limb);
                   damage = state.damage;
                   disabled = !!state.doll;
-                  if (disabled)
+                  if (disabled) {
                     s.event({ kind: "limb", id: o.id, limb, remaining: state.remaining });
+                    down = support(s, o);
+                    if (down) label = "Legs";
+                  }
                 }
               }
               if (!disabled && !o.limbs.has(joint)) o.impulse(P.scale(force, 0.35), hit.at);
+            } else if (
+              this.damage &&
+              joint &&
+              !limb &&
+              !o.doll &&
+              !o.frozen &&
+              !struck.has(o.id + "/body")
+            ) {
+              struck.add(o.id + "/body");
+              ({ label, damage, down } = bodyHit(s, o, joint, w, force, hit.at));
+              disabled = down;
             } else o.impulse(limit(force, 18), hit.at, joint);
           } else o.impulse(limit(force, Math.max(3, o.mass * 26)), hit.at);
           if (!i || !this.feedback || damage > this.feedback.damage || this.feedback.marker < 0.81)
@@ -258,6 +276,7 @@ export class Armory {
               label,
               damage,
               disabled,
+              down,
               id: o.id,
             };
           s.circuit.pulse(o.id, "impact", P.length(force) * 125);

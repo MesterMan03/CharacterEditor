@@ -1,3 +1,4 @@
+import { validStagger } from "./stagger.ts";
 import { maxJoints } from "./rules.ts";
 import type { AnimationPose } from "@whatever-engine/api";
 import { validate } from "../model/recipe.ts";
@@ -120,6 +121,8 @@ function actor(a: ActorState, n: number) {
     check(key(clip.id) && named(clip.name), "Invalid custom animation");
     checkClip(clip);
   }
+  if (a.stagger !== undefined)
+    check(validStagger(a.stagger) && !!a.stagger.remaining === !!a.doll, "Invalid knockdown");
   for (const state of a.limbs)
     check(
       number(state.damage, 0, 1) && number(state.remaining, 0, 60) && time(state.delay),
@@ -271,11 +274,14 @@ export function readScene(text: string, mod: Content) {
     "Enable the pack for stage " + d.stage,
   );
   validateLighting(d.lighting);
+  // Earlier scenes predate the separate damage switch.
+  if (d.effects && !("damage" in d.effects)) Object.assign(d.effects, { damage: true });
   values(d.effects, {
     intensity: [0, 10],
     duration: [0.01, 10],
     endless: "switch",
     affectActors: "switch",
+    damage: "switch",
   });
   values(d.tuning, {
     walk: [0, 50],

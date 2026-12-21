@@ -75,6 +75,15 @@ export function guestHud(c: Guest, ui: UI) {
       w.text(i.label("reload") + "   Reload       0   Hands", width - 236, 682, 11, mute);
     }
     if (h.hit) ui.badge(x - 84, scopeOn ? 621 : 427, short(h.hit, 212, 12, true), honey);
+    if (h.stagger)
+      ui.badge(
+        19,
+        645 - 28 * h.hurt.length,
+        h.stagger.remaining
+          ? "Down  ·  " + h.stagger.remaining.toFixed(1) + " s"
+          : "Knockdown  ·  " + Math.round(h.stagger.damage * 100) + "%",
+        rose,
+      );
     h.hurt.forEach((limb, k) => ui.badge(19, 645 - 28 * k, limbLabel(limb) + "  ·  Limp", rose));
   }
   if (!scopeOn) {
@@ -92,7 +101,9 @@ export function guestHud(c: Guest, ui: UI) {
     }
     if (v.hints) {
       const label = c.fps
-        ? (h.status === "Ragdoll" ? i.label("ragdoll") + "  Get up    ·    " : "") +
+        ? (h.status === "Ragdoll" && !h.stagger?.remaining
+            ? i.label("ragdoll") + "  Get up    ·    "
+            : "") +
           "1–9  Blasters     0  Hands     " +
           i.label("possess") +
           "  Freecam     " +

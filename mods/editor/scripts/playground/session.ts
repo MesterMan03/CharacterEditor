@@ -1,3 +1,4 @@
+import { tickDamage, support } from "./stagger.ts";
 import { preparePlan } from "./blueprint.ts";
 import { stamp } from "./assembly.ts";
 import { Physics, type JsonValue } from "@whatever-engine/api";
@@ -160,6 +161,7 @@ export class Session extends Room implements Receiver {
         revision: o.kind === "actor" ? (a.claims.get(o.id)?.revision ?? 0) : undefined,
         type: o.type,
         state: o.status,
+        stagger: o.kind === "actor" ? o.stagger : undefined,
         disabled:
           o.kind === "actor" && o.limbs.states.size
             ? o.limbs
@@ -317,8 +319,10 @@ export class Session extends Room implements Receiver {
       case "limb": {
         const a = actor();
         const result = a.limbs.strike(c.joint, 1, c.seconds, c.vector, c.at);
-        if (result)
+        if (result) {
           this.event({ kind: "limb", id: a.id, limb: result.limb, remaining: result.remaining });
+          support(this, a);
+        }
         break;
       }
       case "equip":
@@ -563,6 +567,7 @@ export class Session extends Room implements Receiver {
   pre(dt: number) {
     this.extensions.flush();
     this.weapons.tick(dt);
+    tickDamage(this, dt);
     if (dt > 0) {
       this.contacts();
       this.circuit.update();

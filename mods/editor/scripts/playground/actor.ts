@@ -1,3 +1,4 @@
+import type { Stagger } from "./stagger.ts";
 import {
   BuiltInComponents as C,
   Physics,
@@ -83,7 +84,7 @@ export class Actor {
   crouched = false;
   visible = true;
   riding = false;
-  hurt = 0;
+  stagger?: Stagger;
   quality = 1;
   heldLimb = "";
   scoped = false;
@@ -256,6 +257,7 @@ export class Actor {
         massKg: this.mass,
       });
       this.limbs.clear();
+      this.stagger = undefined;
       if (P.length(this.velocity) > 0.01) {
         for (const e of this.doll.bodies.values()) Physics.body(e).setLinearVelocity(this.velocity);
       }
@@ -284,6 +286,7 @@ export class Actor {
     current.hips.rotation = P.combine(P.inverse(turn(this.yaw)), hips.rotation);
     this.doll.destroy();
     this.doll = undefined;
+    this.stagger = undefined;
     this.frozen = false;
     this.paused = undefined;
     this.capsule.setEnabled(true);
