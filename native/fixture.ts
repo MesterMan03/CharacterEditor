@@ -13,6 +13,7 @@ const fixture = {
   skin: "skin",
   playground: "playground",
   range: "range",
+  rockets: "rockets",
   sandbox: "sandbox",
   damage: "damage",
   belts: "belts",
@@ -70,6 +71,7 @@ if (mode === "models") {
 // Keep test-only scripts out of the shipped game. Their imports must stay
 // inside the mod sandbox when staged alongside the real client entry.
 const suites = [
+  "rockets",
   "damage",
   "belts",
   "multiplayer",
