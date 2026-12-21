@@ -1,3 +1,4 @@
+import type { MarkDigit } from "./digit-shapes.ts";
 import { articulation, rotateNap } from "./articulation.ts";
 import type { Body, Profile } from "./catalog.ts";
 import {
@@ -72,7 +73,7 @@ const cushion = (color: string) => (t: number, x: number, z: number) =>
   tint(color, 0.73 + 0.22 * t + 0.13 * z + 0.07 * (1 - x * x));
 const gloss = (color: string) => (t: number) => tint(color, 0.66 + 0.44 * t);
 
-function fan(l: Last) {
+function fan(l: Last, mark: MarkDigit) {
   const { g, p, ink, tip, count, spread } = l;
   // Primary and covert rows overlap like shingles. Increase fan spread
   // without moving the roots away from their contact with the wrist.
@@ -87,7 +88,7 @@ function fan(l: Last) {
       const y1 = y0 - len - 0.32;
       const w = ((layer ? 0.88 : 1) * 0.92) / n;
       g.pile(Math.min(5, p.pile * 0.6));
-      g.sweep(
+      const core = g.sweep(
         [
           [x0, y0, z0, 0.04],
           [x0 * 0.72 + x1 * 0.28, y0 * 0.62 + y1 * 0.38, z0 + 0.05, w, 0.137],
@@ -101,6 +102,8 @@ function fan(l: Last) {
         13,
         16,
       );
+      if (layer) mark(core, "cover", core.end, 1 + Math.round((i * (count - 1)) / (n - 1)));
+      else mark(core, "feather");
     }
   };
   row(count, 0);
@@ -108,7 +111,7 @@ function fan(l: Last) {
   g.finish();
 }
 
-function split(l: Last, foot: boolean) {
+function split(l: Last, foot: boolean, mark: MarkDigit) {
   const { g, ink, nail, tip, spread, count } = l;
   const n = Math.min(4, count);
   const wall = (t: number, p: number) => Math.sign(t) * Math.abs(t) ** p;
@@ -120,7 +123,7 @@ function split(l: Last, foot: boolean) {
       x = u * (0.507 - r) * spread;
     const hoof = tip === ink ? nail : tip;
     if (foot) {
-      g.ellipsoid(
+      const core = g.ellipsoid(
         [x, 0.39, 0.244],
         [r, 0.426, 0.398],
         (t, lat, z) =>
@@ -134,11 +137,12 @@ function split(l: Last, foot: boolean) {
           wall(c, 0.572) - 0.321 * b,
         ],
       );
+      mark(core, "hoof");
       g.pile(Math.min(l.p.pile, 7), [u * 0.1, -1, 0.21]);
       g.ellipsoid([x * 0.659, 0.708, 0.012], [r * 1.23, 0.306, 0.316], cushion(ink), plush, 16, 10);
       g.pile(0);
     } else {
-      g.ellipsoid(
+      const core = g.ellipsoid(
         [x, 0.138, 0.074],
         [r, 0.526, 0.462],
         cushion(hoof),
@@ -151,6 +155,7 @@ function split(l: Last, foot: boolean) {
           wall(c, 0.646) - 0.168 * b,
         ],
       );
+      mark(core, "hoof");
       g.pile(Math.min(l.p.pile, 7), [u * 0.1, -1, 0.21]);
       g.ellipsoid([x * 0.576, 0.615, 0], [r * 1.377, 0.327, 0.489], cushion(ink), plush, 16, 10);
       g.pile(0);
@@ -159,7 +164,7 @@ function split(l: Last, foot: boolean) {
   g.finish();
 }
 
-function membrane(g: Builder, points: Vec[], foot: boolean, ink: string) {
+function membrane(g: Builder, points: Vec[], foot: boolean, ink: string, mark: MarkDigit) {
   // Sew a thin scalloped web between adjacent long digits.
   const top = foot ? [0, 1, 0] : [0, 0, 1];
   for (let i = 1; i < points.length; i++) {
@@ -167,7 +172,7 @@ function membrane(g: Builder, points: Vec[], foot: boolean, ink: string) {
       b = points[i];
     const c: Vec = [(a[0] + b[0]) * 0.5, (a[1] + b[1]) * 0.5, (a[2] + b[2]) * 0.5];
     g.pile(0);
-    g.ellipsoid(
+    const core = g.ellipsoid(
       c,
       [(b[0] - a[0]) * 0.83, foot ? 0.047 : 0.246, foot ? 0.198 : 0.063],
       cushion(ink),
@@ -176,6 +181,7 @@ function membrane(g: Builder, points: Vec[], foot: boolean, ink: string) {
       8,
       (u, v, w) => [u, v + 0.25 * u * u * top[2], w - 0.18 * u * u * top[1]],
     );
+    mark(core, "web", core.end, i);
   }
 }
 
@@ -209,11 +215,18 @@ function flexDigits(
   }
 }
 
-export function fingers(mesh: DetailMesh, p: Profile, side: number, body: Body, ink: string) {
+export function fingers(
+  mesh: DetailMesh,
+  p: Profile,
+  side: number,
+  body: Body,
+  ink: string,
+  mark: MarkDigit,
+) {
   const l = last(mesh, p, side, false, body, ink);
   const kind = p.paw!.kind;
-  if (kind === "fan") return fan(l);
-  if (kind === "split") return split(l, false);
+  if (kind === "fan") return fan(l, mark);
+  if (kind === "split") return split(l, false, mark);
   const joints = [mesh.vertices.length];
   const { g, count, spread, tip, pad, pads, claw, nail } = l;
   const long = kind !== "round",
@@ -232,7 +245,7 @@ export function fingers(mesh: DetailMesh, p: Profile, side: number, body: Body, 
       z = long ? 0.017 : 0.034;
     const root = u * (0.47 - rootWidth) * 0.836 - 0.031;
     g.pile(fur);
-    g.sweep(
+    const core = g.sweep(
       [
         [root - 0.034, 0.627, -0.012, r * 0.612, d * 0.832],
         [root, 0.308, -0.032, r * 1.05, d * 1.34],
@@ -258,6 +271,7 @@ export function fingers(mesh: DetailMesh, p: Profile, side: number, body: Body, 
         10,
         (a, b, c) => [a + 0.12 * b * u, b, c - 0.16 * b * b],
       );
+    const nailStart = mesh.vertices.length;
     if (claw)
       g.sweep(
         [
@@ -271,15 +285,16 @@ export function fingers(mesh: DetailMesh, p: Profile, side: number, body: Body, 
         10,
         9,
       );
+    mark(core, "digit", nailStart);
     web.push([x * 0.77, y * 0.08, z]);
     joints.push(mesh.vertices.length);
   }
-  if (kind === "web") membrane(g, web, false, tip);
+  if (kind === "web") membrane(g, web, false, tip, mark);
   // Opposed thumb crosses in front of the side seam.
   const r = long ? 0.142 : 0.177;
   const reach = spread * 0.136;
   g.pile(fur);
-  g.sweep(
+  const thumb = g.sweep(
     [
       [-0.22, 0.727, 0.015, 0.069],
       [-0.369, 0.558, 0.107, r * 1.1, 0.207],
@@ -302,6 +317,9 @@ export function fingers(mesh: DetailMesh, p: Profile, side: number, body: Body, 
       12,
       8,
     );
+  }
+  mark(thumb, "thumb");
+  if (pads) {
     g.ellipsoid(
       [-0.056, 0.344, 0.371],
       [0.24 * pads, 0.173 * pads, 0.131 * pads],
@@ -322,10 +340,17 @@ export function fingers(mesh: DetailMesh, p: Profile, side: number, body: Body, 
   flexDigits(mesh, joints[count], mesh.vertices.length, p, long);
 }
 
-export function toes(mesh: DetailMesh, p: Profile, side: number, body: Body, ink: string) {
+export function toes(
+  mesh: DetailMesh,
+  p: Profile,
+  side: number,
+  body: Body,
+  ink: string,
+  mark: MarkDigit,
+) {
   const l = last(mesh, p, side, true, body, ink);
   const kind = p.paw!.kind;
-  if (kind === "split") return split(l, true);
+  if (kind === "split") return split(l, true, mark);
   const { g, count, spread, tip, pad, pads, claw, nail } = l;
   const long = kind !== "round",
     web: Vec[] = [];
@@ -341,8 +366,9 @@ export function toes(mesh: DetailMesh, p: Profile, side: number, body: Body, ink
     const h = (long ? 0.221 : 0.342) * ends(u);
     const slope = spread * 0.136 * u;
     g.pile(Math.min(10, p.pile * 0.8), [slope, -0.42, 1]);
+    let core: ReturnType<Builder["sweep"]>;
     if (long) {
-      g.sweep(
+      core = g.sweep(
         [
           [x * 0.396, 0.447, 0.016, r, 0.173],
           [x * 0.593, 0.359, 0.231, r * 1.21, h * 1.22],
@@ -369,7 +395,7 @@ export function toes(mesh: DetailMesh, p: Profile, side: number, body: Body, ink
         [x + slope * 0.135, h * 0.886 + 0.017, z - 0.029, r * 0.601, h * 0.607],
         [x + slope * 0.148, h * 0.863 + 0.017, z, 0.001, 0.001],
       ];
-      g.sweep(
+      core = g.sweep(
         path,
         (t, a, c) => tint(t > 0.534 ? tip : ink, 0.919 + 0.119 * c - 0.138 * a * a + 0.057 * t),
         plush,
@@ -388,6 +414,7 @@ export function toes(mesh: DetailMesh, p: Profile, side: number, body: Body, ink
         12,
         7,
       );
+    const nailStart = mesh.vertices.length;
     if (claw) {
       const size = r * (long ? 0.604 : 0.529);
       g.sweep(
@@ -405,8 +432,9 @@ export function toes(mesh: DetailMesh, p: Profile, side: number, body: Body, ink
         [0, 1, 0],
       );
     }
+    mark(core, "digit", nailStart);
     web.push([x * 0.82, 0.154, z - 0.267]);
   }
-  if (kind === "web") membrane(g, web, true, tip);
+  if (kind === "web") membrane(g, web, true, tip, mark);
   g.finish();
 }

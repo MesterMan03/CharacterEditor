@@ -204,6 +204,7 @@ export function builder(mesh: DetailMesh, frame: Frame, reverse = false) {
     m = 9,
     warp?: (x: number, y: number, z: number) => Vec,
   ) {
+    const start = vertices.length;
     let prev: number[] = [];
     for (let j = 0; j <= m; j++) {
       const t = j / m,
@@ -227,6 +228,7 @@ export function builder(mesh: DetailMesh, frame: Frame, reverse = false) {
       if (j) band(prev, row);
       prev = row;
     }
+    return { start, end: vertices.length };
   }
   // Parallel transport avoids a half-turn when the tuft points toward the
   // viewer. Width and depth are independent for flattened ribbons and seams.
@@ -238,6 +240,7 @@ export function builder(mesh: DetailMesh, frame: Frame, reverse = false) {
     steps = 9,
     ref: Vec = [0, 0, 1],
   ) {
+    const start = vertices.length;
     function sample(t: number): number[] {
       const s = clamp(t) * (stops.length - 1),
         k = Math.min(stops.length - 2, Math.floor(s)),
@@ -292,6 +295,7 @@ export function builder(mesh: DetailMesh, frame: Frame, reverse = false) {
       prev = row;
     }
     if (mm) direction(flow);
+    return { start, end: vertices.length, steps, n };
   }
   return {
     vertex,

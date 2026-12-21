@@ -1,3 +1,4 @@
+import { markDigits, type DigitPart, type MarkDigit } from "./digit-shapes.ts";
 import { linkRotation } from "./chain.ts";
 import { articulation, rotateNap, palmTurn, handRotation } from "./articulation.ts";
 import { endColor } from "./coat.ts";
@@ -33,6 +34,7 @@ function mitten(
   anchor: Vec,
   side: number,
   hand: Profile,
+  mark: MarkDigit,
   ink: string,
   tip: string,
 ) {
@@ -59,7 +61,7 @@ function mitten(
   ]) {
     const u = x + shift * curl;
     g.pile(mm);
-    g.sweep(
+    const core = g.sweep(
       [
         [x - 4.7, 12, z - 0.28, 0.78],
         [x - 1.54, 8.86, z + 0.07, r * 1.27, r * 1.26],
@@ -90,9 +92,10 @@ function mitten(
         9,
       );
     }
+    mark(core, "digit", core.end);
   }
   g.pile(mm);
-  g.sweep(
+  const thumb = g.sweep(
     [
       [-5.67, 13.56, -0.27, 0.1],
       [-4.47, 11.27, 2.32, 2.61, 2.51],
@@ -121,6 +124,7 @@ function mitten(
       9,
     );
   }
+  mark(thumb, "thumb", thumb.end);
   g.finish();
 }
 function slipper(
@@ -128,6 +132,7 @@ function slipper(
   anchor: Vec,
   side: number,
   foot: Profile,
+  mark: MarkDigit,
   ink: string,
   tip: string,
   pads: string,
@@ -166,7 +171,7 @@ function slipper(
   ]) {
     g.pile(nap, [yaw, -0.826, 1.07]);
     const d = 4.65 + 0.92 * (r - 2.73);
-    g.ellipsoid(
+    const core = g.ellipsoid(
       [x, h + 0.69, z],
       [r, h, d],
       (t, u, w) => tint(w < -0.24 ? ink : tip, 0.244 + 0.393 * t + 0.17 * w + 0.109 * (1 - u * u)),
@@ -177,7 +182,11 @@ function slipper(
     );
     g.pile(0);
     g.ellipsoid([x, 0.74, z], [r * 0.796, 0.32, d * 0.735], pads, velvet, 11, 6);
-    if (!claw) continue;
+    const nailStart = mesh.vertices.length;
+    if (!claw) {
+      mark(core);
+      continue;
+    }
     const base = z + d * 0.487;
     const width = r * 0.495,
       drop = Math.min(1, claw * 0.324);
@@ -196,13 +205,14 @@ function slipper(
       12,
       [0, 1, 0],
     );
+    mark(core, "digit", nailStart);
   }
   g.finish();
 }
 
 type Paws = {
   mesh: DetailMesh;
-  groups: { start: number; foot: boolean; index: number; radius: number }[];
+  groups: { start: number; foot: boolean; index: number; radius: number; parts: DigitPart[] }[];
 };
 function template(s: Surface): Paws {
   const groups: Paws["groups"] = [];
@@ -218,15 +228,31 @@ function template(s: Surface): Paws {
     const index = side === 1 ? 0 : 1;
     const hand = profile(b, "hand", side),
       foot = profile(b, "foot", side);
-    groups.push({ start: mesh.vertices.length, foot: false, index, radius: hand.width * 0.006 });
+    const hands: DigitPart[] = [],
+      fingersHere = markDigits(mesh, hands);
+    groups.push({
+      start: mesh.vertices.length,
+      foot: false,
+      index,
+      radius: hand.width * 0.006,
+      parts: hands,
+    });
     const anchor: Vec = [0, 0, 0];
     const handColor = b.parts[side === 1 ? "handL" : "handR"].fabricColor;
     const footColor = b.parts[side === 1 ? "footL" : "footR"].fabricColor;
     let ink = handColor === undefined ? baseInk : b.colors[handColor];
-    if (hand.paw?.kind) fingers(mesh, hand, side, b, ink);
+    if (hand.paw?.kind) fingers(mesh, hand, side, b, ink, fingersHere);
     else if (hand.paw) {
       const tip = hand.paw.contrast;
-      mitten(mesh, anchor, side, hand, ink, tip === undefined || tip < 0 ? ink : b.colors[tip]);
+      mitten(
+        mesh,
+        anchor,
+        side,
+        hand,
+        fingersHere,
+        ink,
+        tip === undefined || tip < 0 ? ink : b.colors[tip],
+      );
     } else {
       const g = builder(
         mesh,
@@ -247,7 +273,7 @@ function template(s: Surface): Paws {
           y = 0.035 * u + 0.058 * u * u;
         const cy = human ? -0.287 : -0.187;
         g.pile(human ? 0 : 5);
-        g.sweep(
+        const core = g.sweep(
           [
             [x * 0.69, 0.415, 0.11, 0.056],
             [x * 0.927, 0.231 + y, 0.141, size, 0.245],
@@ -261,6 +287,7 @@ function template(s: Surface): Paws {
           10,
           13,
         );
+        let nailStart = core.end;
         if (!human) {
           g.pile(0);
           g.ellipsoid(
@@ -271,6 +298,7 @@ function template(s: Surface): Paws {
             9,
             7,
           );
+          nailStart = mesh.vertices.length;
           if (!suit)
             g.sweep(
               [
@@ -284,9 +312,10 @@ function template(s: Surface): Paws {
               7,
             );
         }
+        fingersHere(core, "digit", nailStart);
       }
       g.pile(human ? 0 : 6);
-      g.sweep(
+      const thumb = g.sweep(
         [
           [-0.197, 0.729, -0.011, 0.048],
           [-0.387, 0.563, 0.117, size, 0.269],
@@ -299,6 +328,7 @@ function template(s: Surface): Paws {
         11,
         14,
       );
+      fingersHere(thumb, "thumb");
       if (!human) {
         g.pile(0);
         g.ellipsoid(
@@ -314,11 +344,19 @@ function template(s: Surface): Paws {
       g.finish();
     }
     if (human && !foot.paw) continue;
-    groups.push({ start: mesh.vertices.length, foot: true, index, radius: foot.width * 0.01 });
+    const feet: DigitPart[] = [],
+      toesHere = markDigits(mesh, feet);
+    groups.push({
+      start: mesh.vertices.length,
+      foot: true,
+      index,
+      radius: foot.width * 0.01,
+      parts: feet,
+    });
     const sole: Vec = [0, 0, 0];
     ink = footColor === undefined ? baseInk : b.colors[footColor];
     if (foot.paw?.kind) {
-      frontToes(mesh, foot, side, b, ink);
+      frontToes(mesh, foot, side, b, ink, toesHere);
       continue;
     }
     if (foot.paw) {
@@ -328,6 +366,7 @@ function template(s: Surface): Paws {
         sole,
         side,
         foot,
+        toesHere,
         ink,
         tip === undefined || tip < 0 ? ink : b.colors[tip],
         pads,
@@ -348,7 +387,7 @@ function template(s: Surface): Paws {
       const x = 0.309 * u,
         z = 0.527 - 0.063 * u * u;
       toes.pile(Math.min(8, foot.pile), [u * 0.14, -0.295, 1]);
-      toes.ellipsoid(
+      const core = toes.ellipsoid(
         [x, 0.231, z],
         [0.216, 0.253, 0.211],
         (t, lat) => tint(toe, 0.746 + 0.283 * t + 0.1 * (1 - Math.abs(lat))),
@@ -359,6 +398,7 @@ function template(s: Surface): Paws {
       );
       toes.pile(0);
       toes.ellipsoid([x, 0.019, z], [0.14, 0.025, 0.112], pads, velvet, 10, 6);
+      const nailStart = mesh.vertices.length;
       if (!suit)
         toes.sweep(
           [
@@ -372,6 +412,7 @@ function template(s: Surface): Paws {
           8,
           [0, 1, 0],
         );
+      toesHere(core, "digit", nailStart);
     }
     toes.finish();
   }
@@ -400,6 +441,7 @@ export function paws(s: Surface) {
   const { mesh, groups } = value,
     socket = s.body!.cage.sockets;
   const result: DetailMesh = { vertices: [], indices: mesh.indices };
+  const posed = [];
   for (let j = 0; j < groups.length; j++) {
     const { start, foot, index, radius } = groups[j],
       end = groups[j + 1]?.start ?? mesh.vertices.length;
@@ -433,6 +475,17 @@ export function paws(s: Surface) {
       const r = rest ? rest.vector(...local) : local;
       return extra ? extra.scale(r, normal) : r;
     };
+    const side = index ? -1 : 1;
+    const last = profile(b, "hand", index ? -1 : 1).paw;
+    const mitten = !foot && last && !last.kind;
+    const forward = foot ? place([0, 0, 1], 0) : place([0, -1, 0], 0);
+    const palm = foot
+      ? place([0, -1, 0], 0)
+      : mitten
+        ? place([-side, 0, 0], 0)
+        : place([0, 0, -1], 0);
+    const outward = mitten ? place([0, 0, 1], 0) : place([side, 0, 0], 0);
+    posed.push({ ...groups[j], forward, palm, outward });
     for (let i = start; i < end; i++) {
       const v = mesh.vertices[i];
       if (frame) {
@@ -449,5 +502,5 @@ export function paws(s: Surface) {
         result.vertices.push([v[0] + q[0], v[1] + q[1], v[2] + q[2], v[3], v[4], v[5], v[6], v[7]]);
     }
   }
-  return { ...result, groups };
+  return { ...result, groups: posed };
 }

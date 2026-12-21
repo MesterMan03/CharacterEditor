@@ -86,7 +86,22 @@ for (const preset of presets) {
     packSheet(model.surface),
     packPile(pileGeometry(model)),
   );
-  assert.equal(rig.links.length, 56);
+  assert.equal(rig.links.filter((l) => !l.digit).length, 56);
+  assert(rig.links.length > 56 && rig.links.length <= 128);
+  const weights = Buffer.from(rig.weights, "base64"),
+    bound = new Set<number>();
+  for (let i = 0; i < weights.length; i += 3) {
+    if (weights[i + 2] < 255) bound.add(weights[i]);
+    if (weights[i + 2] > 0) bound.add(weights[i + 1]);
+  }
+  for (const [index, link] of rig.links.entries())
+    if (link.digit) {
+      assert(bound.has(index), preset.name + " unweighted " + link.name);
+      assert(distance(link.origin, link.end) > 0.0001);
+      for (const axis of [link.digit.curlAxis, link.digit.spreadAxis])
+        assert(Math.abs(Math.hypot(...axis) - 1) < 1e-5);
+      assert(link.owner.startsWith("hand") || link.owner.startsWith("foot"));
+    }
   assert.equal(new Set(rig.links.map((l) => l.owner)).size, 31);
   assert.equal(rig.links.filter((l) => l.hinge).length, 4);
   const seen = new Set<string>();
@@ -133,8 +148,12 @@ validateBody(flush);
 model.character(flush);
 assert(!model.surface.body!.cage.bones.some((b) => b.part === "tail"));
 assert.equal(
-  bindRig(model, characterGeometry(model), packSheet(model.surface), packPile(pileGeometry(model)))
-    .links.length,
+  bindRig(
+    model,
+    characterGeometry(model),
+    packSheet(model.surface),
+    packPile(pileGeometry(model)),
+  ).links.filter((l) => !l.digit).length,
   46,
 );
 model.character(chase);

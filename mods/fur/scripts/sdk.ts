@@ -594,7 +594,7 @@ export type FiberMaterial = (
   /** Blend from round filaments toward flat, tapered fleece locks. */
   bundle?: number;
 };
-function dimensions(m: FiberMaterial, count: number) {
+export function dimensions(m: FiberMaterial, count: number) {
   if ("lengthMm" in m)
     return {
       scale: m.lengthMm / 25000,
@@ -1471,7 +1471,17 @@ export function attachBakedCoat(entity: Entity, base: string, data: BakedCoat) {
     throw error;
   }
 }
+/** Poseable digits follow the palm or sole for collision and branch physics.
+ * Axes are fitted to the user's rest pose. Both segments can be keyed by name. */
+export interface DigitJoint {
+  kind: "thumb" | "finger" | "toe" | "hoof" | "feather";
+  index: number;
+  segment: 1 | 2;
+  curlAxis: Point3;
+  spreadAxis: Point3;
+}
 export interface RigLink {
+  digit?: DigitJoint;
   name: string;
   parent: string | null;
   position: Point3;
@@ -1694,6 +1704,10 @@ export type RagdollOptions = {
   groups?: Physics.Groups;
   transform?: JointPose;
   massKg?: number;
+  /** Simulate just this rigid link and its descendants. The animated
+   * parent drives a collider-free kinematic socket. Pass the current
+   * animation and root to read() each tick to move that socket. */
+  branch?: string;
 };
 function physicsRig(
   links: RigLink[],
@@ -1711,16 +1725,29 @@ function physicsRig(
   const byName = new Map(links.map((l) => [l.name, l]));
   const all = links.filter((l) => l.owner === l.name);
   const total = all.reduce((a, b) => a + b.mass, 0);
+  const branch = options.branch ? byName.get(options.branch) : undefined;
+  if (options.branch && (!branch || branch.owner !== branch.name || !branch.parent))
+    throw Error("Expected a non-root physical branch");
+  const included = new Set<string>();
+  for (const l of links)
+    if (!branch || l === branch || (l.parent && included.has(l.parent))) included.add(l.name);
+  let socket: Entity | undefined;
+  let previous: Point3 | undefined;
   const bodies = new Map<string, Entity>();
   const destroy = () => {
     for (const e of Array.from(bodies.values()).reverse()) if (e.exists) e.destroy();
     bodies.clear();
+    if (socket?.exists) socket.destroy();
+    socket = undefined;
   };
   try {
     for (const l of all) {
+      if (!included.has(l.name)) continue;
       const tr = world[l.name],
         inv = P.inverse(tr.rotation);
-      const group = links.filter((j) => j.owner === l.name);
+      // Digit branches belong to the same rigid hand or foot. Keep their
+      // lengths and orientations out of the parent capsule.
+      const group = links.filter((j) => j.owner === l.name && !j.digit);
       const tail = group.at(-1)!;
       const end = P.plus(
         world[tail.name].position,
@@ -1758,8 +1785,16 @@ function physicsRig(
         );
       if (!l.parent) continue;
       const parent = byName.get(l.parent)!.owner;
-      const parentTR = world[parent],
-        ib = P.inverse(parentTR.rotation);
+      let parentTR = world[parent];
+      if (l === branch) {
+        parentTR = { ...world[l.parent], position: tr.position };
+        previous = tr.position;
+        socket = Scene.createEntity();
+        socket
+          .setComponent(new C.Transform(parentTR))
+          .setComponent(Physics.RigidBody.kinematicPosition({ world: options.world }));
+      }
+      const ib = P.inverse(parentTR.rotation);
       // Child owns the joint. Local frames coincide in the transfer pose,
       // so enabling dynamics never snaps an already posed limb to zero.
       const direction = l.hingeAxis ?? [1, 0, 0];
@@ -1767,7 +1802,7 @@ function physicsRig(
         ? P.between([1, 0, 0], direction)
         : P.between([0, 1, 0], P.unit(delta, [0, 1, 0]));
       const joint: Physics.JointOptions = {
-        connectedBody: bodies.get(parent)!,
+        connectedBody: l === branch ? socket! : bodies.get(parent)!,
         anchorA: [0, 0, 0],
         anchorB: P.rotate(ib, P.minus(tr.position, parentTR.position)),
         rotationA: frame,
@@ -1806,30 +1841,66 @@ function physicsRig(
     destroy();
     throw e;
   }
-  function read() {
+  function read(animated?: AnimationPose, transform = root) {
     if (!bodies.size) throw Error("Ragdoll has been released");
-    const result = skeleton.pose(bound);
+    const result = skeleton.pose(branch && animated ? animated : bound);
+    if (branch && socket && animated) {
+      const current = skeleton.evaluate(animated, transform);
+      const at = current[branch.name].position;
+      const q = current[branch.parent!].rotation;
+      const delta = P.minus(at, previous!);
+      if (P.length(delta) > 0.8) {
+        // A teleport or a mount must not turn a metre-scale discontinuity
+        // into one tick of kinematic velocity at the shoulder.
+        for (const e of bodies.values()) {
+          const b = Physics.body(e);
+          b.teleport(P.plus(b.state().position, delta));
+        }
+        Physics.body(socket).teleport(at, { rotation: q });
+      } else Physics.body(socket).setKinematicTarget(at, q);
+      previous = at;
+    }
     const rotation = new Map<string, Rotation4>();
     for (const l of links) {
-      const up = l.parent ? rotation.get(l.parent)! : root.rotation;
+      const up = l.parent ? rotation.get(l.parent)! : transform.rotation;
+      if (!included.has(l.name)) {
+        rotation.set(l.name, P.combine(up, result[l.name].rotation));
+        continue;
+      }
       if (l.owner === l.name) {
         const state = Physics.body(bodies.get(l.name)!).state();
         if (!l.parent)
-          result[l.name].position = P.rotate(P.inverse(up), P.minus(state.position, root.position));
+          result[l.name].position = P.rotate(
+            P.inverse(up),
+            P.minus(state.position, transform.position),
+          );
         result[l.name].rotation = P.combine(P.inverse(up), state.rotation);
         rotation.set(l.name, state.rotation);
-      } else rotation.set(l.name, P.combine(up, bound[l.name].rotation));
+      } else {
+        result[l.name].rotation = [...bound[l.name].rotation];
+        rotation.set(l.name, P.combine(up, bound[l.name].rotation));
+      }
     }
     return result;
   }
-  return { bodies, read, destroy };
+  return { bodies, read, destroy, included };
 }
 // A single immutable bind definition can be used by multiple actors. The
 // working skin buffers are private to each instance and reused every frame.
 export function createCharacterRig(data: CharacterRig, clips: Record<string, AnimationClip> = {}) {
-  if (data.version !== 1 || !data.links.length) throw Error("Unsupported character rig");
+  if (data.version !== 1) throw Error("Unsupported character rig");
+  const rig = createCharacterSkeleton(data.links, clips);
+  return { ...rig, skin: skinning(data, rig.skeleton) };
+}
+
+// Games with a GPU skin, or a headless server, only need the small joint table.
+export function createCharacterSkeleton(
+  links: RigLink[],
+  clips: Record<string, AnimationClip> = {},
+) {
+  if (!links.length) throw Error("Empty character skeleton");
   const owners = new Set<string>();
-  for (const link of data.links) {
+  for (const link of links) {
     if (link.name === link.owner) owners.add(link.name);
     if (
       !owners.has(link.owner) ||
@@ -1847,14 +1918,12 @@ export function createCharacterRig(data: CharacterRig, clips: Record<string, Ani
     )
       throw Error("Invalid physics link " + link.name);
   }
-  const skeleton = new Skeleton(data.links);
+  const skeleton = new Skeleton(links);
   const animation = new AnimationController(skeleton, clips);
-  const skin = skinning(data, skeleton);
   return {
     skeleton,
     animation,
-    skin,
     ragdoll: (pose: AnimationPose = animation.pose, options: RagdollOptions = {}) =>
-      physicsRig(data.links, skeleton, pose, options),
+      physicsRig(links, skeleton, pose, options),
   };
 }
