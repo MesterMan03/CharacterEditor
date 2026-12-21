@@ -339,7 +339,9 @@ export class Settings {
         active = !registry.disabled.has(id);
       l.rule();
       if (l.visible) {
-        l.w.text(short(mod.name, l.width - 108, 15, true), l.x, l.y + 14, 15, ink, true);
+        const caption = short(mod.name, l.width - 108, 15, true);
+        l.w.text(caption, l.x, l.y + 14, 15, ink, true);
+        if (caption !== mod.name) l.ui.help(l.x, l.y, l.width, 30, mod.name);
         l.w.text("v" + mod.version, l.right, l.y + 14, 12, mute, false, 1);
       }
       l.y += 32;

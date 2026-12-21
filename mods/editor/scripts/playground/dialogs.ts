@@ -312,7 +312,13 @@ export class Dialogs {
       }
       const p = l.space(h),
         left = l.x;
-      const hot = ui.hit(left, p, l.width, 46, () => pick(item));
+      const label = short(item.label, l.width - 125, 14, true);
+      const detail = item.detail && short(item.detail, l.width - 117, 11.5);
+      const tip =
+        label !== item.label || detail !== item.detail
+          ? [item.label, item.detail].filter(Boolean).join("\n")
+          : undefined;
+      const hot = ui.hit(left, p, l.width, 46, () => pick(item), false, tip);
       const key = item.key;
       const chosen = (d.focus || !!this.text) && d.index === j;
       if (hot || chosen || item.active)
@@ -320,16 +326,8 @@ export class Dialogs {
       const c = item.color ?? (item.active ? cyan : accent);
       w.box(left + 6, p + 5, 36, 36, c, 8, 0, 0.12);
       icon(w, item.icon ?? "right", left + 24, p + 23, 18, c);
-      w.text(
-        short(item.label, l.width - 125, 14, true),
-        left + 55,
-        p + (item.detail ? 15 : 23),
-        14,
-        ink,
-        true,
-      );
-      if (item.detail)
-        w.text(short(item.detail, l.width - 117, 11.5), left + 55, p + 32, 11.5, mute);
+      w.text(label, left + 55, p + (item.detail ? 15 : 23), 14, ink, true);
+      if (detail) w.text(detail, left + 55, p + 32, 11.5, mute);
       if (key) {
         const on = favorite(key);
         if (

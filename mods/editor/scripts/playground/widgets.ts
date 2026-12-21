@@ -23,7 +23,12 @@ export function rowItem(
   const { w, x, y, width, ui } = l;
   if (l.visible) {
     const h = subtitle ? 46 : 37;
-    const hot = ui.hit(x, y, width, h, run, false, tip);
+    const r = subtitle ? 32 : 27;
+    const name = short(label, width - r - 51, 13, true);
+    const detail = short(subtitle, width - r - 49, 11);
+    const clipped = name !== label || subtitle !== detail;
+    const hint = clipped ? [label, subtitle, tip].filter(Boolean).join("\n") : tip;
+    const hot = ui.hit(x, y, width, h, run, false, hint);
     w.box(
       x,
       y,
@@ -35,20 +40,11 @@ export function rowItem(
       hot || active ? 1 : 0.64,
     );
     if (active) w.box(x, y, width, h, tint, 8, 1, 0.4);
-    const r = subtitle ? 32 : 27;
     w.box(x + 7, y + (h - r) * 0.5, r, r, tint, 6, 0, active ? 0.21 : 0.12);
     icon(w, glyph, x + 7 + r * 0.5, y + h * 0.5, subtitle ? 18 : 16, tint);
     const left = x + r + 16;
-    w.text(
-      short(label, width - r - 51, 13, true),
-      left,
-      y + (subtitle ? 15.7 : h * 0.5),
-      13,
-      ink,
-      true,
-    );
-    if (subtitle)
-      w.text(short(subtitle, width - r - 49, 11), left, y + 32, 11, active ? tint : mute);
+    w.text(name, left, y + (subtitle ? 15.7 : h * 0.5), 13, ink, true);
+    if (subtitle) w.text(detail, left, y + 32, 11, active ? tint : mute);
     icon(w, active ? "check" : "right", l.right - 17, y + h * 0.5, 13, active ? tint : dim);
   }
   l.space(subtitle ? 52 : 42);
@@ -82,7 +78,7 @@ export function field(l: List, label: string, value: string, run: Click, color =
   const { w, x, y, ui, width } = l;
   const left = Math.round(width * 0.35);
   if (l.visible) {
-    const hot = ui.hit(x, y, width, 31, run, false, value);
+    const hot = ui.hit(x, y, width, 31, run, false, label + "  ·  " + value);
     w.box(x + left, y, width - left, 31, hot ? "#494458" : control, 7);
     w.text(short(label, left - 4, 12.5), x + 1, y + 15, 12.5, hot ? ink : mute);
     w.text(short(value, width - left - 34, 12.5, true), x + left + 10, y + 15, 12.5, color, true);

@@ -24,9 +24,39 @@ type Action = (x: number, y: number) => void;
 type Style = "" | "accent" | "on" | "muted" | "danger" | "clear" | "go";
 export const short = (s: string, width: number, size = 13, bold = false) => {
   if (measure(s, size, bold) <= width) return s;
-  while (s.length && measure(s + "…", size, bold) > width) s = s.slice(0, -1);
-  return s + "…";
+  let remaining = width - measure("…", size, bold);
+  let result = "";
+  for (const ch of s) {
+    remaining -= measure(ch, size, bold);
+    if (remaining < 0) break;
+    result += ch;
+  }
+  return result + "…";
 };
+export function wrapText(text: string, width: number, size = 12) {
+  const lines: string[] = [];
+  for (const paragraph of text.split("\n")) {
+    let line = "";
+    for (const word of paragraph.split(/\s+/)) {
+      if (!word) continue;
+      if (line && measure(line + " " + word, size) > width) {
+        lines.push(line);
+        line = "";
+      }
+      if (measure(word, size) > width) {
+        for (const letter of word) {
+          if (line && measure(line + letter, size) > width) {
+            lines.push(line);
+            line = "";
+          }
+          line += letter;
+        }
+      } else line += (line ? " " : "") + word;
+    }
+    if (line) lines.push(line);
+  }
+  return lines;
+}
 export const fmt = (n: number, digits = 2) => Number(n.toFixed(digits)).toString();
 export function ribbon(w: Painter, x: number, y: number, s: number) {
   const blade = (dx: number, fill: string) =>
@@ -124,6 +154,9 @@ export class UI {
       this.hint = undefined;
     }
   }
+  help(x: number, y: number, width: number, h: number, text: string) {
+    if (this.contains(x, y, width, h)) this.hint = text;
+  }
   modal() {
     this.clip();
     this.locked = false;
@@ -154,7 +187,10 @@ export class UI {
     tip?: string,
   ) {
     const { w } = this;
-    const hot = !!run && this.hit(x, y, width, h, run, false, tip);
+    const truncated = measure(label, size, true) > width - 11;
+    const hint = truncated ? (tip && tip !== label ? label + "\n" + tip : label) : tip;
+    const hot = !!run && this.hit(x, y, width, h, run, false, hint);
+    if (!run && hint && this.contains(x, y, width, h)) this.hint = hint;
     const solid = style === "accent" || style === "go",
       on = style === "on";
     const fill = solid
@@ -236,14 +272,19 @@ export class UI {
   }
   finish() {
     const { w, input: i } = this;
-    if (this.hint && !this.active) {
-      const size = Math.min(measure(this.hint, 12) + 22, this.width - 20);
-      const x = clamp(i.p.x + 12, 6, this.width - 6 - size),
-        y = i.p.y > 663 ? i.p.y - 39 : i.p.y + 19;
+    if (this.hint?.trim() && !this.active) {
+      const lines = wrapText(this.hint, Math.min(390, this.width - 52), 12);
+      const size = Math.min(
+        Math.max(...lines.map((line) => measure(line, 12))) + 24,
+        this.width - 12,
+      );
+      const height = 12 + 17 * lines.length;
+      const x = clamp(i.p.x + 12, 6, this.width - 6 - size);
+      const y = clamp(i.p.y + 19 + height > 714 ? i.p.y - height - 9 : i.p.y + 19, 6, 714 - height);
       this.clip();
-      w.box(x, y, size, 29, "#0f0d17", 7, 0, 0.96);
-      w.box(x, y, size, 29, accent, 7, 1, 0.24);
-      w.text(short(this.hint, size - 18, 12), x + size * 0.5, y + 14, 12, ink, false, 0.5);
+      w.box(x, y, size, height, "#0f0d17", 7, 0, 0.98);
+      w.box(x, y, size, height, accent, 7, 1, 0.34);
+      lines.forEach((v, k) => w.text(v, x + 12, y + 14 + 17 * k, 12, ink));
     }
     w.finish();
     if (this.active) {
@@ -295,18 +336,10 @@ export class List {
     this.y += 16;
   }
   note(text: string, color = mute, size = 12) {
-    let s = "";
-    const flush = () => {
-      if (this.visible)
-        this.w.text(short(s, this.width, size), this.x + 1, this.y + 8, size, color);
+    for (const line of wrapText(text, this.width - 5, size)) {
+      if (this.visible) this.w.text(line, this.x + 1, this.y + 8, size, color);
       this.y += size + 5;
-      s = "";
-    };
-    for (const word of text.split(" ")) {
-      if (s && measure(s + " " + word, size) > this.width - 4) flush();
-      s += (s ? " " : "") + word;
     }
-    if (s) flush();
     this.y += 5;
   }
   button(label: string, run: Click | null, style: Style = "", height = 32, tip?: string) {
@@ -380,7 +413,15 @@ export class List {
   toggle(label: string, on: boolean, set: (b: boolean) => void, tip?: string) {
     const { x, y, width, w } = this;
     if (this.visible) {
-      const hot = this.ui.hit(x, y, width, 29, () => set(!on), false, tip);
+      const hot = this.ui.hit(
+        x,
+        y,
+        width,
+        29,
+        () => set(!on),
+        false,
+        tip ?? (measure(label, 12.5) > width - 47 ? label : undefined),
+      );
       w.text(short(label, width - 47, 12.5), x + 1, y + 14, 12.5, hot ? accent : ink);
       w.box(this.right - 34, y + 5, 34, 18, on ? accent : hot ? "#75698a" : edge, 10);
       w.ring(this.right - (on ? 9 : 25), y + 14, 6, 6, on ? bar : ink);
@@ -408,10 +449,12 @@ export class List {
             hi,
           ).toFixed(5),
         );
-      const hot = this.ui.hit(x, y, width, 39, drag, true);
+      const valueText = fmt(value, step < 0.01 ? 3 : 2) + suffix;
+      const shown = short(label, width - measure(valueText, 12.5, true) - 12, 12.5);
+      const hot = this.ui.hit(x, y, width, 39, drag, true, shown !== label ? label : undefined);
       const n = b * clamp((value - lo) / (hi - lo || 1), 0, 1);
-      w.text(label, x + 1, y + 9, 12.5, hot ? accent : mute);
-      w.text(fmt(value, step < 0.01 ? 3 : 2) + suffix, this.right - 1, y + 9, 12.5, ink, true, 1);
+      w.text(shown, x + 1, y + 9, 12.5, hot ? accent : mute);
+      w.text(valueText, this.right - 1, y + 9, 12.5, ink, true, 1);
       w.box(a, y + 27, b, 3.5, control, 2);
       w.box(a, y + 27, n, 3.5, hot ? ink : accent, 2);
       w.ring(a + n, y + 28.75, hot ? 6 : 5, 5, accent);
