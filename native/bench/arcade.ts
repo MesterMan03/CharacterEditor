@@ -90,6 +90,32 @@ run(
     info.hit = round("dodge");
     yield* start("dodge");
     check(!round("dodge") && !s.props.size && !collectReadouts(s), "Cleanup failed");
+    a.place([2, a.shape.ground, 0]);
+    yield* start("disco");
+    const startTime = round("disco")!.started;
+    c.focus([0, 2.55, 0], 1.7);
+    yield* shot("dj");
+    a.place([5, a.shape.ground, 0]);
+    while (s.seconds < startTime + 8.8) yield;
+    check(
+      round("disco")?.scores[a.id] === 2,
+      "Didn't award a clean stop " + JSON.stringify(s.state.disco),
+    );
+    while (s.seconds < startTime + 13.6) yield;
+    a.place([6, a.shape.ground, 0]);
+    yield* idle(8);
+    check(
+      round("disco")?.scores[a.id] === 1 && a.velocity[1] > 1,
+      "Missed stop penalty " + JSON.stringify(s.state.disco) + a.velocity,
+    );
+    info.disco = round("disco");
+    s.speed = 3;
+    while (round("disco") && s.seconds - startTime < 46) yield;
+    check(!round("disco") && !s.props.size, "Disco props left behind");
+    yield* start("disco");
+    s.forget(round("disco")!.parts.dj);
+    yield* idle(12);
+    check(!round("disco"), "Removed UFO didn't stop round");
   },
-  4900,
+  7000,
 );

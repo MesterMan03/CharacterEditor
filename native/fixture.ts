@@ -63,6 +63,7 @@ for (const name of [
   "modelbox",
   "popcorn",
   "dodge",
+  "disco",
   "editor",
 ])
   await cp(join(root, "mods", name), join(out, "mods", name), { recursive: true });

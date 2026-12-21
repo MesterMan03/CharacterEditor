@@ -13,6 +13,7 @@ mods = [
     "mods/modelbox",
     "mods/popcorn",
     "mods/dodge",
+    "mods/disco",
     "mods/editor",
 ]
 

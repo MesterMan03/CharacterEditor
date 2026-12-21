@@ -1,0 +1,12 @@
+[mod]
+id = "disco"
+name = "Disco Panic"
+description = "The dance floor has a very strict bouncer. Run on green, freeze on red, or get bounced into the air."
+version = "0.1.0"
+sides = ["client"]
+
+[script]
+client = "scripts/client.ts"
+
+[dependencies]
+playground = "^0.1.4"
