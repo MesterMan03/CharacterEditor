@@ -1,3 +1,4 @@
+import { lobbyCode, steamRoute } from "../../mods/editor/scripts/playground/lobby-code.ts";
 import { Engine, File } from "@whatever-engine/api";
 import { app, info, run, type Step, idle, press, shot, tick } from "./driver.ts";
 import { check } from "../../mods/editor/scripts/playground/rules.ts";
@@ -33,7 +34,65 @@ function* wait(what: string, ready: () => boolean, budget = 1800): Generator<Ste
     yield;
   }
 }
-function* host(players: number): Generator<Step> {
+// A single signed-in account in two processes gets Steam's process-local
+// loopback, not a second Steam identity. Exercise the private lobby UI and
+// the failure path, then run the full party over the documented local route.
+function* sameAccount(index: number): Generator<Step> {
+  const g = app.game!,
+    net = g.net;
+  yield* wait("Steam", () => !!app.steam.status?.online, 240);
+  info.overlay = app.steam.status?.overlay;
+  g.tools.multiplayer!();
+  if (!index) {
+    check(app.steam.invite?.accepted, "Missing launch invitation");
+    yield* shot("invitation");
+    app.steam.dismiss();
+    yield* idle(8);
+    yield* shot("steam");
+    void net.listen(false, 0, "private");
+    yield* wait("private lobby", () => !!net.host);
+    const lobby = net.host!.server.listener!.lobbyId;
+    check(lobby && net.host!.server.listener!.visibility === "private", "Not a private lobby");
+    check(steamRoute(lobbyCode(lobby)) === "steam://" + lobby, "Short code mismatch");
+    info.privateLobby = true;
+    yield* shot("steam-host");
+    void File.writeAtomic("probe.txt", lobbyCode(lobby));
+    let done = false;
+    for (let i = 0; i < 600 && !done; i++) {
+      File.read("done.txt").then(
+        () => (done = true),
+        () => {},
+      );
+      yield* idle(8);
+    }
+    check(done, "Guest probe did not finish");
+    net.leave();
+    yield* idle(32);
+  } else {
+    let code = "";
+    for (let i = 0; i < 600 && !code; i++) {
+      File.read("probe.txt").then(
+        (s) => (code = s),
+        () => {},
+      );
+      yield* idle(8);
+    }
+    check(code, "Steam code missing");
+    void net.join(g.room.subject!.id, steamRoute(code));
+    for (let i = 0; i < 3000 && !net.problem; i++) yield;
+    check(
+      !net.active && net.problem.includes("Steam account") && g.room.onscreen,
+      "Unexpected same-account outcome " + net.problem,
+    );
+    info.sameAccount = net.problem;
+    yield* shot("same-account");
+    void File.writeAtomic("done.txt", "verified");
+  }
+  net.mode = "Local";
+  net.modeChosen = true;
+  net.problem = "";
+}
+function* host(players: number, steam: boolean): Generator<Step> {
   const g = app.game!,
     s = g.room,
     b = g.tools,
@@ -46,12 +105,14 @@ function* host(players: number): Generator<Step> {
   });
   const block = s.spawn("stunts:block", [-1.2, 0.36, 1.55], undefined, { fixed: true });
   b.multiplayer!();
+  if (steam) yield* sameAccount(0);
   void net.listen(false, 0);
   yield* wait("server", () => !!net.host);
   const h = net.host!,
     addr = h.server.listener!.address;
-  check(addr.startsWith("127.0.0.1:"), "Not local");
-  log("listening " + addr);
+  check(addr.startsWith("127.0.0.1:"), "Wrong transport");
+  info.transport = "QUIC";
+  log("listening " + info.transport);
   const receive = p.receive.bind(p);
   p.receive = (peer, m) => {
     if (m.input.press.includes("release")) info.releaseTicks = s.authority.tick - m.tick;
@@ -172,7 +233,7 @@ function* guest(index: number, players: number): Generator<Step> {
     yield* idle(6);
   }
   check(route, "Host never started");
-  log("joining " + route);
+  log("joining " + (route.startsWith("steam:") ? "Steam" : "QUIC"));
   const solo = s.spawn("stunts:ball", [1, 1, 1]);
   if (index === 1) {
     s.mod.enable("mischief", false);
@@ -321,12 +382,15 @@ function* guest(index: number, players: number): Generator<Step> {
 run(
   "multiplayer",
   function* (): Generator<Step> {
-    let setup: { index: number; players: number } | undefined;
+    let setup: { index: number; players: number; steam: boolean } | undefined;
     File.read("role.json").then((raw) => (setup = JSON.parse(raw)));
     while (!setup) yield;
     app.preferences.values.quality = 0.36;
-    if (!setup.index) yield* host(setup.players);
-    else yield* guest(setup.index, setup.players);
+    if (!setup.index) yield* host(setup.players, setup.steam);
+    else {
+      if (setup.steam) yield* sameAccount(setup.index);
+      yield* guest(setup.index, setup.players);
+    }
   },
   9000,
 );
