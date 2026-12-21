@@ -1,3 +1,4 @@
+import { collectReadouts, validReadouts, type Readings } from "./readouts.ts";
 import { validAim, type Aim } from "./fps-placement.ts";
 import { validStagger, type Stagger } from "./stagger.ts";
 import type { WeaponCue } from "@mods/playground";
@@ -30,6 +31,7 @@ export type Roster = {
 };
 export type Ask = { id: number; seconds: number; carrier: string; rider: string; preset?: string };
 export type Hud = {
+  readings?: Readings;
   held?: string;
   interaction?: string;
   aim?: Aim;
@@ -187,6 +189,7 @@ export class SceneStream {
       : undefined;
     const feedback = s.weapons.feedback;
     const hud: Hud = {
+      readings: collectReadouts(s),
       held: seat.play.grab.current ? title(seat.play.grab.current.object.name) : undefined,
       interaction: seat.play.interaction ? title(seat.play.interaction) : undefined,
       aim,
@@ -294,6 +297,7 @@ export function readFrame(text: string, r: Roster, actor: string) {
   check(
     v.frame?.player === actor &&
       validTitle(h.status) &&
+      (h.readings === undefined || validReadouts(h.readings)) &&
       (h.held === undefined || validTitle(h.held)) &&
       (h.interaction === undefined || validTitle(h.interaction)) &&
       (h.aim === undefined || validAim(h.aim)) &&

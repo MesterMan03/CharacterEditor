@@ -170,6 +170,7 @@ function validate(provider: string, p: Pack) {
     "Malformed pack",
   );
   fields(p.settings);
+  if (p.tickWhile !== undefined) check(localKey(p.tickWhile), "Invalid tick key");
   if (p.events) check(Array.isArray(p.events) && p.events.every(named), "Malformed subscriptions");
   for (const section of Object.keys(shelf()) as (keyof Shelf)[]) {
     const entries = p[section] ?? [];
@@ -267,6 +268,17 @@ function validate(provider: string, p: Pack) {
         number(w.zoom ?? 1, 1, 8),
       "Invalid weapon settings",
     );
+    const hold = w.grip;
+    if (hold !== undefined)
+      check(
+        hold &&
+          vector(hold.rest, 1.5) &&
+          (!hold.aim || vector(hold.aim, 1.5)) &&
+          (!hold.reload || vector(hold.reload, 2)) &&
+          number(hold.roll ?? 0, -120, 120) &&
+          number(hold.palm ?? 0, -180, 180),
+        "Invalid grip",
+      );
     const flight = w.projectile;
     if (flight !== undefined) {
       check(

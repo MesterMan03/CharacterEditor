@@ -122,6 +122,10 @@ export type Projectile = {
 export type Weapon = InventoryItem & {
   color: string;
   parts: Part[];
+  /** Camera-relative grip in metres (+Z forward, -X screen right). Palm
+   * rotates the off hand from a vertical grip toward an underhand cradle.
+   * Reload is the off hand destination in the weapon's local frame. */
+  grip?: { rest: Point3; aim?: Point3; roll?: number; palm?: number; reload?: Point3 };
   muzzle: Point3;
   interval: number;
   magazine: number;
@@ -451,6 +455,9 @@ export type Pack = {
   behaviors?: Behavior[];
   settings?: Field[];
   events?: Event["kind"][];
+  /** Deliver ticks only while this mod has a non-null scene value for the key.
+   * Useful for games that sleep until a player starts a round. */
+  tickWhile?: string;
 };
 export type Context = {
   event: Event;
@@ -565,6 +572,171 @@ export function registerBehavior(behavior: Behavior, think: Listener) {
   return onPlayground((ctx) => {
     const e = ctx.event;
     if (e.kind === "think" && e.behavior === behavior.id) think(ctx);
+  });
+}
+/** Startable, scene-backed games. A tool owns only its stamped parts, even
+ * after a save, an undo or a host character edit. All clocks are simulation
+ * seconds. Only the host runs the game and sends the visible readouts. */
+export type Round = {
+  parts: Record<string, string>;
+  started: number;
+  until: number;
+  origin: Point3;
+  scores: Record<string, number>;
+  names: Record<string, string>;
+  data: Record<string, JsonValue>;
+};
+export type RoundContext = Context & {
+  round: Round;
+  actors: Subject[];
+  left: number;
+  object: (key: string) => Subject | undefined;
+  send: (...commands: Command[]) => void;
+  label: (actor: Subject) => string;
+  points: (actor: Subject, amount?: number) => void;
+  hint: (text: string) => void;
+  finish: () => void;
+};
+export function registerActivity(activity: {
+  provider: string;
+  tool: Tool;
+  plan: Plan;
+  color: string;
+  duration: number;
+  /** Optional event subscriptions in addition to the game clock. */
+  events?: Event["kind"][];
+  play: (context: RoundContext) => void;
+}) {
+  const { provider, tool, plan, duration, color } = activity;
+  const tag = provider + ":" + tool.id;
+  // Each activity is a separate mod and can be disabled or replaced independently.
+  registerPack({
+    ...local,
+    events: [...new Set<Event["kind"]>(["built", "tick", ...(activity.events ?? [])])],
+    tickWhile: "round",
+    readouts: [
+      ...(local.readouts ?? []),
+      { id: "timer", key: "clock", name: tool.name, color, unit: " s", max: duration },
+      { id: "rule", key: "action", name: "Now", color },
+      { id: "standings", key: "table", name: "Score", color: "#ffdc88" },
+    ],
+  });
+  const set = (key: string, value: JsonValue): Command => ({ op: "set", key, value });
+  const get = (ctx: Context) => ctx.state.round as Round | undefined;
+  const clean = (ctx: Context, round: Round): Command[] =>
+    Object.entries(round.parts).flatMap(([key, id]) => {
+      const ref = plan.parts.find((p) => p.id === key)?.prop;
+      return ref &&
+        ctx.view.objects.some(
+          (o) =>
+            o.kind === "prop" &&
+            o.id === id &&
+            o.type === (ref.includes(":") ? ref : provider + ":" + ref),
+        )
+        ? [{ op: "remove" as const, id }]
+        : [];
+    });
+  const stop = (ctx: Context, r: Round) => [
+    ...clean(ctx, r),
+    set("round", null),
+    set("clock", null),
+  ];
+  registerItem(
+    {
+      ...tool,
+      guest: false,
+      category: tool.category ?? "Games",
+      item: { color, ...(tool.item || {}), secondary: "End round" },
+    },
+    (ctx) => {
+      if (ctx.event.kind !== "use") return;
+      const r = get(ctx);
+      if (r) {
+        ctx.dispatch(...stop(ctx, r), set("action", null), set("table", null), {
+          op: "say",
+          text: tool.name + " ended",
+        });
+      } else if (!ctx.event.hit.secondary) {
+        ctx.dispatch(
+          set("drop", ctx.event.hit.at),
+          { op: "build", plan, at: ctx.event.hit.at, tag },
+          set("action", "Get ready!"),
+          set("table", null),
+        );
+      } else ctx.dispatch(set("action", null), set("table", null));
+    },
+  );
+  return onPlayground((ctx) => {
+    const { event: e, view: v, state } = ctx;
+    let r = get(ctx);
+    if (e.kind === "built") {
+      if (e.provider !== provider || e.tag !== tag || !Array.isArray(state.drop)) return;
+      r = {
+        parts: e.parts,
+        origin: state.drop as Point3,
+        started: v.seconds,
+        until: v.seconds + duration,
+        scores: {},
+        names: {},
+        data: {},
+      };
+    }
+    if (!r || e.kind === "use" || e.kind === "drag" || e.kind === "release") return;
+    const round = r;
+    const queue: Command[] = [];
+    const left = Math.max(0, round.until - v.seconds);
+    const object = (key: string) =>
+      v.objects.find((o) => o.id === round.parts[key] && o.kind === "prop");
+    const people = v.objects.filter((o) => o.kind === "actor");
+    const drivers = people.filter((o) => o.controller || o.id === v.possessed);
+    const actors = drivers.length ? drivers : people.slice(0, 1);
+    const label = (a: Subject) => {
+      const name = a.name.trim().slice(0, 10) || "Player";
+      return people.some((o) => o !== a && o.name === a.name)
+        ? name + " " + (people.indexOf(a) + 1)
+        : name;
+    };
+    let ended = !left || plan.parts.some((p) => !object(p.id));
+    const before = JSON.stringify(round);
+    if (!ended)
+      activity.play({
+        ...ctx,
+        round,
+        actors,
+        left,
+        object,
+        label,
+        send: (...cs) => queue.push(...cs),
+        points: (a, amount = 1) => {
+          round.names[a.id] = label(a);
+          round.scores[a.id] = (round.scores[a.id] ?? 0) + amount;
+        },
+        hint: (text) => {
+          if (text !== state.action) queue.push(set("action", text));
+        },
+        finish: () => {
+          ended = true;
+        },
+      });
+    const leaders = Object.keys(round.scores).sort((a, b) => round.scores[b] - round.scores[a]);
+    const table =
+      leaders
+        .slice(0, 4)
+        .map((id) => round.names[id] + " " + round.scores[id])
+        .join("   ·   ") || "No points yet";
+    if (table !== state.table) queue.push(set("table", table));
+    if (ended) {
+      const first = leaders[0];
+      const tied = leaders.length > 1 && round.scores[first] === round.scores[leaders[1]];
+      queue.push(
+        ...stop(ctx, round),
+        set("action", !first ? "Round over" : tied ? "Draw!" : round.names[first] + " wins!"),
+      );
+    } else {
+      if (state.clock !== Math.ceil(left)) queue.push(set("clock", Math.ceil(left)));
+      if (e.kind === "built" || JSON.stringify(round) !== before) queue.push(set("round", round));
+    }
+    if (queue.length) ctx.dispatch(...queue);
   });
 }
 export type Response = { session: Id; tick: number; commands: Command[] };

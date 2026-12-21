@@ -1,3 +1,4 @@
+import { drawReadouts } from "./readouts.ts";
 import { equipmentHud, itemHint } from "./inventory.ts";
 import { routeLabel } from "./lobby-code.ts";
 import type { Guest } from "./guest.ts";
@@ -58,21 +59,22 @@ export function guestHud(c: Guest, ui: UI) {
     }
     equipmentHud(ui, c.inventory.belt, !!scopeOn, h.held, h.interaction, h.aim);
     if (!c.tool && g && def) {
-      w.box(width - 251, 631, 230, 65, bar, 10, 0, 0.9);
-      w.text(short(def.name, 138, 14, true), width - 236, 652, 14, ink, true);
+      const shift = width >= 1080 ? 0 : 87;
+      w.box(width - 251, 631 - shift, 230, 65, bar, 10, 0, 0.9);
+      w.text(short(def.name, 138, 14, true), width - 236, 652 - shift, 14, ink, true);
       w.text(
         g.loading ? "Reload" : g.rounds + " / " + def.magazine,
         width - 35,
-        652,
+        652 - shift,
         15,
         g.loading ? honey : def.color,
         true,
         1,
       );
       const amount = g.loading ? 1 - g.loading / def.reload : g.rounds / def.magazine;
-      w.box(width - 236, 666, 200, 4, ink, 2, 0, 0.17);
-      if (amount > 0) w.box(width - 236, 666, 200 * Math.min(1, amount), 4, def.color, 2);
-      w.text(i.label("reload") + "   Reload       0   Hands", width - 236, 682, 11, mute);
+      w.box(width - 236, 666 - shift, 200, 4, ink, 2, 0, 0.17);
+      if (amount > 0) w.box(width - 236, 666 - shift, 200 * Math.min(1, amount), 4, def.color, 2);
+      w.text(i.label("reload") + "   Reload       0   Hands", width - 236, 682 - shift, 11, mute);
     }
     if (h.hit) ui.badge(x - 84, scopeOn ? 621 : 427, short(h.hit, 212, 12, true), honey);
     if (h.stagger)
@@ -87,6 +89,7 @@ export function guestHud(c: Guest, ui: UI) {
     h.hurt.forEach((limb, k) => ui.badge(19, 645 - 28 * k, limbLabel(limb) + "  ·  Limp", rose));
   }
   if (!scopeOn) {
+    drawReadouts(ui, h.readings, 72);
     const g = new Guides(ui, s.cameras);
     for (const a of r.roster?.actors ?? []) {
       if (!a.player || a.id === r.player.sample.player) continue;

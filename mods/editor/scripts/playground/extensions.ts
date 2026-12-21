@@ -68,7 +68,13 @@ export class Extensions {
   emit(e: Event) {
     if (!this.active) return;
     for (const [provider, pack] of this.catalog.packs)
-      if (pack.events?.includes(e.kind)) this.send(provider, e);
+      if (
+        pack.events?.includes(e.kind) &&
+        (e.kind !== "tick" ||
+          !pack.tickWhile ||
+          this.active.state[provider]?.[pack.tickWhile] != null)
+      )
+        this.send(provider, e);
   }
   // Drain a bounded batch at a simulation boundary. An add-on reacting to
   // its own new objects cannot re-enter spawn or mutate a solver in progress.

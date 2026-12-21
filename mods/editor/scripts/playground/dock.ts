@@ -1,3 +1,4 @@
+import { collectReadouts, drawReadouts } from "./readouts.ts";
 import { equipmentHud, itemHint } from "./inventory.ts";
 import { hotbar } from "./hotbar-ui.ts";
 import { nameFor } from "./keymap.ts";
@@ -21,7 +22,7 @@ import {
 import { type Toolbox, pages, pageNames } from "./toolbox.ts";
 import type { Game } from "./game.ts";
 import { drawAim } from "./reticle.ts";
-import { clamp } from "./space.ts";
+
 import { memory, mebibyte } from "./closet.ts";
 import { entries } from "./library.ts";
 import { autosave } from "./journal.ts";
@@ -492,31 +493,5 @@ export function stats(b: Toolbox, ui: UI, fps: number) {
 /** Packs supply scalar values. The host owns placement, clipping and the
  * clean camera path so mods cannot cover menus or replace controls. */
 export function readouts(game: Game, ui: UI) {
-  const s = game.room,
-    { w, width } = ui;
-  let y = game.play.active ? 77 : 125;
-  for (const d of s.mod.shelf.readouts.values()) {
-    const n = s.state[d.provider]?.[d.key];
-    if (!["string", "boolean", "number"].includes(typeof n)) continue;
-    const value =
-      (typeof n === "number"
-        ? fmt(n, 2)
-        : typeof n === "boolean"
-          ? n
-            ? "On"
-            : "Off"
-          : String(n)) + (d.unit ?? "");
-    const color = d.color ?? cyan;
-    const x = width - 188;
-    w.box(x, y, 172, 34, bar, 8, 0, 0.92);
-    w.text(short(d.name, 87, 12.5, true), x + 11, y + 16, 12.5, ink, true);
-    w.text(short(value, 63, 13, true), x + 161, y + 16, 13, color, true, 1);
-    if (d.max && typeof n === "number") {
-      w.box(x + 8, y + 28, 156, 3, control, 1);
-      const span = 156 * clamp(n / d.max, 0, 1);
-      if (span > 0) w.box(x + 8, y + 28, span, 3, color, 1);
-    }
-    y += 39;
-    if (y >= 310) break;
-  }
+  drawReadouts(ui, collectReadouts(game.room), game.play.active ? 77 : 139);
 }
