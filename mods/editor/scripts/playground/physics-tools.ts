@@ -1,7 +1,8 @@
+import { forceGuide, fieldHints } from "./field-guide.ts";
 import { nameFor } from "./keymap.ts";
 import type { Toolbox, Cursor } from "./toolbox.ts";
 import { P, clamp, duplicate, zero } from "./space.ts";
-import { cyan, mute, honey, fmt, type List } from "./ui.ts";
+import { cyan, honey, fmt, type List } from "./ui.ts";
 import type { Field } from "./logic.ts";
 import { limbOf, limbLabel } from "./limbs.ts";
 import { vector, field } from "./widgets.ts";
@@ -154,7 +155,7 @@ export function physicsTools(b: Toolbox) {
   blast.guide = (g, p) => {
     if (p) g.circle(p.hit.at, radius, p.i.shift ? cyan : honey);
   };
-  add(
+  const fieldTool = add(
     "field",
     "Field",
     "wind",
@@ -171,6 +172,15 @@ export function physicsTools(b: Toolbox) {
       });
     },
   );
+  fieldTool.guide = (g, p) => {
+    if (!p) return;
+    forceGuide(
+      g,
+      s,
+      { ...source, at: p.hit.at, attach: p.i.shift || attached ? p.hit.object?.id : undefined },
+      "preview",
+    );
+  };
   add("use", "Activate", "bolt", "Click a switch, device or wired object", ({ hit }) => {
     if (hit.object) {
       b.select(hit.object);
@@ -224,6 +234,10 @@ export function physicsTools(b: Toolbox) {
         }),
       3,
       title,
+    );
+    l.note(
+      fieldHints[f.mode] +
+        (f.strength < 0 && f.mode !== "lift" ? " Negative strength reverses it." : ""),
     );
     if (f.mode === "wind")
       vector(l, b.dialogs, "Wind direction", f.axis, (v) => change(() => (f.axis = v)), "", 0.01);
@@ -358,19 +372,9 @@ export function physicsTools(b: Toolbox) {
         ]);
       }
     },
-    guide: (g, p) => {
-      const active = s.fields.get(fieldId);
-      for (const f of s.fields.values()) {
-        const v = (f.attach ? s.objects.get(f.attach)?.position : undefined) ?? f.at;
-        const c = !f.enabled ? mute : f === active ? honey : cyan;
-        g.dot(v, c, 5, true);
-        if (f === active || s.fields.size <= 5) {
-          g.circle(v, f.radius, c);
-          if (f === active) g.circle(v, f.radius, c, 0, 0.4);
-          g.label(v, title(f.mode), c);
-        }
-      }
-      if (b.tool === "field" && p) g.circle(p.hit.at, source.radius, cyan);
+    guide: (g) => {
+      for (const f of s.fields.values())
+        forceGuide(g, s, f, f.id === fieldId ? "selected" : "other");
     },
   });
 }

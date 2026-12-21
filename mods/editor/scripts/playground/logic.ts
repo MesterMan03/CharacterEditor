@@ -145,7 +145,7 @@ export class Circuit {
     return [...this.wires.values()].map(({ last: _, next: __, ...w }) => duplicate(w));
   }
 }
-function movable(o: Object3D) {
+export function movable(o: Object3D) {
   return !o.frozen && (o.kind !== "actor" || !o.riding);
 }
 function apply(o: Object3D, v: Point3) {
@@ -237,31 +237,41 @@ export function mechanisms(s: Session, dt: number) {
       if (!movable(o) || o.id === field.attach) continue;
       const d = distance(origin, o.position);
       if (d > field.radius) continue;
-      const delta = P.unit(P.minus(o.position, origin), up),
-        power = field.strength * dt;
-      let v: Point3;
-      switch (field.mode) {
-        case "vortex":
-          v = P.plus(P.cross(up, delta), delta, -0.31);
-          break;
-        case "lift":
-          v = up;
-          break;
-        case "wind":
-          v = P.unit(field.axis, forward);
-          break;
-        case "float":
-          v = P.plus(P.scale(s.gravity, -0.1), o.velocity, -0.24);
-          break;
-        case "attract":
-          v = P.scale(delta, -1);
-          break;
-        default:
-          v = delta;
-      }
-      apply(o, P.scale(v, power * (field.falloff ? 1 - d / field.radius : 1)));
+      apply(o, P.scale(fieldForce(field, P.minus(o.position, origin), s.gravity, o.velocity), dt));
     }
   }
+}
+// The editor samples this same force function for arrows and live targets.
+export function fieldForce(
+  f: Field,
+  offset: Point3,
+  gravity: Point3,
+  velocity: Point3 = [0, 0, 0],
+) {
+  const d = P.length(offset);
+  if (!f.enabled || d > f.radius) return [0, 0, 0] as Point3;
+  const delta = P.unit(offset, up);
+  let v: Point3;
+  switch (f.mode) {
+    case "vortex":
+      v = P.plus(P.cross(up, delta), delta, -0.31);
+      break;
+    case "lift":
+      v = up;
+      break;
+    case "wind":
+      v = P.unit(f.axis, forward);
+      break;
+    case "float":
+      v = P.plus(P.scale(gravity, -0.1), velocity, -0.24);
+      break;
+    case "attract":
+      v = P.scale(delta, -1);
+      break;
+    default:
+      v = delta;
+  }
+  return P.scale(v, f.strength * (f.falloff ? 1 - d / f.radius : 1));
 }
 export type Field = {
   id: string;
