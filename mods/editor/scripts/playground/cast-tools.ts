@@ -151,6 +151,12 @@ export function castTools(b: Toolbox) {
           );
         }
         l.button("+   Add character", b.game.nav.add, "", 31);
+        l.button(
+          b.game.net.host ? "Server open   ·   Manage" : "Multiplayer   ·   Host / Join",
+          b.multiplayer!,
+          b.game.net.host ? "go" : "on",
+          31,
+        );
       } else if (a) subject(l, s, b.dialogs);
       if (!a) return;
       if (tab === "Direct") {

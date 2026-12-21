@@ -1,3 +1,4 @@
+import { connectionTools } from "./network-tools.ts";
 import { limbMode } from "./preferences.ts";
 import { padNames, type PadAction } from "./padmap.ts";
 import type { Toolbox } from "./toolbox.ts";
@@ -152,11 +153,24 @@ export function playTools(b: Toolbox) {
     l.toggle("Assist short limbs", t.assist, (v) => change(() => (t.assist = v)));
     l.button("Restore defaults", () => change(() => Object.assign(t, defaults())));
   }
+  let controllers = false;
+  b.multiplayer = () => {
+    b.open("Play");
+    tab = "Party";
+    controllers = false;
+  };
   b.party = () => {
+    controllers = true;
     b.open("Play");
     tab = "Party";
   };
   b.additional.add(() => [
+    {
+      label: "Multiplayer",
+      detail: "Host server or join a separate window · LAN",
+      icon: "world",
+      run: b.multiplayer!,
+    },
     {
       label: "Local party",
       detail: "Gamepads, guests and shared camera",
@@ -165,6 +179,11 @@ export function playTools(b: Toolbox) {
     },
   ]);
   function party(l: List) {
+    l.row([
+      ["Host / Join", () => (controllers = false), !controllers ? "on" : ""],
+      ["Controllers", () => (controllers = true), controllers ? "on" : ""],
+    ]);
+    if (!controllers) return connectionTools(b, l);
     const p = g.party,
       prefs = s.prefs,
       v = prefs.values;
@@ -199,6 +218,7 @@ export function playTools(b: Toolbox) {
       l.note("Auto keeps a character free for P1 and makes a copy when needed.");
     }
     for (const seat of p.seats.values()) {
+      if (!seat.device) continue;
       const a = seat.play.actor!;
       l.header("P" + seat.index + "   ·   " + a.name);
       l.row([
@@ -262,7 +282,11 @@ export function playTools(b: Toolbox) {
       }
       l.space(24);
     }
-    if (p.seats.size) l.button("End party", () => p.close());
+    if ([...p.seats.values()].some((t) => t.device))
+      l.button("End controller party", () => {
+        p.open = false;
+        for (const seat of p.seats.values()) if (seat.device) p.leave(seat.peer);
+      });
   }
   b.install({
     page: "Play",

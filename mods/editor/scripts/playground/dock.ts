@@ -126,6 +126,7 @@ export function pauseMenu(b: Toolbox) {
     game = b.game;
   b.dialogs.choose("Playground", [
     { label: "Resume", icon: "play", detail: s.title, run: () => {} },
+    { label: "Multiplayer", detail: "Host / Join", icon: "world", run: b.multiplayer! },
     {
       label: "Save scene",
       icon: "save",

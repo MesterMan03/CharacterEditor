@@ -76,6 +76,7 @@ export class Toolbox {
   readonly additional = new Set<() => Choice[]>();
   readonly game: Game;
   party?: () => void;
+  multiplayer?: () => void;
   page: Page = "Cast";
   tool = "select";
   sidebar = true;
