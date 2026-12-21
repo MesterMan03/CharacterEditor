@@ -6,7 +6,7 @@ description = "Character creation and Playground"
 id = "editor"
 name = "Character Editor"
 sides = ["client"]
-version = "0.1.0"
+version = "0.1.1"
 
 [script]
 client = "scripts/client.ts"
@@ -14,4 +14,4 @@ client = "scripts/client.ts"
 [dependencies]
 core = "*"
 fur = "^0.1.0"
-playground = "^0.1.0"
+playground = "^0.1.1"

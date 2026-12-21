@@ -25,4 +25,4 @@ version = "0.1.0"
 
 [build.numbers]
 web-wasm32 = 10
-windows-x86_64 = 13
+windows-x86_64 = 14

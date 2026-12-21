@@ -20,7 +20,7 @@ $work=(Resolve-Path $work).Path
 if ($CheckModelImport) {
   # Exercise the actual packed VFS plus a loose file. Never add anything to
   # the shipped folder or install a test model into someone's game.
-  if (!$meta.mods.modelbox -or !(Test-Path -LiteralPath (Join-Path $root 'mods/modelbox/Models/How to import.txt'))) {throw 'Missing Model Box drop-in directory'}
+  if (!$meta.mods.modelbox -or !(Test-Path -LiteralPath (Join-Path $root 'mods/modelbox/Models/Adding models.txt'))) {throw 'Missing Model Box drop-in directory'}
   $scratch=Join-Path $work 'Windows'
   Copy-Item -LiteralPath $root -Destination $scratch -Recurse
   $root=$scratch
