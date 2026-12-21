@@ -70,11 +70,9 @@ export function stampContour(t: CoatTexture, angle: number, sx: number, sy: numb
   const c = Math.cos(angle * rad) / Math.SQRT2,
     s = Math.sin(angle * rad) / Math.SQRT2;
   return outlines(t).map((path) =>
-    path.map(
-      ([u, v]): Point => [
-        0.5 + sx * ((u - 0.5) * c + (v - 0.5) * s),
-        0.5 + sy * ((v - 0.5) * c - (u - 0.5) * s),
-      ],
-    ),
+    path.map(([u, v]): Point => [
+      0.5 + sx * ((u - 0.5) * c + (v - 0.5) * s),
+      0.5 + sy * ((v - 0.5) * c - (u - 0.5) * s),
+    ]),
   );
 }

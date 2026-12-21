@@ -37,7 +37,7 @@ export function history(layout: TiledLayout, roots: Float32Array, colors: Uint8A
     const paint = op.kind === "dye";
     const array = paint ? dye : geometry;
     const size = paint ? slots : fields.length;
-    for (let i = 0; i < words.length; ) {
+    for (let i = 0; i < words.length;) {
       const id = words[i] >>> 2,
         mask = words[i] & 3;
       words[i++] = (id << 2) | painted[id];

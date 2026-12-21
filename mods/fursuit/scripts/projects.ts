@@ -13,19 +13,19 @@ import look10 from "./studies/sorbet.json";
 import look11 from "./studies/riptide.json";
 import look12 from "./studies/bracken.json";
 import look13 from "./studies/garnet.json";
-export const projects: Record<string,string> = {
-  "biscuit": JSON.stringify(look0),
-  "pepper": JSON.stringify(look1),
-  "current": JSON.stringify(look2),
-  "cirrus": JSON.stringify(look3),
-  "heath": JSON.stringify(look4),
-  "pollen": JSON.stringify(look5),
-  "pulse": JSON.stringify(look6),
-  "ion": JSON.stringify(look7),
-  "monsoon": JSON.stringify(look8),
-  "opal": JSON.stringify(look9),
-  "sorbet": JSON.stringify(look10),
-  "riptide": JSON.stringify(look11),
-  "bracken": JSON.stringify(look12),
-  "garnet": JSON.stringify(look13),
+export const projects: Record<string, string> = {
+  biscuit: JSON.stringify(look0),
+  pepper: JSON.stringify(look1),
+  current: JSON.stringify(look2),
+  cirrus: JSON.stringify(look3),
+  heath: JSON.stringify(look4),
+  pollen: JSON.stringify(look5),
+  pulse: JSON.stringify(look6),
+  ion: JSON.stringify(look7),
+  monsoon: JSON.stringify(look8),
+  opal: JSON.stringify(look9),
+  sorbet: JSON.stringify(look10),
+  riptide: JSON.stringify(look11),
+  bracken: JSON.stringify(look12),
+  garnet: JSON.stringify(look13),
 };

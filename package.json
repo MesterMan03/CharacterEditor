@@ -1,0 +1,9 @@
+{
+  "name": "character-editor",
+  "private": true,
+  "scripts": {
+    "fmt": "bun fmt --no-script \"mods/*/scripts/**/*.{ts,tsx,mts,cts}\" \"native/**/*.{ts,tsx,mts,cts}\"",
+    "format": "bun run fmt",
+    "format:check": "bun run fmt --check"
+  }
+}
