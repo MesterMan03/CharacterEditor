@@ -179,7 +179,7 @@ export function playTools(b: Toolbox) {
   b.additional.add(() => [
     {
       label: "Multiplayer",
-      detail: "Host server or join a separate window · LAN",
+      detail: "Steam friends, LAN or a second window",
       icon: "world",
       run: b.multiplayer!,
     },

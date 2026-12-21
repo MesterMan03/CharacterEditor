@@ -32,6 +32,7 @@ import { type UI } from "./ui.ts";
 import { P, zero, type Point3 } from "./space.ts";
 
 export type Navigation = {
+  steam: import("./steam.ts").SteamAccess;
   home: () => void;
   add: () => void;
   settings: () => void;

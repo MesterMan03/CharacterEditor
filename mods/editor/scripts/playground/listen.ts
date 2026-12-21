@@ -66,6 +66,7 @@ export class Listen {
   readonly events: (() => void)[] = [];
   tools = true;
   closed = false;
+  stopped = "";
   private clock = 0;
   private interval = 0;
 
@@ -74,6 +75,9 @@ export class Listen {
     readonly server: Server,
     readonly lan: boolean,
   ) {
+    server.onStopped((reason) => {
+      this.stopped = reason;
+    });
     this.scene = new SceneStream(game);
     this.mods = manifest(game.room);
     this.manifest = catalog(game.room);
@@ -412,6 +416,7 @@ export class Listen {
       this.server.disconnect(l.peer, reason.slice(0, 112)).catch(() => {});
   }
   close() {
+    if (this.closed) return Promise.resolve();
     this.closed = true;
     this.events.length = 0;
     for (const l of this.links.values()) this.remove(l);

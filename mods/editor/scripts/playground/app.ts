@@ -14,6 +14,7 @@ import type { EditTicket } from "./authority.ts";
 import { Showcase } from "./showcase.ts";
 import { Picker, mainMenu, showcaseControls, popup, type Routes } from "./menu.ts";
 import { loadScene } from "./load-scene.ts";
+import { SteamAccess } from "./steam.ts";
 import { Game } from "./game.ts";
 import type { Source } from "./wardrobe.ts";
 
@@ -25,6 +26,8 @@ export class StudioApp {
   readonly i = new Controls();
   readonly ui = new UI(paint(), this.i);
   readonly ext = new Extensions();
+  readonly steam = new SteamAccess();
+  private reviewInvite = false;
   readonly preferences = new Preferences(this.ext.catalog);
   readonly settings = new Settings(this.preferences);
   readonly picker = new Picker();
@@ -105,6 +108,7 @@ export class StudioApp {
   }
   home = () => {
     this.command = () => {
+      this.reviewInvite = false;
       this.adding = false;
       if (this.page === "game") this.game?.journal.flush();
       this.move("home");
@@ -243,6 +247,7 @@ export class StudioApp {
   private newGame() {
     return new Game(this.service, this.ext, {
       home: this.home,
+      steam: this.steam,
       add: () => this.choose(true),
       controls: this.controls,
       gamepad: () => {
@@ -276,6 +281,8 @@ export class StudioApp {
     this.game = game;
     this.adding = false;
     this.resume();
+    if (this.reviewInvite && this.steam.invite) game.tools.multiplayer?.();
+    this.reviewInvite = false;
   }
   private open(o: Overlay) {
     this.overlay = o;
@@ -375,6 +382,31 @@ export class StudioApp {
     if (this.page === "home") {
       mainMenu(ui, demo, routes, !!this.editor?.body);
       showcaseControls(ui, demo, routes.edit);
+      if (this.steam.invite && !this.game?.net.active) {
+        const x = ui.width - 356;
+        ui.w.box(x, 24, 330, 92, deep, 13, 0, 0.95);
+        ui.w.text("Steam invitation", x + 16, 48, 16, ink, true);
+        ui.button(
+          x + 16,
+          67,
+          191,
+          33,
+          this.game ? "Review invitation" : "Choose a character",
+          () => {
+            if (this.game) {
+              this.resume();
+              this.game.play.release();
+              this.game.tools.multiplayer?.();
+            } else {
+              this.reviewInvite = true;
+              this.choose();
+            }
+          },
+          "accent",
+          13,
+        );
+        ui.button(x + 213, 67, 102, 33, "Dismiss", () => this.steam.dismiss(), "clear", 13);
+      }
     } else {
       const e = this.editor;
       this.picker.draw(
@@ -418,6 +450,7 @@ export class StudioApp {
     i.update(f);
     i.padCapture = this.overlay === "settings" && !!this.settings.pad.action;
     this.preferences.tick(i.dt);
+    this.steam.tick(i.dt);
     if (this.age > 0 && (this.age -= i.dt) <= 0) this.message = "";
     try {
       if (this.page !== "game" && this.game && (this.game.room.shared || this.game.net.active))

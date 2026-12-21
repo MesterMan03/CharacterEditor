@@ -1,3 +1,4 @@
+import { routeLabel } from "./lobby-code.ts";
 import type { Guest } from "./guest.ts";
 import { guestTools, guestMount } from "./guest-tools.ts";
 import {
@@ -191,7 +192,7 @@ export function guestMenu(c: Guest, ui: UI) {
     w.box(0, 0, width, 720, deep);
     w.box(x - 227, 239, 454, 242, bar, 17);
     w.text("Joining Playground", x, 282, 24, ink, true, 0.5);
-    w.text(short(c.address, 380), x, 321, 13, mute, false, 0.5);
+    w.text(short(routeLabel(c.address), 380), x, 321, 13, mute, false, 0.5);
     w.text(c.status, x, 365, 15, cyan, false, 0.5);
     ui.button(x - 81, 409, 162, 38, "Cancel", () => c.game.net.leave(), "");
     return;
@@ -201,7 +202,15 @@ export function guestMenu(c: Guest, ui: UI) {
   w.box(left, 59, 424, 602, deep, 17);
   w.box(left, 59, 424, 602, ink, 17, 1, 0.16);
   w.text("Multiplayer", left + 24, 96, 23, ink, true);
-  w.text("P" + c.index + "   ·   " + short(c.address, 144, 12), left + 400, 96, 12, cyan, true, 1);
+  w.text(
+    "P" + c.index + "   ·   " + short(routeLabel(c.address), 144, 12),
+    left + 400,
+    96,
+    12,
+    cyan,
+    true,
+    1,
+  );
   (["Session", "Tools", "Mount"] as const).forEach((tab, k) =>
     ui.button(
       left + 24 + 127 * k,

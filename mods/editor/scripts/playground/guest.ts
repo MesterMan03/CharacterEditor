@@ -1,3 +1,4 @@
+import { lobbyId, steamAddress } from "./lobby-code.ts";
 import { Window } from "@whatever-engine/api";
 import { keyboard, neutral, type Drive } from "./drive.ts";
 import type { Game } from "./game.ts";
@@ -182,7 +183,10 @@ export class Guest {
           .catch(this.fail);
       }),
     );
-    await this.client.connect({ address: this.address, trust: "tofu" });
+    if (steamAddress(this.address)) {
+      this.status = "Joining Steam lobby…";
+      await this.client.connectSteam({ lobbyId: lobbyId(this.address) });
+    } else await this.client.connect({ address: this.address, trust: "tofu" });
     if (this.closed) return;
     this.status = "Checking installed mods…";
     await this.client.send("party.sync", { mods: mine });
