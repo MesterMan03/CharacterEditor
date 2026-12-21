@@ -21,7 +21,7 @@ import { Armory } from "./weapons.ts";
 import { defaults } from "./play.ts";
 
 export type Operation = (label: string, action: () => void) => void;
-export type Flash = { at: Point3; radius: number; age: number; color: string };
+export type Flash = { at: Point3; radius: number; age: number; color: string; shock?: boolean };
 export class Session extends Room implements Receiver {
   readonly mounts: Mounts;
   readonly joints: Joints;
@@ -285,15 +285,22 @@ export class Session extends Room implements Receiver {
     next.behavior = o.behavior;
     return next;
   }
-  blast(at: Point3, power: number, radius: number) {
-    this.flash(at, radius, power < 0 ? "#85c5ff" : "#ffc984");
+  blast(
+    at: Point3,
+    power: number,
+    radius: number,
+    projectile?: { shooter?: string; self: number; color: string },
+  ) {
+    this.flash(at, radius, projectile?.color ?? (power < 0 ? "#85c5ff" : "#ffc984"), !!projectile);
     for (const o of this.objects.values()) {
       if (o.frozen || (o.kind === "actor" && o.riding)) continue;
+      if (projectile && o.kind === "actor" && !this.weapons.affectActors) continue;
       const d = distance(at, o.position);
       if (d > radius) continue;
       const u = P.unit(P.minus(o.position, at), up);
       const dir = P.unit(P.plus(u, up, power >= 0 ? 0.46 : 0), up);
-      const v = P.scale(dir, clamp(power * (1 - d / radius), -72, 72));
+      const share = projectile?.shooter === o.id ? projectile.self : 1;
+      const v = P.scale(dir, clamp(power * share * (1 - d / radius), -72, 72));
       if (o.kind === "actor" && o.doll) {
         for (const e of o.entities()) {
           const b = Physics.body(e);
@@ -302,8 +309,8 @@ export class Session extends Room implements Receiver {
       } else o.impulse(P.scale(v, o.mass));
     }
   }
-  flash(at: Point3, radius: number, color: string) {
-    this.flashes.push({ at: [...at], radius, age: 0, color });
+  flash(at: Point3, radius: number, color: string, shock?: boolean) {
+    this.flashes.push({ at: [...at], radius, age: 0, color, shock });
     if (this.flashes.length > 36) this.flashes.shift();
   }
   private apply(origin: Origin, c: Command) {

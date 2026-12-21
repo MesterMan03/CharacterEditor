@@ -104,13 +104,17 @@ export function playTools(b: Toolbox) {
       );
     guns.forEach((v, n) => {
       const label = (n < 9 && actor ? n + 1 + "    " : "") + v.name;
-      const detail =
-        v.hits +
-        " hits   ·   " +
-        fmt(v.seconds * h.duration, 1) +
-        " s limp   ·   " +
-        v.magazine +
-        " shots";
+      const detail = v.projectile
+        ? fmt(v.projectile.radius, 1) +
+          " m blast   ·   " +
+          fmt(v.projectile.kick, 1) +
+          " m/s recoil"
+        : v.hits +
+          " hits   ·   " +
+          fmt(v.seconds * h.duration, 1) +
+          " s limp   ·   " +
+          v.magazine +
+          " shots";
       rowItem(
         l,
         label,

@@ -81,9 +81,10 @@ function steer(
     return;
   }
   const dv = limit(P.minus(target, v), acceleration);
-  const b = Physics.body(a.capsule),
-    next = P.plus(v, dv);
-  if (wanted > 0 || speed(v) > 0.04) b.setLinearVelocity(next, { axes: ["x", "z"] });
+  const next = P.plus(v, dv);
+  // Add this frame's steering to other forces already queued by the host.
+  // Setting an absolute velocity here would erase an explosion from pre().
+  if (P.length(dv) > 1e-5) a.impulse(P.scale(dv, a.mass));
   const local = P.rotate(turn(-a.yaw), P.unit(next, forward));
   a.motion.move(dt, local, speed(next), running, a.crouched, ground);
 }

@@ -254,7 +254,7 @@ function validate(provider: string, p: Pack) {
       "Invalid weapon settings",
     );
     const flight = w.projectile;
-    if (flight !== undefined)
+    if (flight !== undefined) {
       check(
         flight &&
           (w.pellets ?? 1) === 1 &&
@@ -266,6 +266,23 @@ function validate(provider: string, p: Pack) {
           number(flight.self ?? 1, 0, 2),
         "Invalid projectile settings",
       );
+      if (flight.parts !== undefined) {
+        check(
+          Array.isArray(flight.parts) &&
+            flight.parts.length > 0 &&
+            flight.parts.length <= 24 &&
+            flight.parts.some((p) => !p.boundsOnly),
+          "Invalid projectile model",
+        );
+        for (const p of flight.parts) {
+          part(p);
+          check(
+            vector(p.size, 2) && (!p.position || vector(p.position, 2)),
+            "Projectile part out of bounds",
+          );
+        }
+      }
+    }
   }
   for (const t of p.behaviors ?? []) {
     fields(t.settings);

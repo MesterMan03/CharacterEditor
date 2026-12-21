@@ -104,6 +104,8 @@ export type Projectile = {
   kick: number;
   /** Share of the radial impulse applied to the shooter. Defaults to 1. */
   self?: number;
+  /** Optional visual in metres, nose at the origin and pointing along +Z. */
+  parts?: Part[];
 };
 export type Weapon = Named & {
   color: string;

@@ -72,7 +72,7 @@ export function capture(v: Data, s: Session, time: number, own: boolean) {
     limb: player?.motion.limb() || player?.heldLimb,
     rows: new Map(),
     gear: [],
-    tracers: s.weapons.tracers.map((t) => ({ ...t })),
+    tracers: s.weapons.traces().map((t) => ({ ...t })),
     flashes: s.flashes.map((t) => ({ ...t })),
     bytes: 0,
   };

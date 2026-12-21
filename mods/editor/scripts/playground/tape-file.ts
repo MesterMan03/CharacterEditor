@@ -118,12 +118,18 @@ export function readTake(v: Reel, single = false) {
           vector(t.from, 1e5) &&
           vector(t.at, 1e5) &&
           number(t.age, 0, 2) &&
-          number(t.radius, 0, 1),
+          number(t.radius, 0, 1) &&
+          (t.projectile === undefined || key(t.projectile)),
         "Invalid trail",
       );
     for (const f of raw.flashes)
       check(
-        f && color(f.color) && vector(f.at, 1e5) && number(f.age, 0, 2) && number(f.radius, 0, 1e4),
+        f &&
+          color(f.color) &&
+          vector(f.at, 1e5) &&
+          number(f.age, 0, 2) &&
+          number(f.radius, 0, 1e4) &&
+          (f.shock === undefined || typeof f.shock === "boolean"),
         "Invalid effect",
       );
     const rows = new Map<string, Float32Array>();
