@@ -219,7 +219,7 @@ export class Armory {
       const range = w.range ?? 130;
       const span = Math.min(flight.speed * dt, range - r.travelled);
       const hit = s.pick({ origin: r.at, direction: r.direction }, span, r.shooter);
-      r.at = hit.surface ? hit.at : P.plus(origin, r.direction, span);
+      r.at = hit.surface ? hit.at : P.plus(r.at, r.direction, span);
       r.travelled += hit.surface ? hit.distance : span;
       if (!hit.surface && r.travelled < range - 1e-6) continue;
       this.flights.splice(i, 1);
