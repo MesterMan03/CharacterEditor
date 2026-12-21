@@ -1,5 +1,5 @@
 # Run independent desktop players with private profile and network directories.
-param([switch]$Steam,[ValidateRange(2,4)][int]$Players=2,
+param([switch]$Steam,[string]$Character,[ValidateRange(2,4)][int]$Players=2,
       [string]$Bin=(Join-Path $PSScriptRoot '../../Whatever/target/character-editor/debug'),
       [int]$TimeoutSeconds=280)
 $ErrorActionPreference='Stop'
@@ -32,7 +32,9 @@ try {
     $storage=Join-Path $folder 'Whatever/character_editor/editor'
     $stores+=$storage
     New-Item -ItemType Directory -Path $storage -Force | Out-Null
-    $profile=@{index=$i;players=$Players;steam=[bool]$Steam} | ConvertTo-Json -Compress
+    $custom=($i -eq 1 -and $Character)
+    if($custom){Copy-Item -LiteralPath $Character -Destination (Join-Path $storage 'visitor.json')}
+    $profile=@{index=$i;players=$Players;steam=[bool]$Steam;custom=$custom} | ConvertTo-Json -Compress
     [IO.File]::WriteAllText((Join-Path $storage 'role.json'),$profile)
     $network=Join-Path $folder 'network'
     $argsList=@('--project',('"'+(Join-Path $dir 'whatever.wproject')+'"'),'--network-data',('"'+$network+'"'))

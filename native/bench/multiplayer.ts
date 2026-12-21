@@ -1,3 +1,4 @@
+import { fromText } from "../../mods/editor/scripts/playground/wardrobe.ts";
 import { lobbyCode, steamRoute } from "../../mods/editor/scripts/playground/lobby-code.ts";
 import { Engine, File } from "@whatever-engine/api";
 import { app, info, run, type Step, idle, press, shot, tick } from "./driver.ts";
@@ -218,6 +219,29 @@ function* host(players: number, steam: boolean): Generator<Step> {
   info.host = true;
   info.tick = tick;
 }
+function* visitor(): Generator<Step> {
+  let text = "",
+    error = "";
+  File.read("visitor.json").then(
+    (raw) => (text = raw),
+    (e) => (error = String(e)),
+  );
+  while (!text && !error) yield;
+  check(!error, error);
+  const s = app.game!.room;
+  const ticket = s.beginEdit(s.subject!.id);
+  const job = s.assets.build(
+    fromText("Guest 1", text),
+    (asset) => {
+      info.visitorSize = JSON.stringify(asset.costume.recipe).length;
+      s.commitEdit(ticket, asset, "Guest 1");
+    },
+    (e) => (error = String(e)),
+  );
+  while (!job.next(8)) yield;
+  check(!error, error);
+  log("custom recipe " + info.visitorSize);
+}
 function* guest(index: number, players: number): Generator<Step> {
   const g = app.game!,
     s = g.room,
@@ -382,13 +406,14 @@ function* guest(index: number, players: number): Generator<Step> {
 run(
   "multiplayer",
   function* (): Generator<Step> {
-    let setup: { index: number; players: number; steam: boolean } | undefined;
+    let setup: { index: number; players: number; steam: boolean; custom: boolean } | undefined;
     File.read("role.json").then((raw) => (setup = JSON.parse(raw)));
     while (!setup) yield;
     app.preferences.values.quality = 0.36;
     if (!setup.index) yield* host(setup.players, setup.steam);
     else {
       if (setup.steam) yield* sameAccount(setup.index);
+      if (setup.custom) yield* visitor();
       yield* guest(setup.index, setup.players);
     }
   },
