@@ -1,12 +1,12 @@
 import type { Game } from "./game.ts";
 import type { Asset, Build } from "./closet.ts";
 import type { Controls } from "./input.ts";
-import type { Source } from "./wardrobe.ts";
+import { fromText, type Source } from "./wardrobe.ts";
 import type { Data, Moment } from "./tape.ts";
 import { Room, fallback } from "./room.ts";
 import { Playback } from "./playback.ts";
 import { type Hud, type Roster, readFrame, readRoster } from "./net-state.ts";
-import { type Piece, Incoming } from "./protocol.ts";
+import { type Piece, Incoming } from "./outfit-stream.ts";
 import { P, clamp, zero } from "./space.ts";
 import { blend, type Lens } from "./camera.ts";
 import { check } from "./rules.ts";
@@ -42,6 +42,9 @@ export class Replica {
         return !actor || actor.asset !== this.models.get(a.model);
       }).length ?? 0
     );
+  }
+  get downloading() {
+    return this.incoming.progress;
   }
   get progress() {
     return this.modelJobs?.job.label;
@@ -102,13 +105,9 @@ export class Replica {
     }
   }
   piece(p: Piece) {
-    const source = this.incoming.take(p);
-    if (
-      source &&
-      this.roster?.actors.some((a) => a.model === p.model) &&
-      !this.models.has(p.model)
-    ) {
-      this.waiting.set(p.model, source);
+    const text = this.incoming.take(p);
+    if (text && this.roster?.actors.some((a) => a.model === p.model) && !this.models.has(p.model)) {
+      this.waiting.set(p.model, fromText("Shared character", text));
     }
   }
   step() {

@@ -1,16 +1,15 @@
+import { Transfer, Incoming, receipt } from "./outfit-stream.ts";
 import type { Game } from "./game.ts";
 import type { Seat } from "./party.ts";
 import type { EditTicket } from "./authority.ts";
 import type { Build, Asset } from "./closet.ts";
-import type { Source } from "./wardrobe.ts";
+import { fromText, type Source } from "./wardrobe.ts";
 import type { Drive } from "./drive.ts";
 import { bodyTypes } from "../character/catalog.ts";
 import { check, named } from "./rules.ts";
 import { SceneStream, catalog, manifest } from "./net-state.ts";
 import { modDifferences } from "./mod-list.ts";
 import {
-  chunks,
-  Incoming,
   messageOf,
   type Server,
   type Peer,
@@ -48,7 +47,7 @@ export type Link = {
   credits: number;
   sending: boolean;
   sent: Set<number>;
-  transfer?: Generator<Piece>;
+  transfer?: Transfer;
   cooldown: number;
   lastTool: number;
 };
@@ -118,6 +117,16 @@ export class Listen {
     server.on("party.hello", (h, p) => this.handle(p, (l) => this.hello(l, h)));
     server.on("party.drive", (m, p) => this.handle(p, (l) => this.receive(l, m)));
     server.on("party.outfit", (m, p) => this.handle(p, (l) => this.outfit(l, m)));
+    server.on("party.received", (m, p) =>
+      this.handle(p, (l) => {
+        check(l.transfer, "Unexpected model acknowledgement");
+        l.transfer.confirm(m);
+        if (l.transfer.done) {
+          l.sent.add(l.transfer.model);
+          l.transfer = undefined;
+        }
+      }),
+    );
     server.on("party.update", (m, p) =>
       this.handle(
         p,
@@ -253,8 +262,10 @@ export class Listen {
   private outfit(l: Link, p: Piece) {
     const u = l.upload;
     check(u && !u.job && !u.source && p.model === u.model, "Unexpected character");
-    u.source = u.data.take(p);
-    if (u.source) {
+    const text = u.data.take(p);
+    l.timeout = 120;
+    if (text) {
+      u.source = fromText("Shared character", text);
       check("file" in u.source && u.source.file.sheet?.body, "Missing character");
       const family = u.source.file.sheet.body.family;
       check(
@@ -262,6 +273,9 @@ export class Listen {
         "Unknown character family",
       );
     }
+    this.server.send(l.peer, "party.received", receipt(p)).catch((e) => {
+      l.left = messageOf(e);
+    });
   }
   private install(l: Link, u: Upload, asset: Asset) {
     const g = this.game,
@@ -394,16 +408,13 @@ export class Listen {
     if (!l.transfer) {
       const next = [...this.scene.models].find(([id]) => !l.sent.has(id));
       if (!next) return;
-      l.sent.add(next[0]);
-      l.transfer = chunks(next[0], JSON.stringify(next[1].costume.recipe));
+      l.transfer = new Transfer(next[0], JSON.stringify(next[1].costume.recipe));
     }
-    for (let i = 0; i < 4 && !this.closed && !l.left; i++) {
-      const piece = l.transfer.next();
-      if (piece.done) {
-        l.transfer = undefined;
-        break;
-      }
-      await this.server.send(l.peer, "party.outfit", piece.value);
+    const sending = l.transfer;
+    for (let i = 0; i < 2 && !this.closed && !l.left && l.transfer === sending; i++) {
+      const piece = sending.next();
+      if (!piece) break;
+      await this.server.send(l.peer, "party.outfit", piece);
     }
   }
   remove(l: Link, reason = "Removed by host") {

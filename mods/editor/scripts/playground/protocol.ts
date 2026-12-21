@@ -1,20 +1,19 @@
 import { Network, Type, Struct, type Infer } from "@whatever-engine/api";
 import { check } from "./rules.ts";
 import { modLimit } from "./mod-list.ts";
-import { fromText } from "./wardrobe.ts";
+import { pieceSize, recipeLimit } from "./outfit-stream.ts";
 
 // Host and guest use the same schema. The sender of a command comes from
 // the connection, never from a payload. No script, path or native ID crosses.
 const text = (maxLength: number) => Type.String.with({ maxLength });
 const sequence = Type.VarInt.with({ min: 0 });
 export const port = 41780;
-const piece = 24576;
-export const recipeLimit = 12 * 1024 * 1024;
+const received = Network.Packet({ model: sequence, offset: sequence });
 const outfit = Network.Packet({
   model: sequence,
   offset: sequence,
   total: Type.VarInt.with({ min: 1, max: recipeLimit }),
-  content: text(piece * 3),
+  content: text(pieceSize * 3),
 });
 const sync = Network.Packet({ mods: text(modLimit) });
 const hello = Network.Packet({ name: text(384), family: text(384), catalog: text(4096) });
@@ -64,6 +63,7 @@ export const protocol = Network.Specification("editor:playground", {
       hello,
       update,
       outfit,
+      received,
       answer,
       drive,
       action,
@@ -74,6 +74,7 @@ export const protocol = Network.Specification("editor:playground", {
       declined: message,
       welcome,
       outfit,
+      received,
       message,
       roster: Network.Packet({ serial: sequence, body: text(768 * 1024) }),
       frame: Network.Packet({
@@ -108,52 +109,4 @@ export function remoteAddress(value: string) {
     "Enter host or host and port",
   );
   return match[1] + ":" + (match[2] ?? port);
-}
-// Stream one model at a time. Bounded chunks also keep UTF-8 conversion and
-// script IPC work well below the native packet limit, including non-ASCII names.
-export function* chunks(model: number, content: string): Generator<Piece> {
-  const total = content.length;
-  check(total > 0 && total <= recipeLimit, "Character is too large to share");
-  for (let offset = 0; offset < total;) {
-    let end = Math.min(total, offset + piece);
-    if (
-      end < total &&
-      content.charCodeAt(end - 1) >= 0xd800 &&
-      content.charCodeAt(end - 1) <= 0xdbff
-    )
-      end--;
-    yield { model, offset, total, content: content.slice(offset, end) };
-    offset = end;
-  }
-}
-export class Incoming {
-  private size = 0;
-  private total = 0;
-  private id = 0;
-  private parts: string[] = [];
-  take(p: Piece) {
-    if (!this.size) {
-      this.id = p.model;
-      this.total = p.total;
-    }
-    const end = p.offset + p.content.length;
-    check(
-      p.model === this.id &&
-        p.total === this.total &&
-        p.total <= recipeLimit &&
-        p.offset === this.size &&
-        end <= p.total &&
-        p.content.length > 0 &&
-        p.content.length <= piece &&
-        this.parts.length < 530,
-      "Out-of-order character data",
-    );
-    this.size = end;
-    this.parts.push(p.content);
-    if (end !== this.total) return;
-    const value = this.parts.join("");
-    this.parts = [];
-    this.size = 0;
-    return fromText("Shared character", value);
-  }
 }

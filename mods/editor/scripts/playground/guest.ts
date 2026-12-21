@@ -1,3 +1,4 @@
+import { Transfer, recipeLimit, receipt } from "./outfit-stream.ts";
 import { lobbyId, steamAddress } from "./lobby-code.ts";
 import { Window } from "@whatever-engine/api";
 import { keyboard, neutral, type Drive } from "./drive.ts";
@@ -6,15 +7,7 @@ import type { Controls } from "./input.ts";
 import { catalog, manifest } from "./net-state.ts";
 import { modDifferences } from "./mod-list.ts";
 import { check, key } from "./rules.ts";
-import {
-  chunks,
-  messageOf,
-  recipeLimit,
-  type Welcome,
-  type Gesture,
-  type Guest as Client,
-  type Piece,
-} from "./protocol.ts";
+import { messageOf, type Welcome, type Gesture, type Guest as Client } from "./protocol.ts";
 import { Replica } from "./replica.ts";
 import { clamp } from "./space.ts";
 import { guestHud, guestMenu } from "./guest-ui.ts";
@@ -62,7 +55,10 @@ export class Guest {
   private delay = 0;
   private act = 0;
   private draft?: { model: number; text: string };
-  private upload?: Generator<Piece>;
+  private upload?: Transfer;
+  get progress() {
+    return this.upload?.progress;
+  }
   private posting = false;
   private inflight = 0;
   private ready = false;
@@ -97,9 +93,20 @@ export class Guest {
     client.on("party.accepted", () =>
       this.enqueue(() => {
         check(this.draft && !this.upload, "Unexpected upload request");
-        this.upload = chunks(this.draft.model, this.draft.text);
+        this.upload = new Transfer(this.draft.model, this.draft.text);
         this.draft = undefined;
         this.status = "Sharing your character…";
+      }),
+    );
+    client.on("party.received", (v) =>
+      this.enqueue(() => {
+        check(this.upload, "Unexpected upload acknowledgement");
+        this.upload.confirm(v);
+        this.age = 0;
+        if (this.upload.done) {
+          this.upload = undefined;
+          this.status = "Preparing your character…";
+        }
       }),
     );
     client.on("party.welcome", (v) =>
@@ -128,6 +135,7 @@ export class Guest {
       this.enqueue(() => {
         check(this.welcome && this.replica, "Missing character roster");
         this.replica.piece(v);
+        this.client.send("party.received", receipt(v)).catch(this.fail);
       }),
     );
     // Bodies are independent absolute samples. Once newer input has arrived,
@@ -204,14 +212,11 @@ export class Guest {
     if (!this.upload || this.posting) return;
     this.posting = true;
     try {
-      for (let j = 0; j < 4 && !this.closed; j++) {
-        const p = this.upload.next();
-        if (p.done) {
-          this.upload = undefined;
-          this.status = "Preparing your character…";
-          return;
-        }
-        await this.client.send("party.outfit", p.value);
+      const sending = this.upload;
+      for (let j = 0; j < 2 && !this.closed && this.upload === sending; j++) {
+        const p = sending.next();
+        if (!p) break;
+        await this.client.send("party.outfit", p);
       }
     } finally {
       this.posting = false;

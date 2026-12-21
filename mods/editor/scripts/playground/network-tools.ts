@@ -63,7 +63,10 @@ export function connectionTools(b: Toolbox, l: List) {
           ["Decline", () => h.accept(t.peer.id, false), "danger"],
         ]);
       } else {
-        if (u) l.note(u.job?.label ?? "Receiving character…");
+        if (u)
+          l.note(
+            u.job?.label ?? "Receiving character · " + Math.floor(u.data.progress * 100) + "%",
+          );
         l.row([
           [
             "Find",

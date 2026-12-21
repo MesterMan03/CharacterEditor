@@ -123,16 +123,20 @@ export function guestHud(c: Guest, ui: UI) {
       h.status === "Riding"
         ? i.label("release") + "  Dismount"
         : c.pending
-          ? "Sharing character…"
-          : r.remaining
-            ? "Preparing " + r.remaining + " character" + (r.remaining === 1 ? "" : "s") + "…"
-            : h.paused
-              ? "Paused by host"
-              : c.fps
-                ? "First person"
-                : s.cameras.current
-                  ? s.cameras.shot?.name
-                  : "Freecam";
+          ? c.progress === undefined
+            ? "Preparing character…"
+            : "Sharing character · " + Math.floor(c.progress * 100) + "%"
+          : r.downloading
+            ? "Receiving character · " + Math.floor(r.downloading * 100) + "%"
+            : r.remaining
+              ? "Preparing " + r.remaining + " character" + (r.remaining === 1 ? "" : "s") + "…"
+              : h.paused
+                ? "Paused by host"
+                : c.fps
+                  ? "First person"
+                  : s.cameras.current
+                    ? s.cameras.shot?.name
+                    : "Freecam";
     ui.badge(18, 684, "P" + c.index + "   ·   " + note, cyan);
   }
   const q = invitation(c);
@@ -193,7 +197,22 @@ export function guestMenu(c: Guest, ui: UI) {
     w.box(x - 227, 239, 454, 242, bar, 17);
     w.text("Joining Playground", x, 282, 24, ink, true, 0.5);
     w.text(short(routeLabel(c.address), 380), x, 321, 13, mute, false, 0.5);
-    w.text(c.status, x, 365, 15, cyan, false, 0.5);
+    const progress = c.progress;
+    w.text(
+      progress === undefined
+        ? c.status
+        : "Sharing your character · " + Math.floor(progress * 100) + "%",
+      x,
+      365,
+      15,
+      cyan,
+      false,
+      0.5,
+    );
+    if (progress !== undefined) {
+      w.box(x - 148, 386, 296, 5, mute, 2, 0, 0.24);
+      if (progress > 0) w.box(x - 148, 386, Math.max(4, 296 * progress), 5, cyan, 2);
+    }
     ui.button(x - 81, 409, 162, 38, "Cancel", () => c.game.net.leave(), "");
     return;
   }
