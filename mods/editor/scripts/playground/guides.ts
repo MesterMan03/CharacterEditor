@@ -68,12 +68,18 @@ export class Guides {
   label(a: Point3, text: string, c = ink, y = -24) {
     const v = this.at(a);
     if (!v || !this.visible(v, 0)) return;
-    const label = short(text, 210, 11.5, true),
+    const label = short(
+        text,
+        Math.min(350, Math.max(64, this.ui.width - this.sidebar - 34)),
+        11.5,
+        true,
+      ),
       size = measure(label, 11.5, true) + 20;
     const x = clamp(v.x - size * 0.5, this.sidebar + 3, this.ui.width - size - 4),
       top = clamp(v.y + y - 12, 49, 641);
     this.w.box(x, top, size, 24, bar, 6, 0, 0.91);
     this.w.text(label, x + size * 0.5, top + 11.5, 11.5, c, true, 0.5);
+    if (label !== text) this.ui.help(x, top, size, 24, text);
   }
   box(t: JointPose, size: Point3, color = accent, opacity = 0.75) {
     const points = Array.from({ length: 8 }, (_, j) =>

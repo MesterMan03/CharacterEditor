@@ -35,12 +35,12 @@ export function* type(text: string): Generator<Step> {
   yield { p: { x: 0, y: 0, inside: true, text } };
   yield;
 }
-export function* shot(name: string): Generator<Step> {
+export function* shot(name: string, pointer?: Step): Generator<Step> {
   last = name;
   Engine.log("info", "Check · " + name);
-  yield* idle(3);
+  for (let n = 0; n < 3; n++) yield pointer;
   Graphics.capturePng(name + ".png");
-  yield* idle(5);
+  for (let n = 0; n < 5; n++) yield pointer;
   while (Graphics.pngStatus() !== "saved") yield;
 }
 export function run(name: string, exercise: () => Generator<Step>, maxTicks = 2300) {

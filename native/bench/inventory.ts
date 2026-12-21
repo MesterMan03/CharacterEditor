@@ -133,9 +133,7 @@ run("inventory", function* (): Generator<Step> {
   g.tools.arm("field", true);
   yield* idle(5);
   const x = center + 210;
-  yield p(x, 398);
-  for (let n = 0; n < 6; n++) yield p(x, 398);
-  yield* shot("field-guide");
+  yield* shot("field-guide", p(x, 398));
   yield* click(x, 398);
   yield* idle(4);
   const field = [...s.fields.values()][0];
