@@ -24,7 +24,9 @@ export function connectionTools(b: Toolbox, l: List) {
       if (!privateRoom) {
         l.note("Lobby code", mute);
         l.note(lobbyCode(lobby), cyan, 23);
-        l.note("Share this code with Steam friends. They can enter it under Multiplayer → Steam.");
+        l.note(
+          "Share this code with Steam friends. They can enter it in Quick Connect on the main menu.",
+        );
       }
       l.button("Invite via Steam", status?.overlay ? () => m.invite() : null, "accent", 35);
       if (!status?.overlay)
@@ -42,7 +44,7 @@ export function connectionTools(b: Toolbox, l: List) {
           ? "Share this computer’s LAN address and port " +
               addr.split(":").at(-1) +
               " with trusted players."
-          : "Run Character Editor again. In the second Playground choose Join this PC.",
+          : "Run Character Editor again. Choose Quick Connect → Join this PC on the main menu.",
         ink,
         13,
       );
@@ -230,7 +232,7 @@ export function connectionTools(b: Toolbox, l: List) {
     ),
   );
   l.note(
-    "Leave the host running. Open another copy of Character Editor here, or on another PC for LAN.",
+    "Leave this window running. Players can use Quick Connect from the main menu of another copy.",
   );
   l.rule();
   l.header("Join a server");

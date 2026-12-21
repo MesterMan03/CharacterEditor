@@ -1,4 +1,4 @@
-// Keep the first nine cells at their original offsets. A missing pack must
+// Keep empty cells in place so a missing pack will
 // never shift another tool onto a number the user expects to be harmless.
 export const hotbars = [
   [
@@ -33,10 +33,10 @@ export const hotbars = [
     "gun-blasters:needle",
     "gun-blasters:skip",
     "gun-blasters:hoover",
-    "prop-stunts:ball",
+    "gun-blasters:rocket",
     "prop-stunts:crate",
     "prop-stunts:barrel",
-    "stand",
+    "prop-stunts:ball",
   ],
 ] as const;
 export const rowLetters = ["A", "B", "C", "D"] as const;
