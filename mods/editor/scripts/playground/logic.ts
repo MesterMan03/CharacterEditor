@@ -213,7 +213,9 @@ function device(s: Session, d: Thing, dt: number) {
     if (d.device === "pad" && P.dot(target.velocity, axis) < 1.9) launch(target, k, axis);
     if (d.device === "conveyor") {
       const dir = P.rotate(d.rotation, forward);
-      apply(target, P.scale(dir, (k - P.dot(target.velocity, dir)) * clamp(13 * dt, 0, 1)));
+      const grip = clamp(13 * dt, 0, 1);
+      if (target.kind === "actor" && !target.doll) target.conveyor = { direction: dir, grip };
+      apply(target, P.scale(dir, (k - P.dot(target.velocity, dir)) * grip));
     }
   }
   if (pressed && d.cooldown <= 0) {
@@ -223,6 +225,7 @@ function device(s: Session, d: Thing, dt: number) {
   if (pressed) d.cooldown = 0.17;
 }
 export function mechanisms(s: Session, dt: number) {
+  for (const actor of s.actors.values()) actor.conveyor = undefined;
   for (const p of s.props.values()) {
     p.cooldown -= dt;
     if (p.device && p.on) device(s, p, dt);

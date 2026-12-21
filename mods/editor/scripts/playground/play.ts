@@ -60,7 +60,27 @@ function steer(
 ) {
   const v = horizontal(a.velocity);
   const target = P.scale(dir, wanted);
-  const dv = limit(P.minus(target, v), (running ? 39 : 28) * dt * (ground ? 1 : air));
+  const acceleration = (running ? 39 : 28) * dt * (ground ? 1 : air);
+  const belt = a.conveyor;
+  if (belt && speed(belt.direction) > 0.001) {
+    // Mechanisms already applied the belt impulse to every body. Steer
+    // relative to it without replacing the capsule's world velocity.
+    const axis = P.unit(horizontal(belt.direction), forward);
+    const error = P.minus(target, v);
+    const across = limit(P.plus(error, axis, -P.dot(error, axis)), acceleration);
+    const extra = P.plus(across, axis, P.dot(target, axis) * belt.grip);
+    if (P.length(extra) > 1e-5) a.impulse(P.scale(extra, a.mass));
+    a.motion.move(
+      dt,
+      P.rotate(turn(-a.yaw), P.unit(target, forward)),
+      speed(target),
+      running,
+      a.crouched,
+      ground,
+    );
+    return;
+  }
+  const dv = limit(P.minus(target, v), acceleration);
   const b = Physics.body(a.capsule),
     next = P.plus(v, dv);
   if (wanted > 0 || speed(v) > 0.04) b.setLinearVelocity(next, { axes: ["x", "z"] });

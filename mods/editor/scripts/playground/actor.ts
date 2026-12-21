@@ -67,6 +67,7 @@ export class Actor {
   readonly shape;
   readonly world: Physics.WorldHandle;
   velocity = zero();
+  conveyor?: { direction: Point3; grip: number };
   root: JointPose;
   yaw = 0;
   mass = 72;
