@@ -29,6 +29,14 @@ Include the [standard character assets](character-mods.md#bake-for-another-game)
 
 The saved shape and pose become the bind pose. The first joint of each part uses its socket name. Later joints use a one-based suffix, for example `armL`, `armL.2`, `armL.3`, `forearmL`. The root is `hips`. Tracks are local to the parent, with identity rest rotations and fitted offsets in metres. Only include tail tracks for actors that have tails.
 
+### Fingers and toes
+
+Each separate digit has two fitted links. A typical thumb uses `thumbR` and `thumbR.2`, a finger uses `finger1L` and `finger1L.2`, and a toe uses `toe1R` and `toe1R.2`. Read the actual link list for each design. The number of digits varies and some cuts have no separate digits. The names identify the chain, and `RigLink.digit` describes its role, ordinal, segment, curl axis and spread axis. Both axes are fitted to the finished model, including its initial pose and sculpt.
+
+In **Pose → Digits** choose a paw and a digit. Adjust base flexion, tip flexion and spread or try **Fist**, **Point**, **Peace** and **Grip**. Feet support **Curl**, **Lift** and **Spread**. Key local rotations by link name to record the gesture. Use the fitted axes when adapting a motion across different paw shapes. The [digit controls](../mods/editor/scripts/playground/digits.ts) show how to read or apply those rotations.
+
+Skin blends from the palm or sole to the knuckle and fingertip. Claws move with the tips. The hand or foot supplies the rigid body for its digits, so adding fingers does not create dozens of extra simulated bodies. A finger hit affects its arm. A toe hit affects its leg. The carrier's walking chain includes its toes for mounting restrictions. Older scene poses leave new digit links at rest.
+
 ### Drive the render mesh and fur
 
 The example assumes a mesh entity with the baked character mesh and shader. Create one rig instance per animated actor. The skeleton and controller are Whatever's built-in `Skeleton` and `AnimationController`. The game owns playback and the decision to enter physics.
@@ -73,7 +81,7 @@ export function attachActor(entity: Entity, transform: JointPose) {
 
 Call `fall()` after the animation tick. Allow the physics world to synchronize the new entities before the next read. Use the render entity's world position and rotation at the handoff, with unit scale. Keep that transform fixed while reading the ragdoll. Readback already expresses the moved root in model space. The skin buffers are reused every tick. Copy them if you need to keep an earlier frame.
 
-A tailed actor has 31 dynamic bodies. The waist, chest and tail articulate along their lengths. The long limb bones, hips, neck, head, hands and feet each move as rigid groups during physics. Elbows and knees use limited revolute joints. The other joints lock translation and bound angular travel. The actor starts from the supplied pose. Supply impulses separately if gameplay needs momentum.
+The standard tailed suit uses 31 dynamic bodies. The waist, chest and tail articulate along their lengths. The long limb bones, hips, neck, head, hands and feet each move as rigid groups during physics. Elbows and knees use limited revolute joints. The other joints lock translation and bound angular travel. The actor starts from the supplied pose. Supply impulses separately if gameplay needs momentum.
 
 The optional `world` selects a physics world. The default collision group uses membership `0x40000000` and filter `0xbfffffff`. This suppresses collisions within the actor and between actors sharing that group. Pass `groups` to choose another policy. Connected bodies have contacts disabled. Destroy the ragdoll when removing the actor or switching back to animation.
 
