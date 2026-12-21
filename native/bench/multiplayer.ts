@@ -331,6 +331,37 @@ function* guest(index: number, players: number): Generator<Step> {
     yield* wait("reconnect", () => app.game !== g);
     net = app.game!.net;
     info.quick = true;
+  } else if (index === 2) {
+    // Exercise a launch from the title screen with only a saved character
+    // and no resumable stage. Use the same on-disk format as the editor.
+    let ready = false;
+    void File.writeAtomic("swatches/Guest 2.json", JSON.stringify(a.asset.costume.recipe)).then(
+      () => (ready = true),
+    );
+    yield* wait("saved character", () => ready);
+    app.home();
+    yield* idle(4);
+    app.game = undefined;
+    const current = () => app.game;
+    const mid = app.ui.width / 2;
+    yield* press("KeyJ");
+    for (let i = 0; i < 200 && !app.picker.files.includes("Guest 2.json"); i++) yield;
+    yield* click(mid, 274);
+    yield* typeText("Guest 2");
+    yield* shot("saved");
+    yield* press("Enter");
+    for (let i = 0; i < 300 && app.picker.opening; i++) yield;
+    check(
+      app.quick.selection?.name === "Guest 2" && app.quick.detail === "Saved character",
+      "Cannot select a saved character " + app.quick.problem,
+    );
+    yield* click(mid + 108, app.steam.status?.online ? 437 : 470);
+    yield* typeText(route);
+    yield* press("Enter");
+    for (let i = 0; i < 800 && !current(); i++) yield;
+    check(current(), "Direct launch failed " + app.quick.problem);
+    net = current()!.net;
+    info.cold = true;
   } else void net.join(a.id, route);
   yield* wait("first sample", () => !!net.client?.live);
   const client = net.client!,
@@ -484,6 +515,11 @@ function* guest(index: number, players: number): Generator<Step> {
       "Quick Connect lost the scene or visitor",
     );
     check(s.subject === a && a.name === "Guest 1", "Guest edit leaked into solo game");
+    app.resume();
+    yield* idle(4);
+  } else if (index === 2) {
+    check(app.page === "home" && !app.game, "Quick Connect left a blank resumable scene");
+    app.game = g;
     app.resume();
     yield* idle(4);
   }
