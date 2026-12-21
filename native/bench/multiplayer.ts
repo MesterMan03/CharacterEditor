@@ -534,6 +534,11 @@ function* guest(index: number, players: number): Generator<Step> {
   }
   info.seat = client.index;
   info.frames = client.received;
+  check(
+    client.inputDelay.ms !== undefined && client.inputDelay.ms >= 0,
+    "Never timed an input acknowledgement",
+  );
+  info.responseMs = Math.round(client.inputDelay.ms);
   info.tick = tick;
   net.leave();
   yield* idle(15);

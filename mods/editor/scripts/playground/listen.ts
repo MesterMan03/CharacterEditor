@@ -1,3 +1,5 @@
+import { Profiler } from "@whatever-engine/api";
+import { SentFrames } from "./network-time.ts";
 import { Transfer, Incoming, receipt } from "./outfit-stream.ts";
 import type { Game } from "./game.ts";
 import type { Seat } from "./party.ts";
@@ -41,6 +43,7 @@ export type Link = {
   timeout: number;
   ack: number;
   sample: number;
+  frames: SentFrames;
   seen: number;
   replied: number;
   serial: number;
@@ -90,6 +93,7 @@ export class Listen {
         timeout: 15,
         ack: 0,
         sample: 0,
+        frames: new SentFrames(),
         seen: 0,
         replied: 0,
         serial: 0,
@@ -164,8 +168,7 @@ export class Listen {
               m.lease === l.seat.stream.lease &&
               m.revision === (a.claims.get(l.actor)?.revision ?? 0) &&
               m.serial > l.action &&
-              m.tick >= a.tick - 30 &&
-              m.tick <= a.tick + 2,
+              l.frames.recent(m.tick, Profiler.now()),
             "Expired action",
           );
           l.action = m.serial;
@@ -230,13 +233,19 @@ export class Listen {
     // a rebake). This lets the client immediately resume with fresh input.
     l.ack = serial;
     l.seen = seen;
-    if (tick < a.tick - 30 || revision !== (a.claims.get(actor)?.revision ?? 0)) return;
+    if (
+      !l.frames.recent(tick, Profiler.now(), seen) ||
+      revision !== (a.claims.get(actor)?.revision ?? 0)
+    )
+      return;
     this.game.party.receive(l.key, {
       session,
       actor,
       lease,
       serial,
-      tick,
+      // The issued sample passed validation. Apply this input on the
+      // current host update, like a locally connected controller.
+      tick: a.tick,
       revision,
       input: input as Drive,
     });
@@ -412,6 +421,7 @@ export class Listen {
       await this.server.send(l.peer, "party.roster", { serial: l.serial, body });
     }
     if (this.closed || l.left) return;
+    l.frames.sent(frame.sample, frame.tick, Profiler.now());
     await this.server.send(l.peer, "party.frame", frame);
     if (!l.transfer) {
       const next = [...this.scene.models].find(([id]) => !l.sent.has(id));

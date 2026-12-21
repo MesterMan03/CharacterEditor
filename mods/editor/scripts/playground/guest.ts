@@ -1,6 +1,7 @@
 import { Transfer, recipeLimit, receipt } from "./outfit-stream.ts";
 import { lobbyId, steamAddress } from "./lobby-code.ts";
-import { Window } from "@whatever-engine/api";
+import { Profiler, Window } from "@whatever-engine/api";
+import { InputDelay } from "./network-time.ts";
 import { keyboard, neutral, type Drive } from "./drive.ts";
 import type { Game } from "./game.ts";
 import type { Controls } from "./input.ts";
@@ -30,6 +31,7 @@ export class Guest {
   revision = 0;
   tick = 0;
   received = 0;
+  readonly inputDelay = new InputDelay();
   fps = true;
   menu = false;
   clean = false;
@@ -307,13 +309,14 @@ export class Guest {
     const interval = moving || this.moving ? 1 / 60 : 1 / 15;
     if (
       this.inflight >= 2 ||
-      this.serial - this.ack >= 3 ||
+      this.serial - this.ack >= this.inputDelay.limit ||
       (this.next < interval && !d.press.length && d.slot === undefined && moving === this.moving)
     )
       return;
     this.next %= interval;
     this.moving = moving;
     const serial = ++this.serial;
+    this.inputDelay.sent(serial, Profiler.now());
     this.unsent = neutral();
     if (d.turn || d.tilt) this.deltas.push({ serial, turn: d.turn, tilt: d.tilt });
     if (this.deltas.length > 90) this.deltas.shift();
@@ -367,6 +370,7 @@ export class Guest {
       );
       this.message = undefined;
       this.tick = m.tick;
+      this.inputDelay.received(m.ack, Profiler.now());
       this.ack = m.ack;
       this.seen = m.sample;
       this.received++;

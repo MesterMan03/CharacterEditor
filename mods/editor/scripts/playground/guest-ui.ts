@@ -168,6 +168,9 @@ function session(c: Guest, l: List) {
     ["Controls", g.nav.controls],
     ["Settings", g.nav.settings],
   ]);
+  const delay = c.inputDelay.ms;
+  if (delay !== undefined)
+    l.header("Input round trip", Math.round(delay) + " ms", delay < 160 ? cyan : honey);
   l.header("In this scene", r.roster!.actors.length + " characters");
   for (const a of r.roster!.actors) {
     l.button(
