@@ -158,6 +158,14 @@ function* host(players: number, steam: boolean): Generator<Step> {
   );
   g.play.take(a);
   yield* idle(3);
+  const started = s.seconds;
+  for (let n = 0; n < 6; n++) yield { focused: false, keys: new Set(["KeyP"]) };
+  check(
+    g.play.active && s.player === a && s.seconds > started,
+    "Host blur dropped a seat or paused the shared scene",
+  );
+  yield;
+  info.hostFocus = true;
   const guests = [...p.seats.values()];
   const one = guests.find((t) => t.play.actor?.name === "Guest 1")!;
   check(one, "Missing first guest");
@@ -185,6 +193,11 @@ function* host(players: number, steam: boolean): Generator<Step> {
       !s.weapons.get(a.id),
     "Unexpected remote input " + JSON.stringify(info),
   );
+  // The owner reuses its local bake. Other players may still be receiving
+  // that same large file, so don't trigger a rebake until all have seen it.
+  yield* wait("other players saw initial rig", () =>
+    guests.every((t) => t === one || s.weapons.get(t.play.actor!.id)?.ref === "blasters:confetti"),
+  );
   s.issue({ op: "resize", id: block.id, size: [1.32, 0.82, 0.96] });
   yield* wait("new appearance", () => s.authority.claims.get(actor.id)?.revision === 1);
   check(
@@ -193,7 +206,7 @@ function* host(players: number, steam: boolean): Generator<Step> {
   );
   // Spectators draw their second blaster only after the new rig is on screen.
   yield* wait("other players saw new rig", () =>
-    guests.every((t) => t === one || !!s.weapons.get(t.play.actor!.id)),
+    guests.every((t) => t === one || s.weapons.get(t.play.actor!.id)?.ref === "blasters:soda"),
   );
   info.edits = s.authority.edits.length;
   yield* shot("host-rebake");
@@ -396,10 +409,15 @@ function* guest(index: number, players: number): Generator<Step> {
     "Missing model prop on guest",
   );
   yield* shot("guest-fps");
+  yield { focused: false };
+  yield;
+  check(client.fps && client.live && !client.menu, "Guest lost FPS on focus change");
+  info.guestFocus = true;
   if (index > 1) {
     for (let k = 0; k < 15; k++) yield { keys: new Set(["KeyD"]), mouse: mouse(4) };
     const visitor = [...world.actors.values()].find((t) => t.name === "Guest 1")!;
     check(visitor, "Missing visitor");
+    yield* press("Digit3");
     yield* wait("other change", () => {
       const current = world.actors.get(visitor.id);
       check(current?.preview, "Character disappeared during rebake");

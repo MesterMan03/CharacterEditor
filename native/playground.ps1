@@ -1,5 +1,5 @@
 # Run the real desktop client with private storage and a test-only script entry.
-param([ValidateSet("skin","playground","range","rockets","sandbox","damage","belts","models","distance","resizing","digits","hotbar","limbs","fitting","crowd","midway","party","takes","motion","controls","mounting","workshop")][string]$Case="playground",[switch]$Validate,
+param([ValidateSet("skin","playground","range","bandwidth","rockets","sandbox","damage","belts","models","distance","resizing","digits","hotbar","limbs","fitting","crowd","midway","party","takes","motion","controls","mounting","workshop")][string]$Case="playground",[switch]$Validate,
   [string]$Bin=(Join-Path $PSScriptRoot '../../Whatever/target/character-editor/debug'),
   [int]$TimeoutSeconds=180)
 $ErrorActionPreference='Stop'
