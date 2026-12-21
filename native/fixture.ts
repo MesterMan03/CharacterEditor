@@ -14,6 +14,7 @@ const fixture = {
   playground: "playground",
   range: "range",
   sandbox: "sandbox",
+  multiplayer: "multiplayer",
   resizing: "resizing",
   digits: "digits",
   hotbar: "hotbar",
@@ -54,6 +55,7 @@ for (const name of [
 // Keep test-only scripts out of the shipped game. Their imports must stay
 // inside the mod sandbox when staged alongside the real client entry.
 const suites = [
+  "multiplayer",
   "resizing",
   "digits",
   "hotbar",

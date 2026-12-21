@@ -1,0 +1,261 @@
+import { Engine, File } from "@whatever-engine/api";
+import { app, info, run, type Step, idle, press, shot, tick } from "./driver.ts";
+import { check } from "../../mods/editor/scripts/playground/rules.ts";
+import { distance, type Point3 } from "../../mods/editor/scripts/playground/space.ts";
+const log = (s: string) => Engine.log("info", "Multiplayer " + tick + " " + s);
+const mouse = (dx: number, dy = 0, left = false) => ({
+  dx,
+  dy,
+  left,
+  right: false,
+  middle: false,
+  pressed: left,
+  alt: false,
+});
+function* wait(what: string, ready: () => boolean, budget = 1800): Generator<Step> {
+  const start = tick;
+  log("waiting for " + what);
+  while (!ready()) {
+    const n = app.game!.net;
+    if ((tick - start) % 180 === 179)
+      log(
+        JSON.stringify({
+          what,
+          t: n.client?.tick,
+          received: n.client?.received,
+          clock: app.game!.room.authority.tick,
+          acks: n.host ? [...n.host.links.values()].map((l) => l.ack) : undefined,
+          report: app.message,
+        }),
+      );
+    if (n.problem || tick - start > budget)
+      throw Error(what + " " + (n.problem || app.message || n.client?.status || "timeout"));
+    yield;
+  }
+}
+function* host(players: number): Generator<Step> {
+  const g = app.game!,
+    s = g.room,
+    b = g.tools,
+    p = g.party,
+    net = g.net,
+    a = s.subject!;
+  const mirror = s.spawn("stunts:mirror", [0.6, 1.3, 4.7], [0, 180, 0], {
+    fixed: true,
+    size: [5.6, 2.6, 0.12],
+  });
+  const block = s.spawn("stunts:block", [-1.2, 0.36, 1.55], undefined, { fixed: true });
+  b.multiplayer!();
+  void net.listen(false, 0);
+  yield* wait("server", () => !!net.host);
+  const h = net.host!,
+    addr = h.server.listener!.address;
+  check(addr.startsWith("127.0.0.1:"), "Not local");
+  log("listening " + addr);
+  const receive = p.receive.bind(p);
+  p.receive = (peer, m) => {
+    if (m.input.press.includes("release")) info.releaseTicks = s.authority.tick - m.tick;
+    return receive(peer, m);
+  };
+  void File.writeAtomic("address.txt", addr);
+  yield* shot("hosting");
+  for (let n = 1; n < players; n++) {
+    yield* wait("request " + n, () => !!h.pending, 4600);
+    check(p.seats.size === n - 1, "Assigned before acceptance");
+    if (n === 1) yield* shot("request");
+    yield* press("Enter");
+    yield* wait("seat " + n, () => p.seats.size === n);
+  }
+  check(
+    s.shared && s.actors.size === players && h.links.size === players - 1,
+    "Player count mismatch",
+  );
+  g.play.take(a);
+  yield* idle(3);
+  const guests = [...p.seats.values()];
+  const one = guests.find((t) => t.play.actor?.name === "Guest 1")!;
+  check(one, "Missing first guest");
+  const actor = one.play.actor!,
+    origin = [...actor.position] as Point3;
+  const hostAt = [...a.position] as Point3;
+  log("accepted " + guests.length);
+  for (let k = 0; k < 15; k++) yield { keys: new Set(["KeyS"]), mouse: mouse(-3) };
+  check(
+    g.play.active && distance(hostAt, a.position) > 0.12 && s.player === a,
+    "Keyboard slot lost",
+  );
+  yield* shot("host-fps");
+  const shotsFired = () => s.weapons.get(actor.id)?.shots ?? 0;
+  yield* wait("remote shot", () => shotsFired() > 0);
+  info.travel = distance(origin, actor.position);
+  info.yaw = one.play.yaw;
+  info.shots = shotsFired();
+  info.ack = [...h.links.values()].map((l) => l.ack);
+  check(
+    Number(info.travel) > 0.05 &&
+      one.view &&
+      Math.abs(one.view.yaw - s.cameras.active.yaw) > 6 &&
+      mirror.feed &&
+      !s.weapons.get(a.id),
+    "Unexpected remote input " + JSON.stringify(info),
+  );
+  s.issue({ op: "resize", id: block.id, size: [1.32, 0.82, 0.96] });
+  yield* wait("new appearance", () => s.authority.claims.get(actor.id)?.revision === 1);
+  check(
+    one.play.actor !== actor && one.play.actor!.name === "Visor guest" && g.play.active,
+    "Seat lost on edit",
+  );
+  info.edits = s.authority.edits.length;
+  yield* shot("host-rebake");
+  const preset = [...s.mod.shelf.mounts.keys()][0];
+  const request = () =>
+    s.requestMount!(a.id, actor.id, () =>
+      s.issue({ op: "mount", carrier: a.id, rider: actor.id, preset }),
+    );
+  request();
+  check(p.pending && !one.play.actor!.riding, "Mounted without consent");
+  yield* wait("declined", () => !p.pending);
+  check(!one.play.actor!.riding, "Decline ignored");
+  yield* idle(12);
+  request();
+  yield* wait("mounted", () => one.play.actor!.riding);
+  info.mount = true;
+  yield* shot("host-mount");
+  yield* wait("released", () => !one.play.actor!.riding);
+  yield* wait("disconnect", () => !h.links.size && !p.seats.size);
+  check(
+    s.actors.size === 1 && !s.shared && !s.mounts.pairs.size && s.player === a,
+    "Guest cleanup failed",
+  );
+  net.leave();
+  yield* idle(15);
+  info.players = players;
+  info.host = true;
+  info.tick = tick;
+}
+function* guest(index: number, players: number): Generator<Step> {
+  const g = app.game!,
+    s = g.room,
+    net = g.net,
+    a = s.subject!;
+  let route = "";
+  a.name = "Guest " + index;
+  for (let tries = 0; !route && tries < 720; tries++) {
+    File.read("address.txt").then(
+      (x) => (route = x.trim()),
+      () => {},
+    );
+    yield* idle(6);
+  }
+  check(route, "Host never started");
+  log("joining " + route);
+  const solo = s.spawn("stunts:ball", [1, 1, 1]);
+  void net.join(a.id, route);
+  yield* wait("first sample", () => !!net.client?.live);
+  const client = net.client!,
+    room = client.replica!,
+    world = room.room;
+  yield* wait("actors", () => world.actors.size === players);
+  const id = client.welcome!.actor;
+  check(
+    !s.onscreen &&
+      s.actors.size === 1 &&
+      room.player.sample.player === id &&
+      s.props.size === 1 &&
+      world.actors.get(id)?.preview,
+    "Incorrect replica",
+  );
+  check(world.actors.size === players && world.props.size === 2, "Missing world");
+  yield* shot("guest-fps");
+  if (index > 1) {
+    for (let k = 0; k < 15; k++) yield { keys: new Set(["KeyD"]), mouse: mouse(4) };
+    yield* wait("other change", () =>
+      [...world.actors.values()].some((t) => t.name === "Visor guest"),
+    );
+    yield* wait("first guest left", () => world.actors.size < players);
+  } else {
+    for (let k = 0; k < 23; k++) yield { keys: new Set(["KeyW"]), mouse: mouse(4) };
+    yield* press("Digit1");
+    yield* wait("weapon", () => !!room.hud?.gun);
+    const ammo = room.hud!.gun!.rounds;
+    yield { mouse: mouse(0, 0, true) };
+    yield;
+    yield* wait("ammo", () => room.hud!.gun!.rounds === ammo - 1);
+    yield* wait("resized collider", () =>
+      [...world.props.values()].some((p) => p.size[0] === 1.32),
+    );
+    check(
+      room.latest!.gear.some((t) => t.id === id),
+      "Missing weapon pose",
+    );
+    yield* shot("armed");
+    yield* press("KeyP");
+    check(!client.fps && !room.player.sample.player, "Private freecam");
+    yield* press("KeyB");
+    yield* press("KeyC");
+    check(world.cameras.current && world.cameras.shots.length === 1, "Private camera switch");
+    yield* press("KeyP");
+    yield* press("Escape");
+    check(client.menu, "Party menu");
+    yield* shot("menu");
+    yield* press("Escape");
+    yield* press("F5");
+    yield* wait("draft", () => !!app.editing && !app.editing.draft.editor.job);
+    check(!s.onscreen && !world.onscreen, "Editor leaked a scene");
+    const e = app.editing!.draft.editor;
+    e.characters.face({ visor: 1 });
+    e.customName = "Visor guest";
+    const before = client.tick;
+    yield* idle(20);
+    check(client.tick > before, "Host stopped during edit");
+    yield* shot("editing");
+    e.navigation!.play();
+    yield;
+    yield* wait(
+      "outfit",
+      () => client.revision === 1 && world.actors.get(id)?.name === "Visor guest",
+    );
+    check(
+      world.onscreen && client.welcome!.actor === id && room.hud?.gun?.rounds === ammo - 1,
+      "Rebake lost player identity",
+    );
+    yield* wait("first request", () => !!room.hud?.request);
+    const first = room.hud!.request!.id;
+    yield* shot("request");
+    yield* press("Backspace");
+    yield* wait("second request", () => !!room.hud?.request && room.hud.request.id > first);
+    yield* press("Enter");
+    yield* wait("riding", () => room.hud?.status === "Riding");
+    yield* shot("riding");
+    yield* press("KeyX");
+    yield* wait("dismount", () => room.hud?.status !== "Riding");
+    info.edited = client.revision;
+    info.shots = ammo - room.hud!.gun!.rounds;
+  }
+  info.seat = client.index;
+  info.frames = client.received;
+  info.tick = tick;
+  net.leave();
+  yield* idle(15);
+  check(
+    !net.active &&
+      s.onscreen &&
+      s.props.get(solo.id) === solo &&
+      !world.alive &&
+      s.actors.size === 1,
+    "Solo game damaged",
+  );
+  log("returned to private scene");
+}
+run(
+  "multiplayer",
+  function* (): Generator<Step> {
+    let setup: { index: number; players: number } | undefined;
+    File.read("role.json").then((raw) => (setup = JSON.parse(raw)));
+    while (!setup) yield;
+    app.preferences.values.quality = 0.36;
+    if (!setup.index) yield* host(setup.players);
+    else yield* guest(setup.index, setup.players);
+  },
+  9000,
+);

@@ -43,7 +43,7 @@ export function* shot(name: string): Generator<Step> {
   yield* idle(5);
   while (Graphics.pngStatus() !== "saved") yield;
 }
-export function run(name: string, exercise: () => Generator<Step>) {
+export function run(name: string, exercise: () => Generator<Step>, maxTicks = 2300) {
   function* scenario(): Generator<Step> {
     while (!bodyTypes.size || !app.ext.catalog.shelf.weapons.size) yield;
     const def = bodyTypes.get("fursuit:fursuit")!;
@@ -69,7 +69,8 @@ export function run(name: string, exercise: () => Generator<Step>) {
     Engine.setVsync(false);
   });
   Engine.on("tick", () => {
-    if (++tick > 2300 || problem) throw Error(problem || "Stalled " + last + "  " + app.message);
+    if (++tick > maxTicks || problem)
+      throw Error(problem || "Stalled " + last + "  " + app.message);
     const state = test.next();
     const start = Profiler.now();
     app.frame({
