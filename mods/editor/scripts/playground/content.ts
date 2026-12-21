@@ -189,6 +189,9 @@ function validate(provider: string, p: Pack) {
     fields(t.settings);
     check(
       (!t.category || named(t.category)) &&
+        (t.guest === undefined || typeof t.guest === "boolean") &&
+        (t.continuous === undefined || typeof t.continuous === "boolean") &&
+        !(t.guest && t.continuous) &&
         (!t.hint || (typeof t.hint === "string" && t.hint.length < 200)) &&
         (!t.target || ["any", "actor", "prop", "surface", "self"].includes(t.target)),
       "Malformed tool",

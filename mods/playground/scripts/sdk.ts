@@ -169,6 +169,9 @@ export type Tool = Named & {
   target?: "any" | "actor" | "prop" | "surface" | "self";
   // A persistent tool can request drag events while the button is down.
   continuous?: boolean;
+  /** Opt a single-click tool into network play. The host must also allow
+   * guest building. Hits, angle and settings are resolved on the host. */
+  guest?: boolean;
 };
 export type ConstraintKind =
   "weld" | "rope" | "spring" | "hinge" | "slider" | "ball" | "winch" | "motor" | "nocollide";
@@ -334,6 +337,8 @@ export type View = {
   selected?: Id;
 };
 export type InputHit = {
+  /** Acting character for a first-person tool, assigned by the host. */
+  actor?: Id;
   at: Point3;
   normal: Point3;
   direction: Point3;

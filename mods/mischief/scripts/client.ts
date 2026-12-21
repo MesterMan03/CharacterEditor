@@ -20,6 +20,7 @@ registerPack({
 registerTool(
   {
     id: "pop",
+    guest: true,
     name: "Popcorn",
     category: "Mischief",
     hint: "Click near anything to launch it.",
@@ -41,6 +42,7 @@ registerTool(
 registerTool(
   {
     id: "meteor",
+    guest: true,
     name: "Meteor shower",
     category: "Mischief",
     hint: "Click a target to rain bouncy comets.",
