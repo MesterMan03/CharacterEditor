@@ -1,0 +1,12 @@
+[mod]
+id = "dodge"
+name = "Bad Apple"
+description = "A vindictive piece of fruit with a taste for the current leader."
+version = "0.1.0"
+sides = ["client"]
+
+[script]
+client = "scripts/client.ts"
+
+[dependencies]
+playground = "^0.1.3"

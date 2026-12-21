@@ -1,0 +1,12 @@
+[mod]
+id = "popcorn"
+name = "Popcorn"
+description = "Sprint for the glowing pad before it launches the winners."
+version = "0.1.0"
+sides = ["client"]
+
+[script]
+client = "scripts/client.ts"
+
+[dependencies]
+playground = "^0.1.3"
