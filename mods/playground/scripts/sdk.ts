@@ -75,6 +75,11 @@ export type Weapon = Named & {
   /** Number of hits on an individual limb to make it go limp. */
   hits: number;
   seconds: number;
+  /** Head and torso hits fill one knockdown meter. Defaults are one
+   * fewer head hit, the same torso count and the limb duration. */
+  headHits?: number;
+  torsoHits?: number;
+  knockdownSeconds?: number;
   automatic?: boolean;
   pellets?: number;
   spread?: number;
@@ -322,6 +327,7 @@ export type Subject = {
   type: Id;
   state: string;
   disabled?: { limb: string; remaining: number }[];
+  stagger?: { zone: "Head" | "Torso" | "Legs"; damage: number; remaining: number };
   weapon?: Id;
   controller?: Id;
   pins?: number;
@@ -352,6 +358,7 @@ export type Event =
   | { kind: "shot"; weapon: Id; shooter?: Id; origin: Point3; direction: Point3; hits: InputHit[] }
   | { kind: "reload"; weapon: Id; shooter?: Id }
   | { kind: "limb"; id: Id; limb: string; remaining: number }
+  | { kind: "knockdown"; id: Id; zone: "Head" | "Torso" | "Legs"; remaining: number }
   | { kind: "appearance"; id: Id; revision: number }
   | { kind: "use" | "drag" | "release"; tool: Id; settings: Settings; hit: InputHit }
   | { kind: "think"; behavior: Id; settings: Settings; id: Id }
@@ -360,7 +367,12 @@ export type Event =
   | { kind: "impact"; a: Id; b: Id; force: number }
   | { kind: "start" | "stop" | "tick" }
   | { kind: "camera"; name: string };
-export type Behavior = Named & { interval?: number; settings?: Field[] };
+export type Behavior = Named & {
+  /** Restrict script attachment to valid objects. Omit for all. */
+  target?: "actor" | "prop" | "dynamic";
+  interval?: number;
+  settings?: Field[];
+};
 /** A small readout of one of this mod's scene state keys. Missing, null
  * and non-scalar values are hidden. A number and max also draw a progress bar. */
 export type Readout = Named & { key: string; color?: string; max?: number; unit?: string };

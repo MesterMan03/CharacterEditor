@@ -222,6 +222,10 @@ function validate(provider: string, p: Pack) {
         number(w.magazine, 1, 999) &&
         Number.isInteger(w.hits) &&
         number(w.hits, 1, 50) &&
+        [w.torsoHits, w.headHits].every(
+          (n) => n === undefined || (Number.isInteger(n) && number(n, 1, 50)),
+        ) &&
+        (w.knockdownSeconds === undefined || number(w.knockdownSeconds, 0.1, 60)) &&
         number(w.seconds, 0.1, 60) &&
         number(w.impulse, -160, 160) &&
         number(w.lift ?? 0, -120, 120) &&
@@ -239,6 +243,10 @@ function validate(provider: string, p: Pack) {
   }
   for (const t of p.behaviors ?? []) {
     fields(t.settings);
+    check(
+      t.target === undefined || ["actor", "prop", "dynamic"].includes(t.target),
+      "Invalid behavior target",
+    );
     check(t.interval === undefined || number(t.interval, 0.05, 60), "Invalid interval");
   }
   for (const m of p.mounts ?? []) checkMount(m);
