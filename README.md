@@ -1,6 +1,10 @@
 # Character Editor
 
-This build opens the fursuit gallery. Choose **Start building** for a fresh suit or click one of 16 portraits. The Human and Furry collections are disabled in this test project. Their source folders remain available. See the [rendered studies and references](docs/studies/README.md) for all 14 new projects and the face grooming comparison.
+The desktop client opens on the main menu. Choose **Editor** for the fursuit gallery, then **Start building** for a fresh suit or click one of 16 portraits. Choose **Playground** to use an example, a saved project, or the character performing on the menu. Use **Quick Connect** or **J** to join a server from the title screen. Press **F5** in the character editor to send a copy of the current draft. The Human and Furry collections are disabled in this test project. Their source folders remain available. See the [rendered studies and references](docs/studies/README.md) for all 14 new projects and the face grooming comparison.
+
+## TypeScript formatting
+
+Run `bun fmt` from the project root with Bun 1.5 or later. Run `bun fmt --check` to check without writing. The equivalent package scripts are `bun run format` and `bun run format:check`. The formatter covers TypeScript in `mods/*/scripts` and `native`, leaving assets, generated SDK files and build output alone. Use two spaces, a 100-column line width, double quotes, semicolons and LF endings.
 
 ## Build a character
 
@@ -14,26 +18,23 @@ This build opens the fursuit gallery. Choose **Start building** for a fresh suit
 
 Keep the project's content mods installed. History stays in the current session. See [character mods and offline baking](docs/character-mods.md) to add a collection or ship a baked actor without the editor.
 
-## Run in a browser
+## Playground
 
-The Web target in the sibling Whatever checkout compiles client scripts to JavaScript functions. The browser runs them directly alongside the WebAssembly engine and WebGPU renderer. Only include trusted mods. They can access the page, its storage and browser APIs.
+[Playground guide](docs/playground.md) · [Write a Playground mod](docs/playground-mods.md) · [Desktop tests](docs/playground-tests.md)
 
-Use **Web (WebGPU)** in a rebuilt Studio or run the following from CharacterEditor with the matching exporter. The first export can rebuild the player kit.
+Open **Playground**, pick a character, then press **P** to play. Press **Esc** to let go, **F4** to find any tool, **F5** to change the current character in place, or **F6** to rebind the keyboard. For a first scene, search for **Tin can alley**, stamp it on the floor, then grab a blaster. **7** equips the rocket launcher. Fire at your feet to jump.
 
-```powershell
-../Whatever/target/character-editor/debug/wmod.exe package . --target web --output builds/Web-Browser
-bun ../Whatever/tools/serve-web.ts builds/Web-Browser 8140
-```
+**I** opens the first-person inventory. Choose a slot, then pick an item. Try **Bad Apple**, **Popcorn** or **Disco Panic** under **Mods**. Click open ground to start a round. A host runs the rules for everyone. **8** equips the Gravity Gun in the default layout. **E** operates devices.
 
-Open [the local editor](http://127.0.0.1:8140/). Right drag orbits, middle drag pans and the wheel zooms. Publish the entire site directory or upload the ZIP. Keep the scripts, assets and player from the same build together.
+**Multiplayer → Host / Join** opens your scene to up to three guests. Choose Steam friends, invite only, this PC or LAN. In a second window, **Quick Connect** lets you join directly with your own camera. For a shared camera and gamepads, use **Multiplayer → Controllers**. Everyone needs the same mods, versions, enabled packs and local models. The Windows Steam preview uses the Spacewar development App ID 480.
 
-For a repeatable local comparison, run `node native/web-check.cjs builds/Web-Browser` on Windows with Edge and `playwright-core` available. The test uses an isolated browser profile, measures 25 input samples per drag and checks the saved camera, grooming and sculpt edits after a reload. Timings cover CPU work in the player frame call, including any catch-up ticks. GPU completion and display latency are outside the measurement.
+Add your own GLB, self-contained glTF or OBJ files in `mods/modelbox/Models`. Restart and open **Build → Place → Models**. The [Model Box notes](mods/modelbox/Models/How%20to%20import.txt) describe scale, filenames and collision meshes.
 
 ## Run on Windows x64
 
-Use the sibling Whatever checkout with the graphics SDK changes in this workspace. From that checkout run `bun run build:runtime`, `bun run build:guest` and `bun run build:native`. The player needs the JavaScriptCore libraries under `target/debug/jsc`. Use this trusted local configuration only with trusted mods.
+Use the sibling Whatever 0.18.0 checkout with the engine and SDK changes in this workspace. From that checkout run `bun run build:runtime`, `bun run build:guest` and `bun run build:native`. The player needs the JavaScriptCore libraries under `target/debug/jsc`. Use this trusted local configuration only with trusted mods.
 
-The launcher selects the newest complete editor and player pair under the sibling checkout's `target/debug` or `target/character-editor/debug`. Pass `-Bin` to choose a specific build. The separate directory allows rebuilding while another Studio is open.
+For a packaged desktop build, start `Character Editor.exe` and keep its neighboring directories intact. For a source checkout, the launcher selects the newest complete editor and player pair under the sibling checkout's `target/debug` or `target/character-editor/debug`. Pass `-Bin` to choose a specific build. The separate directory allows rebuilding while another Studio is open.
 
 From CharacterEditor run `pwsh -File run.ps1 -Editor`, then choose **Play client** or press F5. Run `pwsh -File run.ps1` to start the player directly. Open the project in Studio or run `../Whatever/target/debug/wmod.exe project bind-sdk .` to refresh the ignored TypeScript SDK paths.
 
@@ -52,7 +53,8 @@ Character projects store the fitted body, shape edits, accessories and brush dat
 - [core](mods/core/mod.toml) owns the [initial scene](mods/core/scenes/studio.wscene), camera, backing mesh and ambient light. It has no dependencies or script.
 - [fur](mods/fur/mod.toml) publishes the [renderer SDK](mods/fur/scripts/sdk.ts) and [strand shader](mods/fur/assets/shaders/coat.wgsl). It starts no workbench and creates no camera, lights or panels.
 - [fursuit](mods/fursuit/mod.toml) registers the twelve-slot wardrobe, face styles, editable examples, material masks and attachments.
-- [editor](mods/editor/mod.toml) depends directly on core and fur. Its [scene patch](mods/editor/changes/patch/core/scenes/studio.wscene) adds the studio backdrop, key and rim lights and enables camera MSAA. The [client](mods/editor/scripts/app.ts) supplies indexed geometry to the existing coat entity. The native ScreenPanel widgets use rounded fills, vector icons, retained clipping groups and [Inter](mods/editor/assets/fonts/Inter-LICENSE).
+- [playground](mods/playground/scripts/sdk.ts) publishes the add-on API. [stunts](mods/stunts/scripts/client.ts) adds the base props, stages and positions. [mischief](mods/mischief/scripts/client.ts) shows how to write tools. [blasters](mods/blasters/scripts/client.ts) adds the hitscan toys. [midway](mods/midway/scripts/client.ts) shows how to script a behavior, a score and machines.
+- [editor](mods/editor/mod.toml) depends directly on core, fur and playground. Its [scene patch](mods/editor/changes/patch/core/scenes/studio.wscene) adds the studio backdrop, key and rim lights and enables camera MSAA. The [entry point](mods/editor/scripts/client.ts) launches the desktop menu. The [workbench](mods/editor/scripts/app.ts) supplies indexed geometry to the existing coat entity. The native ScreenPanel widgets use rounded fills, vector icons, retained clipping groups and [Inter](mods/editor/assets/fonts/Inter-LICENSE).
 
 The main coat draws camera-facing ribbons in the engine scene depth buffer. It reads the active camera, mesh world pose and the engine's ambient, directional and point light uniform. The first directional light supplies the strand self-shadow map. The standard uniform covers four directional lights and eight point lights. Clustered spots, baked probes and engine shadow sampling are outside this path.
 
@@ -120,6 +122,7 @@ Editable JSON recipes live under `%LOCALAPPDATA%\Whatever\character_editor\edito
 
 ## Checks
 
+- Start with `bun native/playground-check.ts` and `./native/playground.ps1 -Case playground -Validate`. See [the full desktop suite](docs/playground-tests.md) for graphics, controls and gameplay coverage.
 - `bun native/studies-check.ts` opens the gallery projects, checks surface anchors and mesh indices, and verifies a pose edit, undo and save round trip for each project.
 - `bun native/groom-check.ts` checks timed limits, inverse tools, head masks and millimetre-scale brushes on each layer.
 - `bun native/proportion-check.ts`, `bun native/pose-check.ts` and `bun native/paw-check.ts` test the skeleton, bilateral edits, wrist orientation, thumb placement and finger curl.
