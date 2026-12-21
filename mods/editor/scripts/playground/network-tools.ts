@@ -131,7 +131,7 @@ export function invitations(b: Toolbox, ui: UI) {
   const m = b.game.net,
     h = m.host,
     p = h?.pending;
-  if (!h || !p?.hello) return;
+  if (!h || !p?.hello || b.game.party.pending?.waiting.has(b.game.room.authority.host)) return;
   const w = ui.w,
     mid = Math.min(ui.width - 202, (ui.width + (b.game.play.active ? 0 : b.width)) * 0.5),
     x = mid - 197;

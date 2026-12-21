@@ -22,6 +22,7 @@ type Proposal = {
   id: number;
   carrier: string;
   rider: string;
+  preset?: string;
   signature: string;
   commit: () => void;
   waiting: Set<string>;
@@ -43,7 +44,8 @@ export class Party {
   private s;
   constructor(readonly game: Game) {
     this.s = game.room;
-    this.s.requestMount = (carrier, rider, fn) => this.ask(carrier, rider, fn);
+    this.s.requestMount = (carrier, rider, fn) =>
+      this.propose(this.s.authority.host, carrier, rider, fn);
   }
   // An invitation comes from the session host. Never accept peer IDs,
   // assignments or a replacement lease from a control frame.
@@ -126,29 +128,38 @@ export class Party {
       }),
     );
   }
-  private ask(carrier: string, rider: string, commit: () => void) {
+  propose(initiator: string, carrier: string, rider: string, commit: () => void, preset?: string) {
     const a = this.s.authority;
+    check(!this.pending, "Another mount request is pending");
+    check(carrier !== rider, "Choose another character");
+    const remote = initiator !== a.host;
+    if (remote) {
+      const by = this.seats.get(initiator)?.play.actor?.id;
+      check(by && (carrier === by || rider === by), "Choose your own character");
+    }
     const waiting = new Set<string>();
     for (const id of [carrier, rider]) {
       const c = a.claims.get(id);
       check(c, "Participant left");
       const peer = c.controller ?? c.owner;
-      if (peer !== a.host) waiting.add(peer);
+      if (peer !== initiator) waiting.add(peer);
     }
     if (!waiting.size) return commit();
-    for (const peer of waiting) check(this.seats.has(peer), "Player unavailable");
+    for (const peer of waiting)
+      check(peer === a.host || this.seats.has(peer), "Player unavailable");
     this.pending = {
       id: ++this.nonce,
       carrier,
       rider,
       signature: this.signature(carrier, rider),
       waiting,
-      approved: new Set(),
+      preset,
+      approved: new Set(remote ? [initiator] : []),
       commit,
       seconds: 15,
     };
     const d = this.game.tools.mount;
-    if (d && this.game.tools.page === "Mount") {
+    if (!remote && d && this.game.tools.page === "Mount") {
       d.preview = true;
       d.frame(this.game.tools.width);
     }
@@ -156,7 +167,10 @@ export class Party {
   answer(peer: string, id: number, accept: boolean) {
     const p = this.pending;
     check(
-      p && p.id === id && p.waiting.has(peer) && this.seats.has(peer),
+      p &&
+        p.id === id &&
+        p.waiting.has(peer) &&
+        (peer === this.s.authority.host || this.seats.has(peer)),
       "No matching mount request",
     );
     if (!accept) {
@@ -329,19 +343,22 @@ export class Party {
     const q = this.pending;
     if (q) {
       const title =
-        [...q.waiting].map((w) => "P" + this.seats.get(w)!.index).join(" + ") +
+        [...q.waiting].map((w) => "P" + (this.seats.get(w)?.index ?? 1)).join(" + ") +
         "   ·   " +
         s.actors.get(q.rider)?.name +
         " on " +
-        s.actors.get(q.carrier)?.name;
+        s.actors.get(q.carrier)?.name +
+        (q.preset ? "   ·   " + (s.mod.shelf.mounts.get(q.preset)?.name ?? "") : "");
       const x = (ui.width + sidebar) * 0.5,
         w = Math.min(ui.width - sidebar - 20, 410);
       g.w.box(x - w / 2, 67, w, 60, bar, 10, 0, 0.98);
       g.w.text(short(title, w - 22, 14, true), x, 85, 14, "#fff2dc", true, 0.5);
       g.w.text(
-        ([...q.waiting].some((k) => this.seats.get(k)?.device)
-          ? "Y  Accept    /    B  Decline     ·     "
-          : "Waiting for approval    ·    ") +
+        (q.waiting.has(s.authority.host)
+          ? "Enter   Accept    /    Backspace   Decline     ·     "
+          : [...q.waiting].some((k) => this.seats.get(k)?.device)
+            ? "Y  Accept    /    B  Decline     ·     "
+            : "Waiting for approval    ·    ") +
           Math.ceil(q.seconds) +
           " s",
         x,

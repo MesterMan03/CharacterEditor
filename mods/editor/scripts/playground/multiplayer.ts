@@ -116,9 +116,20 @@ export class Multiplayer {
         !this.game.tools.dialogs.visible &&
         !this.game.tools.wheel
       ) {
-        const p = host.pending;
-        if (p && (i.edge("Enter") || i.edge("Backspace")))
-          host.accept(p.peer.id, !i.edge("Backspace"));
+        const p = host.pending,
+          party = this.game.party,
+          mount = party.pending,
+          me = this.game.room.authority.host;
+        if (i.edge("Enter") || i.edge("Backspace")) {
+          const yes = !i.edge("Backspace");
+          if (mount?.waiting.has(me)) {
+            try {
+              party.answer(me, mount.id, yes);
+            } catch (e) {
+              this.game.nav.report(messageOf(e));
+            }
+          } else if (p) host.accept(p.peer.id, yes);
+        }
       }
     }
     return false;

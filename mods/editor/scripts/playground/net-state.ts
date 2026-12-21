@@ -125,7 +125,13 @@ export class SceneStream {
       g = s.weapons.get(a.id);
     const ask = game.party.pending;
     const request = ask?.waiting.has(seat.peer)
-      ? { id: ask.id, carrier: ask.carrier, rider: ask.rider, seconds: ask.seconds }
+      ? {
+          id: ask.id,
+          carrier: ask.carrier,
+          rider: ask.rider,
+          preset: ask.preset,
+          seconds: ask.seconds,
+        }
       : undefined;
     const feedback = s.weapons.feedback;
     const hud: Hud = {
@@ -232,7 +238,11 @@ export function readFrame(text: string, r: Roster, actor: string) {
   );
   if (q)
     check(
-      natural(q.id) && key(q.carrier) && key(q.rider) && number(q.seconds, 0, 20),
+      natural(q.id) &&
+        key(q.carrier) &&
+        key(q.rider) &&
+        (q.preset === undefined || key(q.preset)) &&
+        number(q.seconds, 0, 20),
       "Invalid mounting request",
     );
   if (g)
