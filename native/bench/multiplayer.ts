@@ -1,7 +1,18 @@
 import { fromText } from "../../mods/editor/scripts/playground/wardrobe.ts";
 import { lobbyCode, steamRoute } from "../../mods/editor/scripts/playground/lobby-code.ts";
 import { Engine, File } from "@whatever-engine/api";
-import { app, info, run, type Step, idle, press, shot, tick } from "./driver.ts";
+import {
+  app,
+  info,
+  run,
+  type Step,
+  idle,
+  press,
+  shot,
+  tick,
+  click,
+  type as typeText,
+} from "./driver.ts";
 import { check } from "../../mods/editor/scripts/playground/rules.ts";
 import { distance, type Point3 } from "../../mods/editor/scripts/playground/space.ts";
 const log = (s: string) => Engine.log("info", "Multiplayer " + tick + " " + s);
@@ -47,6 +58,14 @@ function* sameAccount(index: number): Generator<Step> {
   if (!index) {
     check(app.steam.invite?.accepted, "Missing launch invitation");
     yield* shot("invitation");
+    app.home();
+    yield* idle(3);
+    yield* click(app.ui.width - 252, 84);
+    check(app.overlay === "connect" && app.steam.invite, "Invitation lost at home");
+    yield* shot("quick-invite");
+    yield* press("Escape");
+    app.resume();
+    g.tools.multiplayer!();
     app.steam.dismiss();
     yield* idle(8);
     yield* shot("steam");
@@ -250,8 +269,8 @@ function* visitor(): Generator<Step> {
 function* guest(index: number, players: number): Generator<Step> {
   const g = app.game!,
     s = g.room,
-    net = g.net,
     a = s.subject!;
+  let net = g.net;
   let route = "";
   a.name = "Guest " + index;
   for (let tries = 0; !route && tries < 720; tries++) {
@@ -266,17 +285,48 @@ function* guest(index: number, players: number): Generator<Step> {
   const solo = s.spawn("stunts:ball", [1, 1, 1]);
   if (index === 1) {
     s.mod.enable("mischief", false);
-    void net.join(a.id, route);
-    for (let k = 0; k < 1100 && !net.problem; k++) yield;
+    app.home();
+    yield* idle(6);
+    yield* shot("home");
+    yield* click(149, 476);
+    const mid = app.ui.width / 2;
     check(
-      net.problem && !net.active && net.mismatch.some((t) => t.includes("mischief")) && s.onscreen,
-      "Failed mod check " + net.problem,
+      app.overlay === "connect" && app.quick.selection?.name === a.name,
+      "Quick Connect missed the solo player",
+    );
+    yield* shot("quick");
+    yield* click(mid, 274);
+    check(app.quick.dialogs.visible, "Cannot change character");
+    yield* shot("quick-characters");
+    yield* press("Escape");
+    check(
+      app.overlay === "connect" && !app.quick.dialogs.visible,
+      "Character cancel left Quick Connect",
+    );
+    yield* click(mid + 108, app.steam.status?.online ? 437 : 470);
+    check(app.quick.dialogs.visible, "Missing LAN prompt");
+    yield* typeText(route);
+    yield* shot("quick-address");
+    yield* press("Enter");
+    for (let k = 0; k < 1100 && !app.quick.problem; k++) yield;
+    check(
+      app.overlay === "connect" &&
+        app.game === g &&
+        !g.net.active &&
+        app.quick.mismatch.some((t) => t.includes("mischief")) &&
+        !s.onscreen,
+      "Failed mod check " + app.quick.problem,
     );
     yield* shot("mismatch");
-    info.mismatch = net.mismatch[0];
+    info.mismatch = app.quick.mismatch[0];
     s.mod.enable("mischief", true);
-  }
-  void net.join(a.id, route);
+    yield* press("Escape");
+    yield* press("KeyJ");
+    yield* click(mid, 307);
+    yield* wait("reconnect", () => app.game !== g);
+    net = app.game!.net;
+    info.quick = true;
+  } else void net.join(a.id, route);
   yield* wait("first sample", () => !!net.client?.live);
   const client = net.client!,
     room = client.replica!,
@@ -404,6 +454,15 @@ function* guest(index: number, players: number): Generator<Step> {
   info.tick = tick;
   net.leave();
   yield* idle(15);
+  if (index === 1) {
+    check(
+      app.page === "home" && app.game === g && app.quick.selection?.name === "Visor guest",
+      "Quick Connect lost the scene or visitor",
+    );
+    check(s.subject === a && a.name === "Guest 1", "Guest edit leaked into solo game");
+    app.resume();
+    yield* idle(4);
+  }
   check(
     !net.active &&
       s.onscreen &&

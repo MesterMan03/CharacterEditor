@@ -24,6 +24,7 @@ export type Routes = {
   send: (s: Source) => void;
   fresh: () => void;
   picker: () => void;
+  connect: () => void;
   back: () => void;
   settings: () => void;
   mods: () => void;
@@ -69,7 +70,7 @@ export function mainMenu(ui: UI, demo: Showcase, r: Routes, hasDraft: boolean) {
     if (hot) w.text(hotkey, x + bw - 20, p + 22, 11, color, true, 1);
     else chevron(w, x + bw - 25, cy, color, 5);
   };
-  let top = r.resume ? 232 : 259;
+  let top = r.resume ? 222 : 252;
   if (r.resume) {
     insert(top, "Continue", "Return to your scene", "loop", r.resume, "Enter");
     top += 74;
@@ -83,7 +84,8 @@ export function mainMenu(ui: UI, demo: Showcase, r: Routes, hasDraft: boolean) {
     "E",
   );
   insert(top + 74, "Playground", "Pose, build and play", "play", r.picker, "P", true);
-  top += 166;
+  insert(top + 148, "Quick Connect", "Steam, LAN or this PC", "multiplayer", r.connect, "J");
+  top += 235;
   for (const [j, [name, key, run]] of (
     [
       ["Settings", "settings", r.settings],
@@ -91,7 +93,7 @@ export function mainMenu(ui: UI, demo: Showcase, r: Routes, hasDraft: boolean) {
       ["Quit", "break", r.quit],
     ] as const
   ).entries()) {
-    const y = top + j * 45;
+    const y = top + j * 43;
     const hot = ui.hit(x, y, bw, 42, run);
     if (hot) w.box(x, y, bw, 42, ink, 9, 0, 0.082);
     icon(w, key, x + 33, y + 21, 19, hot ? accent : mute, 1.7);
@@ -104,13 +106,14 @@ export function mainMenu(ui: UI, demo: Showcase, r: Routes, hasDraft: boolean) {
       demo.service.mod.packs.size +
       " Playground packs",
     x,
-    672,
+    686,
     12,
     "#aaa4bd",
   );
   if (ui.locked) return;
   if (ui.input.edge("KeyE")) r.bench();
   else if (ui.input.edge("KeyP")) r.picker();
+  else if (ui.input.edge("KeyJ")) r.connect();
   else if (ui.input.edge("Enter")) (r.resume ?? r.picker)();
 }
 export function showcaseControls(
@@ -204,9 +207,12 @@ export class Picker {
   opening = false;
   stage = "stunts:studio";
   private ticket = 0;
-  refresh() {
+  cancel() {
     this.ticket++;
     this.opening = false;
+  }
+  refresh() {
+    this.cancel();
     File.list("swatches")
       .then((list) => {
         this.files = list.filter((x) => x.endsWith(".json")).sort();

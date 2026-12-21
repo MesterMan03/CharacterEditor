@@ -14,12 +14,13 @@ import type { EditTicket } from "./authority.ts";
 import { Showcase } from "./showcase.ts";
 import { Picker, mainMenu, showcaseControls, popup, type Routes } from "./menu.ts";
 import { loadScene } from "./load-scene.ts";
+import { QuickConnect } from "./quick-connect.ts";
 import { SteamAccess } from "./steam.ts";
 import { Game } from "./game.ts";
 import type { Source } from "./wardrobe.ts";
 
 type Page = "home" | "editor" | "picker" | "game";
-type Overlay = "settings" | "mods" | "quit" | "replace" | "";
+type Overlay = "settings" | "mods" | "quit" | "replace" | "connect" | "";
 export class StudioApp {
   page: Page = "home";
   overlay: Overlay = "";
@@ -27,10 +28,11 @@ export class StudioApp {
   readonly ui = new UI(paint(), this.i);
   readonly ext = new Extensions();
   readonly steam = new SteamAccess();
-  private reviewInvite = false;
   readonly preferences = new Preferences(this.ext.catalog);
   readonly settings = new Settings(this.preferences);
   readonly picker = new Picker();
+  readonly quick = new QuickConnect(this.preferences, this.picker, this.steam);
+  private visit?: { solo?: Game; player: string };
   readonly assets = new Closet();
   readonly service = { assets: this.assets, prefs: this.preferences, mod: this.ext.catalog };
   bench?: ReturnType<typeof workbench>;
@@ -108,7 +110,6 @@ export class StudioApp {
   }
   home = () => {
     this.command = () => {
-      this.reviewInvite = false;
       this.adding = false;
       if (this.page === "game") this.game?.journal.flush();
       this.move("home");
@@ -281,10 +282,84 @@ export class StudioApp {
     this.game = game;
     this.adding = false;
     this.resume();
-    if (this.reviewInvite && this.steam.invite) game.tools.multiplayer?.();
-    this.reviewInvite = false;
+  }
+  private quickMenu = () => {
+    const game = this.game;
+    if (game?.net.active || game?.room.shared || game?.party.seats.size) {
+      this.resume();
+      game.play.release();
+      if (game.net.client) game.net.client.toggleMenu(true);
+      else game.tools.multiplayer?.();
+      return;
+    }
+    const actor = game?.room.subject;
+    const source = this.demo?.source;
+    const e = this.editor;
+    this.quick.begin([
+      ...(actor
+        ? [
+            {
+              name: actor.name,
+              detail: "Current scene",
+              read: (): Source => ({ name: actor.name, file: actor.asset.costume.recipe }),
+            },
+          ]
+        : []),
+      ...(e?.body && !e.job
+        ? [{ name: e.name, detail: "Current editor project", read: () => this.draft()! }]
+        : []),
+      ...(source ? [{ name: source.name, detail: "On the menu now", read: () => source }] : []),
+    ]);
+    this.open("connect");
+  };
+  // Only the visiting character belongs to this game. Never flush the visitor
+  // into an existing scene, even when the host disconnects mid-edit.
+  private quickJoin = (source: Source, address: string) => {
+    if (this.busy || this.visit) return;
+    this.busy = this.assets.build(
+      source,
+      (asset) => {
+        const solo = this.game;
+        const game = this.newGame();
+        let player: string;
+        try {
+          player = game.add(asset, source.name, this.i).id;
+        } catch (e) {
+          game.destroy();
+          this.demo?.room.cameras.show(true);
+          throw e;
+        }
+        this.visit = { solo, player };
+        this.game = game;
+        this.quick.close();
+        this.resume();
+        void game.net.join(player, address).catch((e) => {
+          if (this.game !== game) return;
+          game.net.problem = e instanceof Error ? e.message : String(e);
+          game.net.leave();
+        });
+      },
+      this.quick.failed,
+    );
+  };
+  private endVisit() {
+    const { visit, game } = this;
+    if (!visit || !game || game.net.active || this.page !== "game" || this.editing) return;
+    const a = game.room.actors.get(visit.player);
+    if (a) this.quick.select({ name: a.name, file: a.asset.costume.recipe }, "Last visit");
+    const { problem, mismatch } = game.net;
+    this.move("home");
+    game.destroy();
+    this.game = visit.solo;
+    this.visit = undefined;
+    if (problem && problem !== "Join cancelled") {
+      this.quickMenu();
+      this.quick.problem = problem;
+      this.quick.mismatch = mismatch;
+    }
   }
   private open(o: Overlay) {
+    if (this.overlay === "connect" && o !== "connect") this.quick.close();
     this.overlay = o;
     this.ui.reset();
     if (this.page === "game" && this.game)
@@ -306,6 +381,7 @@ export class StudioApp {
       send: (s) => this.join(s),
       fresh: () => this.edit(undefined, true),
       picker: () => this.choose(),
+      connect: this.quickMenu,
       back: () => (this.adding ? this.resume() : this.home()),
       settings: () => this.open("settings"),
       mods: () => this.open("mods"),
@@ -321,6 +397,8 @@ export class StudioApp {
   };
   private dialog() {
     const ui = this.ui;
+    if (this.overlay === "connect")
+      this.quick.draw(ui, this.quickJoin, this.close, () => this.open("mods"));
     if (this.overlay === "quit")
       popup(
         ui,
@@ -386,25 +464,7 @@ export class StudioApp {
         const x = ui.width - 356;
         ui.w.box(x, 24, 330, 92, deep, 13, 0, 0.95);
         ui.w.text("Steam invitation", x + 16, 48, 16, ink, true);
-        ui.button(
-          x + 16,
-          67,
-          191,
-          33,
-          this.game ? "Review invitation" : "Choose a character",
-          () => {
-            if (this.game) {
-              this.resume();
-              this.game.play.release();
-              this.game.tools.multiplayer?.();
-            } else {
-              this.reviewInvite = true;
-              this.choose();
-            }
-          },
-          "accent",
-          13,
-        );
+        ui.button(x + 16, 67, 191, 33, "Review invitation", routes.connect, "accent", 13);
         ui.button(x + 213, 67, 102, 33, "Dismiss", () => this.steam.dismiss(), "clear", 13);
       }
     } else {
@@ -453,6 +513,7 @@ export class StudioApp {
     this.steam.tick(i.dt);
     if (this.age > 0 && (this.age -= i.dt) <= 0) this.message = "";
     try {
+      this.endVisit();
       if (this.page !== "game" && this.game && (this.game.room.shared || this.game.net.active))
         this.game.background(i);
       if (this.busy && i.edge("Escape")) {
@@ -478,7 +539,12 @@ export class StudioApp {
         this.close();
         return;
       }
-      if (this.overlay && i.edge("Escape") && !this.settings.capturing) {
+      if (
+        this.overlay &&
+        i.edge("Escape") &&
+        !this.settings.capturing &&
+        !this.quick.dialogs.visible
+      ) {
         this.close();
         return;
       }
