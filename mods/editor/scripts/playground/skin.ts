@@ -1,5 +1,6 @@
 import { maxJoints } from "./rules.ts";
 import { pileLimit } from "./view-mesh.ts";
+import { pileLod } from "./pile-lod.ts";
 import { CastDraws } from "./draw-batch.ts";
 import {
   Graphics as G,
@@ -393,13 +394,7 @@ export function skinInstance(p: Programs, s: Costume) {
       const lod = coatLod(size * quality);
       let n = Math.min(s.maximum, lod.n);
       const steps = Math.min(6, lod.steps);
-      const hairs =
-        s.pile && size > 80
-          ? Math.min(
-              pileLimit,
-              Math.ceil((s.pile.area * (quality * size) ** 2 * 0.43) / 2048) * 2048,
-            )
-          : 0;
+      const hairs = s.pile ? pileLod(span, quality, s.pile.area, pileLimit) : 0;
       const body = firstPerson === undefined && span > 0;
       const part = firstPerson && s.sections.mesh[firstPerson] ? firstPerson : "";
       // Filtered first-person orders can reference the last anchor even
@@ -420,7 +415,7 @@ export function skinInstance(p: Programs, s: Costume) {
         feedKey = feed;
       }
       if (!body && !reflected && !firstPerson) return;
-      const nextSettings = [size, quality, closeCoat, n].join();
+      const nextSettings = [size, quality, closeCoat, n, hairs].join();
       if (settings !== nextSettings) {
         settings = nextSettings;
         u[3] = Math.max(1, size);
@@ -438,7 +433,7 @@ export function skinInstance(p: Programs, s: Costume) {
         frame.write(u);
         scale.write(
           new Float32Array([
-            Math.max(1, size),
+            Math.max(18, Math.round(span)),
             d.scale * 1000,
             d.density,
             0,
