@@ -1,0 +1,498 @@
+import {
+  Engine,
+  Message,
+  Mods,
+  type AnimationClip,
+  type Point3,
+  type Rotation4,
+  type JsonValue,
+} from "@whatever-engine/api";
+
+// Public Playground protocol. The SDK runs in the importing VM. Publish plain
+// definitions and keep code (including closures and custom state) in the mod.
+// All lengths are metres, angles degrees, local forward +Z, time seconds.
+export type Id = string;
+export type Named = { id: string; name: string; description?: string };
+export type Primitive = "box" | "ball" | "cylinder" | "ramp" | "capsule" | "ring";
+export type Part = {
+  shape: Primitive;
+  size: Point3;
+  color: string;
+  position?: Point3;
+  angles?: Point3;
+  /** Omit the bounding primitive from rendering for multipart designs. */
+  boundsOnly?: boolean;
+};
+export type Prop = Named &
+  Part & {
+    category?: string;
+    parts?: Part[];
+    mass?: number;
+    bounce?: number;
+    friction?: number;
+    fixed?: boolean;
+    device?:
+      | "mirror"
+      | "lamp"
+      | "thruster"
+      | "pad"
+      | "plate"
+      | "fan"
+      | "magnet"
+      | "conveyor"
+      | "motor"
+      | "balloon";
+    power?: number;
+  };
+/** Per-instance overrides. A plan uses the same dimensions, physics and finish
+ * settings as the Build inspector. */
+export type PropOptions = {
+  fixed?: boolean;
+  on?: boolean;
+  size?: Point3;
+  mass?: number;
+  friction?: number;
+  bounce?: number;
+  power?: number;
+  radius?: number;
+  color?: string;
+  shine?: number;
+  gravity?: number;
+  collide?: boolean;
+};
+export type Placement = { prop: Id; at: Point3; angles?: Point3; fixed?: boolean };
+/** Host-resolved hitscan. The local origin of parts is the hand grip. +Z
+ * points out of the muzzle. Each trigger discharge counts at most once
+ * per limb, including a fan of pellets and reflected rays. */
+export type Weapon = Named & {
+  color: string;
+  parts: Part[];
+  muzzle: Point3;
+  interval: number;
+  magazine: number;
+  reload: number;
+  impulse: number;
+  /** Number of hits on an individual limb to make it go limp. */
+  hits: number;
+  seconds: number;
+  automatic?: boolean;
+  pellets?: number;
+  spread?: number;
+  bounces?: number;
+  range?: number;
+  recoil?: number;
+  zoom?: number;
+  /** Directional force is signed. A negative value pulls props inward. */
+  lift?: number;
+  support?: Point3;
+};
+export type Stage = Named & {
+  ground: string;
+  tile: string;
+  sky: string;
+  horizon: string;
+  sun?: Point3;
+  brightness?: number;
+  size?: number;
+  objects?: Placement[];
+};
+export type Clip = Named &
+  Omit<AnimationClip, "sample"> & {
+    mask?: string[];
+    /** Interpret joint keys as rest-space deltas so they adapt to any fitted body. */
+    relative?: boolean;
+  };
+export type BodyRegion = "all" | "upper" | "arms" | "legs" | "tail" | "head" | "left" | "right";
+// An attachment is relative to the named fitted joint. Fraction selects a
+// position along one link, offset is expressed in its local rest axes.
+export type Attachment = { joint: string; fraction?: number; offset?: Point3 };
+/** Target is in world space unless follow names an object. In that case
+ * at is local to the object or socket. Pole and rotation are world-space. */
+export type IKPin = {
+  anchor: Attachment;
+  at: Point3;
+  rotation?: Rotation4;
+  axes?: [boolean, boolean, boolean];
+  pole?: Point3;
+  weight: number;
+  follow?: Id;
+  socket?: string;
+};
+export type Lock = {
+  carrier: Attachment;
+  rider: Attachment;
+  axes?: [boolean, boolean, boolean];
+  rotation?: Point3;
+  rotationAxes?: [boolean, boolean, boolean];
+  position?: Point3;
+  strength?: number;
+  influence?: number;
+  damping?: number;
+  slack?: number;
+  breakForce?: number;
+  priority?: number;
+  carrierPole?: Point3;
+  riderPole?: Point3;
+};
+export type Mount = {
+  offset: Point3;
+  angles?: Point3;
+  locks: Lock[];
+  /** Optional custom pivots. The default joins the fitted root frames. */
+  carrierRoot?: Attachment;
+  riderRoot?: Attachment;
+  /** Inherit the carrier pivot's rotation, including its animated twist. */
+  followRotation?: boolean;
+  // Relative to fitted height of the carrier if set. Free pairs walk independently.
+  relative?: boolean;
+  free?: boolean;
+  carrierPose?: Record<string, Point3>;
+  riderPose?: Record<string, Point3>;
+};
+export type MountPreset = Named & Mount;
+export type Scenario = Named & {
+  stage?: Id;
+  action: "dance" | "turn" | "fall" | "wave" | "jump" | "orbit" | "kick" | "parade" | "float";
+  animation?: Id;
+  duration?: number;
+  props?: Placement[];
+};
+export type Field =
+  | { key: string; name: string; min: number; max: number; step?: number; value: number }
+  | { key: string; name: string; value: boolean }
+  | { key: string; name: string; options: string[]; value: string };
+export type Settings = Record<string, string | number | boolean>;
+export type Tool = Named & {
+  category?: string;
+  hint?: string;
+  settings?: Field[];
+  target?: "any" | "actor" | "prop" | "surface" | "self";
+  // A persistent tool can request drag events while the button is down.
+  continuous?: boolean;
+};
+export type ConstraintKind =
+  "weld" | "rope" | "spring" | "hinge" | "slider" | "ball" | "winch" | "motor" | "nocollide";
+export type JointSettings = {
+  kind: ConstraintKind;
+  a: Id;
+  b: Id;
+  localA?: Point3;
+  localB?: Point3;
+  length?: number;
+  stiffness?: number;
+  damping?: number;
+  speed?: number;
+  force?: number;
+  breakForce?: number;
+  axis?: Point3;
+  contacts?: boolean;
+};
+export type Motion =
+  | "idle"
+  | "wave"
+  | "dance"
+  | "walk"
+  | "run"
+  | "crouch"
+  | "sit"
+  | "jump"
+  | "punch"
+  | "kick"
+  | "float"
+  | "bow"
+  | "cheer"
+  | "fall"
+  | "point"
+  | "rest";
+export type SignalAction =
+  "activate" | "ragdoll" | "recover" | "release" | "jump" | "dance" | "blast" | "launch" | "camera";
+export type Wire = {
+  source: Id;
+  target: Id;
+  action: SignalAction;
+  delay?: number;
+  threshold?: number;
+  event?: "press" | "touch" | "impact" | "timer";
+};
+export type CircuitGate = "every" | "once" | "alternate" | "powered" | "off";
+export type ForceField = {
+  attach: Id;
+  mode: "lift" | "wind" | "vortex" | "float" | "attract" | "repel";
+  radius: number;
+  strength: number;
+  axis?: Point3;
+  enabled?: boolean;
+  falloff?: boolean;
+};
+/** Part IDs are unique inside the plan. Links, signals and fields can
+ * only address these parts. Each stamp assigns fresh session IDs. */
+export type Plan = {
+  parts: Array<{
+    id: Id;
+    prop: Id;
+    at: Point3;
+    name?: string;
+    angles?: Point3;
+    behavior?: Id;
+    options?: PropOptions;
+  }>;
+  joints?: Array<JointSettings & { enabled?: boolean }>;
+  signals?: Array<
+    Wire & { gate?: CircuitGate; interval?: number; cooldown?: number; enabled?: boolean }
+  >;
+  fields?: ForceField[];
+};
+export type Blueprint = Named & Plan;
+// These are intentions sent to the session owner. IDs are stable scene IDs,
+// never engine entity handles or player-supplied array positions.
+export type Command =
+  | { op: "equip"; shooter?: Id; weapon?: Id }
+  | { op: "reload"; shooter?: Id }
+  | { op: "fire"; shooter?: Id; origin: Point3; direction: Point3; aim?: boolean }
+  | { op: "limb"; id: Id; joint: string; seconds: number; vector?: Point3; at?: Point3 }
+  | {
+      op: "spawn";
+      prop: Id;
+      at: Point3;
+      angles?: Point3;
+      fixed?: boolean;
+      velocity?: Point3;
+      options?: PropOptions;
+      behavior?: Id;
+    }
+  | { op: "build"; plan: Id | Plan; at: Point3; yaw?: number; tag?: Id }
+  | { op: "clone" | "remove" | "recover" | "activate" | "ragdoll"; id: Id }
+  | { op: "unmount"; id: Id; pair?: Id }
+  | { op: "freeze"; id: Id; enabled: boolean }
+  /** Absolute prop dimensions in metres. Optional centre lets a tool preserve the base. */
+  | { op: "resize"; id: Id; size: Point3; at?: Point3 }
+  | { op: "move"; id: Id; at: Point3; angles?: Point3 }
+  | { op: "impulse"; id: Id; vector: Point3; at?: Point3; joint?: string }
+  | {
+      op: "animate";
+      id: Id;
+      clip: Id;
+      speed?: number;
+      loop?: boolean;
+      layer?: boolean;
+      weight?: number;
+      region?: BodyRegion;
+      fade?: number;
+      time?: number;
+      playing?: boolean;
+    }
+  | { op: "pose"; id: Id; rotations: Record<string, Point3>; weight?: number }
+  /** Omit index to append a pin. Omit pin to remove the indexed pin. */
+  | { op: "pin"; id: Id; index?: number; pin?: IKPin }
+  | { op: "direct"; id: Id; mode: "look" | "follow" | "walk" | "stop"; target?: Id; at?: Point3 }
+  | {
+      op: "mount";
+      carrier: Id;
+      rider: Id;
+      preset: Id | Mount;
+      /** Edits compare both the pair ID and the revision that was previewed. */
+      replace?: { pair: Id; revision: number };
+    }
+  | { op: "link"; joint: JointSettings }
+  | { op: "wire"; wire: Wire }
+  | { op: "blast"; at: Point3; power: number; radius: number }
+  | { op: "gravity"; vector: Point3 }
+  | { op: "clock"; speed: number }
+  | { op: "say"; text: string }
+  | { op: "camera"; at: Point3; yaw: number; pitch: number; fov?: number }
+  | { op: "count"; key: string; by: number }
+  | { op: "set"; key: string; value: JsonValue };
+export type Subject = {
+  id: Id;
+  name: string;
+  kind: "actor" | "prop";
+  at: Point3;
+  rotation: Rotation4;
+  owner: Id;
+  velocity: Point3;
+  mass: number;
+  fixed: boolean;
+  powered?: boolean;
+  size?: Point3;
+  behavior?: Id;
+  revision?: number;
+  type: Id;
+  state: string;
+  disabled?: { limb: string; remaining: number }[];
+  weapon?: Id;
+  controller?: Id;
+  pins?: number;
+};
+export type View = {
+  session: Id;
+  tick: number;
+  seconds: number;
+  player: Id;
+  objects: Subject[];
+  mounts?: { id: Id; carrier: Id; rider: Id; revision: number; preset: Id; broken: number[] }[];
+  possessed?: Id;
+  selected?: Id;
+};
+export type InputHit = {
+  at: Point3;
+  normal: Point3;
+  direction: Point3;
+  id?: Id;
+  joint?: string;
+  anchor?: Attachment;
+};
+export type Event =
+  | { kind: "built"; plan?: Id; tag?: Id; provider?: Id; parts: Record<string, Id> }
+  | { kind: "marker"; id: Id; clip: string; layer: boolean; name: string; time: number }
+  | { kind: "shot"; weapon: Id; shooter?: Id; origin: Point3; direction: Point3; hits: InputHit[] }
+  | { kind: "reload"; weapon: Id; shooter?: Id }
+  | { kind: "limb"; id: Id; limb: string; remaining: number }
+  | { kind: "appearance"; id: Id; revision: number }
+  | { kind: "use" | "drag" | "release"; tool: Id; settings: Settings; hit: InputHit }
+  | { kind: "think"; behavior: Id; settings: Settings; id: Id }
+  | { kind: "spawn" | "remove" | "recover" | "ragdoll" | "activate" | "unmount"; id: Id }
+  | { kind: "mount"; carrier: Id; rider: Id; pair?: Id; revision?: number }
+  | { kind: "impact"; a: Id; b: Id; force: number }
+  | { kind: "start" | "stop" | "tick" }
+  | { kind: "camera"; name: string };
+export type Behavior = Named & { interval?: number; settings?: Field[] };
+/** A small readout of one of this mod's scene state keys. Missing, null
+ * and non-scalar values are hidden. A number and max also draw a progress bar. */
+export type Readout = Named & { key: string; color?: string; max?: number; unit?: string };
+export type Pack = {
+  readouts?: Readout[];
+  tools?: Tool[];
+  weapons?: Weapon[];
+  props?: Prop[];
+  blueprints?: Blueprint[];
+  stages?: Stage[];
+  animations?: Clip[];
+  mounts?: MountPreset[];
+  scenarios?: Scenario[];
+  behaviors?: Behavior[];
+  settings?: Field[];
+  events?: Event["kind"][];
+};
+export type Context = {
+  event: Event;
+  view: View;
+  settings: Settings;
+  state: Record<string, JsonValue>;
+  // One dispatch is one event response and one undo group for construction.
+  dispatch: (...commands: Command[]) => void;
+};
+type Listener = (context: Context) => void;
+const protocol = "playground:1";
+const host = "editor";
+const subscribers = new Set<string>();
+const listeners = new Set<Listener>();
+let local: Pack = {};
+function notify(id: string, kind: string, data: unknown) {
+  Message.notify(id, { topic: protocol, kind, data: JSON.stringify(data) });
+}
+function publish(id: string) {
+  notify(id, "pack", local);
+}
+function envelope(message: JsonValue) {
+  if (
+    !message ||
+    typeof message !== "object" ||
+    Array.isArray(message) ||
+    message.topic !== protocol ||
+    typeof message.data !== "string"
+  )
+    return;
+  return { kind: message.kind, data: message.data };
+}
+// Top-level subscriptions capture early requests even if the publisher
+// registers later during init. Forward only events addressed by the host.
+Message.onNotification(({ message, sourceModId }) => {
+  if (sourceModId !== host) return;
+  const m = envelope(message);
+  if (!m) return;
+  if (m.kind === "subscribe") {
+    subscribers.add(host);
+    publish(host);
+    return;
+  }
+  if (m.kind === "unsubscribe") {
+    subscribers.delete(host);
+    return;
+  }
+  if (m.kind !== "event" || !subscribers.has(host)) return;
+  const context = JSON.parse(m.data) as Omit<Context, "dispatch">;
+  const { session, tick } = context.view;
+  const dispatch = (...commands: Command[]) =>
+    notify(host, "commands", { session, tick, commands });
+  for (const fn of listeners) {
+    try {
+      fn({ ...context, dispatch });
+    } catch (e) {
+      Engine.log("warn", "Playground extension failed: " + String(e));
+    }
+  }
+});
+/** Replace this provider's entire pack. Local IDs are qualified by the receiver. */
+export function registerPack(pack: Pack) {
+  local = JSON.parse(JSON.stringify(pack));
+  for (const id of subscribers) publish(id);
+}
+export function onPlayground(fn: Listener) {
+  listeners.add(fn);
+  return () => listeners.delete(fn);
+}
+export function registerTool(tool: Tool, use: Listener) {
+  const next = (local.tools ?? []).filter((t) => t.id !== tool.id);
+  registerPack({ ...local, tools: [...next, tool] });
+  return onPlayground((ctx) => {
+    const e = ctx.event;
+    if ((e.kind === "use" || e.kind === "drag" || e.kind === "release") && e.tool === tool.id)
+      use(ctx);
+  });
+}
+/** Register a behavior with its own handler without replacing existing tools. */
+export function registerBehavior(behavior: Behavior, think: Listener) {
+  const next = (local.behaviors ?? []).filter((t) => t.id !== behavior.id);
+  registerPack({ ...local, behaviors: [...next, behavior] });
+  return onPlayground((ctx) => {
+    const e = ctx.event;
+    if (e.kind === "think" && e.behavior === behavior.id) think(ctx);
+  });
+}
+export type Response = { session: Id; tick: number; commands: Command[] };
+/** Host entry. Each VM receives only the data the host sends to that VM. */
+export function playgroundHost(
+  receive: (provider: string, pack: Pack) => void,
+  commands: (provider: string, response: Response) => void,
+) {
+  const providers = Mods.all()
+    .filter(
+      (m) =>
+        Object.hasOwn(m.dependencies, "playground") &&
+        m.id !== host &&
+        (m.script?.client || m.script?.entry),
+    )
+    .map((m) => m.id);
+  const close = Message.onNotification(({ message, sourceModId: id }) => {
+    if (!providers.includes(id)) return;
+    try {
+      const m = envelope(message);
+      if (!m) return;
+      if (m.kind === "pack") receive(id, JSON.parse(m.data));
+      if (m.kind === "commands") commands(id, JSON.parse(m.data));
+    } catch (e) {
+      Engine.log("warn", "Playground ignored " + id + " message: " + String(e));
+    }
+  });
+  for (const id of providers) notify(id, "subscribe", null);
+  return {
+    providers,
+    send(id: string, context: Omit<Context, "dispatch">) {
+      if (providers.includes(id)) notify(id, "event", context);
+    },
+    close() {
+      close();
+      for (const id of providers) notify(id, "unsubscribe", null);
+    },
+  };
+}
