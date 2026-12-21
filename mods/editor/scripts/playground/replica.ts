@@ -36,7 +36,12 @@ export class Replica {
     return this.data?.frames[0];
   }
   get remaining() {
-    return (this.roster?.actors.length ?? 0) - this.room.actors.size;
+    return (
+      this.roster?.actors.filter((a) => {
+        const actor = this.room.actors.get(a.id);
+        return !actor || actor.asset !== this.models.get(a.model);
+      }).length ?? 0
+    );
   }
   get progress() {
     return this.modelJobs?.job.label;
@@ -51,8 +56,11 @@ export class Replica {
     s.env.lighting = r.lighting;
     for (const a of s.actors.values()) {
       const n = r.actors.find((x) => x.id === a.id);
-      if (!n || this.models.get(n.model) !== a.asset) s.forget(a.id);
-      else a.name = n.name;
+      if (!n) s.forget(a.id);
+      // A replacement may take many guest frames to bake. Keep rendering
+      // the previous rig until the new asset is actually ready. Retargeting
+      // ignores joints that aren't in both rigs.
+      else if (this.models.get(n.model) === a.asset) a.name = n.name;
     }
     for (const id of this.props.keys())
       if (!selected.has(id)) {
@@ -85,7 +93,10 @@ export class Replica {
   private create() {
     for (const a of this.roster?.actors ?? []) {
       const model = this.models.get(a.model);
-      if (!model || this.room.actors.has(a.id)) continue;
+      if (!model) continue;
+      const old = this.room.actors.get(a.id);
+      if (old?.asset === model) continue;
+      if (old) this.room.forget(a.id);
       const o = this.room.actor(model, undefined, a.id);
       o.name = a.name;
     }

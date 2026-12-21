@@ -105,6 +105,10 @@ function* host(players: number): Generator<Step> {
     one.play.actor !== actor && one.play.actor!.name === "Visor guest" && g.play.active,
     "Seat lost on edit",
   );
+  // Spectators draw their second blaster only after the new rig is on screen.
+  yield* wait("other players saw new rig", () =>
+    guests.every((t) => t === one || !!s.weapons.get(t.play.actor!.id)),
+  );
   info.edits = s.authority.edits.length;
   yield* shot("host-rebake");
   const preset = [...s.mod.shelf.mounts.keys()][0];
@@ -169,9 +173,15 @@ function* guest(index: number, players: number): Generator<Step> {
   yield* shot("guest-fps");
   if (index > 1) {
     for (let k = 0; k < 15; k++) yield { keys: new Set(["KeyD"]), mouse: mouse(4) };
-    yield* wait("other change", () =>
-      [...world.actors.values()].some((t) => t.name === "Visor guest"),
-    );
+    const visitor = [...world.actors.values()].find((t) => t.name === "Guest 1")!;
+    check(visitor, "Missing visitor");
+    yield* wait("other change", () => {
+      const current = world.actors.get(visitor.id);
+      check(current?.preview, "Character disappeared during rebake");
+      return current !== visitor && current.name === "Visor guest" && room.remaining === 0;
+    });
+    yield* shot("remote-change");
+    yield* press("Digit2");
     yield* wait("first guest left", () => world.actors.size < players);
   } else {
     for (let k = 0; k < 23; k++) yield { keys: new Set(["KeyW"]), mouse: mouse(4) };
