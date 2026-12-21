@@ -113,8 +113,10 @@ registerBehavior(
   {
     id: "fetch",
     name: "Fetch a friend",
+    target: "dynamic",
     interval: 0.18,
-    description: "A prop bounces after the closest character, slowing down before it reaches them.",
+    description:
+      "Attach to a loose prop, like a ball. Walk within 18 m and it hops after the nearest character. It slows down about a metre away. Increase Speed to make it chase faster.",
     settings: [{ key: "speed", name: "Speed", value: 2.9, min: 0.5, max: 9, step: 0.1 }],
   },
   ({ view, event, dispatch }) => {

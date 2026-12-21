@@ -1,7 +1,8 @@
+import { behaviorList } from "./behaviors.ts";
 import type { Toolbox } from "./toolbox.ts";
 import { cyan, honey, fmt, type List, short, accent } from "./ui.ts";
 import type { Actor, Director } from "./actor.ts";
-import { rename, field, subject, rowItem } from "./widgets.ts";
+import { rename, subject, rowItem } from "./widgets.ts";
 import { title } from "./motion.ts";
 import { check } from "./rules.ts";
 export function castTools(b: Toolbox) {
@@ -102,21 +103,7 @@ export function castTools(b: Toolbox) {
           }),
       ],
     ]);
-    const mods = s.mod.shelf.behaviors;
-    if (mods.size) {
-      l.rule();
-      l.header("Mod behavior");
-      field(l, "Script", mods.get(a.behavior ?? "")?.name ?? "Off", () =>
-        b.dialogs.choose("Behavior", [
-          { label: "Off", run: () => s.edit("clear behavior", () => (a.behavior = undefined)) },
-          ...[...mods.values()].map((m) => ({
-            label: m.name,
-            detail: m.description ?? m.provider,
-            run: () => s.edit("behavior", () => (a.behavior = m.ref)),
-          })),
-        ]),
-      );
-    }
+    behaviorList(s, l, a);
   }
   b.install({
     page: "Cast",

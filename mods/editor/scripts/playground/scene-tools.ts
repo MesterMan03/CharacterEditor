@@ -1,3 +1,4 @@
+import { behaviorList } from "./behaviors.ts";
 import { hotkeys, rowLetters } from "./hotbar.ts";
 import { nameFor } from "./keymap.ts";
 import type { Toolbox } from "./toolbox.ts";
@@ -335,33 +336,7 @@ export function sceneTools(b: Toolbox) {
           l.rule();
         }
       }
-      if (mod.shelf.behaviors.size) {
-        const o = s.selection;
-        l.header("Behaviors");
-        if (!o) l.note("Select a character or prop to attach a behavior.");
-        else {
-          l.note("Selected  ·  " + o.name);
-          l.button(
-            "Off",
-            () => s.edit("disable behavior", () => (o.behavior = undefined)),
-            o.behavior ? "" : "on",
-          );
-          for (const d of mod.shelf.behaviors.values()) {
-            rowItem(
-              l,
-              d.name,
-              d.provider,
-              () => s.edit("set behavior", () => (o.behavior = d.ref)),
-              "bolt",
-              o.behavior === d.ref,
-            );
-            if (o.behavior === d.ref) {
-              if (d.description) l.note(d.description);
-              l.fields(d.settings, mod.values[d.ref], () => s.prefs.changed());
-            }
-          }
-        }
-      }
+      behaviorList(s, l, s.selection);
       l.rule();
       l.header("Quick tools", "Shift-click a slot");
       l.select(

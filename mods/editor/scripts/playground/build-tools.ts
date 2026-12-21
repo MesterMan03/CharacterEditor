@@ -1,3 +1,4 @@
+import { behaviorList } from "./behaviors.ts";
 import { ScaleTool } from "./scale-tool.ts";
 import { preparePlan, exportPlan } from "./blueprint.ts";
 import type { Blueprint } from "@mods/playground";
@@ -489,6 +490,7 @@ export function buildTools(b: Toolbox) {
       }),
     );
     l.toggle("Visible", o.visible, (v) => change("visibility", () => (o.visible = v)));
+    behaviorList(s, l, o);
   }
   function finish(l: List) {
     b.grid(l, ["paint", "pick", "select"]);

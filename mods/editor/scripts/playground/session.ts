@@ -1,3 +1,4 @@
+import { matchesBehavior } from "./behaviors.ts";
 import { tickDamage, support } from "./stagger.ts";
 import { preparePlan } from "./blueprint.ts";
 import { stamp } from "./assembly.ts";
@@ -575,7 +576,7 @@ export class Session extends Room implements Receiver {
       for (const o of this.objects.values()) {
         if (o.behavior && this.seconds >= o.nextThink) {
           const behavior = this.mod.shelf.behaviors.get(o.behavior);
-          if (behavior) {
+          if (behavior && matchesBehavior(behavior, o)) {
             this.extensions.think(behavior, o.id);
             o.nextThink = this.seconds + (behavior.interval ?? 0.23);
           }

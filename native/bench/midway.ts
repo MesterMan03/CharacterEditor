@@ -1,3 +1,5 @@
+import { matchesBehavior } from "../../mods/editor/scripts/playground/behaviors.ts";
+import { wrapText, measure } from "../../mods/editor/scripts/playground/ui.ts";
 import { app, info, run, type Step, idle, shot, press, type as typeText } from "./driver.ts";
 import { check } from "../../mods/editor/scripts/playground/rules.ts";
 import { captureAssembly, stamp } from "../../mods/editor/scripts/playground/assembly.ts";
@@ -112,6 +114,25 @@ run("midway", function* (): Generator<Step> {
   const file = packScene(s);
   const read = readScene(JSON.stringify(file), s.mod);
   check(read.scene.props.length === n, "Plans did not persist");
+  const script = mod.shelf.behaviors.get("midway:fetch")!;
+  check(
+    !matchesBehavior(script, actor) && matchesBehavior(script, buddy),
+    "Incorrect behavior targets",
+  );
+  buddy.freeze(true);
+  check(!matchesBehavior(script, buddy), "Frozen props should suspend Fetch");
+  buddy.freeze(false);
+  const wrapped = wrapText(script.description!, 189, 12);
+  check(
+    wrapped.join(" ") === script.description && wrapped.every((row) => measure(row, 12) < 190),
+    "Clipped instructions",
+  );
+  s.choose(buddy.id);
+  b.sidebar = true;
+  b.open("Mods");
+  yield* idle(2);
+  app.ui.scroll(b.scroll(app.ui), 360);
+  yield* shot("behaviors");
   info.parts = s.props.size;
   info.ok = true;
 });

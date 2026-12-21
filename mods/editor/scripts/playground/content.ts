@@ -168,7 +168,8 @@ function validate(provider: string, p: Pack) {
         item &&
           localKey(item.id) &&
           named(item.name) &&
-          (!item.description || named(item.description)) &&
+          (item.description === undefined ||
+            (typeof item.description === "string" && item.description.length <= 512)) &&
           !used.has(item.id),
         "Invalid or duplicate " + section + " ID",
       );
