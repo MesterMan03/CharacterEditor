@@ -6,6 +6,11 @@ $root=(Resolve-Path -LiteralPath $Build).Path
 $launcher=Join-Path $root 'Character Editor.exe'
 $meta=Get-Content -LiteralPath (Join-Path $root 'build.json') -Raw | ConvertFrom-Json
 if ($meta.engine_version -ne '0.18.0' -or !$meta.mods.blasters -or !$meta.mods.playground) {throw 'Build manifest is incomplete'}
+if ($meta.build_number -ge 15) {
+  foreach ($id in 'disco','dodge','popcorn','stunts','modelbox') {
+    if (!$meta.mods.$id) { throw "Missing Playground pack $id" }
+  }
+}
 $appId=Join-Path $root 'steam_appid.txt'
 $isSteam=Test-Path -LiteralPath $appId
 if ($isSteam) {
