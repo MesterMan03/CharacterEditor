@@ -114,6 +114,37 @@ run("resizing", function* (): Generator<Step> {
   const len = Math.hypot(ex - u, ey - v),
     dx = (ex - u) / len,
     dy = (ey - v) / len;
+  act("rotate");
+  const ring = (deg: number) => {
+    const a = (deg * Math.PI) / 180;
+    return at(
+      P.plus(
+        centre,
+        P.rotate(
+          [0, 0, Math.sin((19 * Math.PI) / 180), Math.cos((19 * Math.PI) / 180)],
+          [Math.cos(a), Math.sin(a), 0],
+        ),
+        73 / c.project(centre)!.span,
+      ),
+    );
+  };
+  yield p(...ring(43));
+  yield* shot("rings");
+  const prior = j.undoCount;
+  yield p(...ring(43), true, true);
+  for (let n = 1; n <= 88; n++)
+    yield { ...p(...ring(43 + n * 5), true), keys: new Set(["ControlLeft"]) };
+  yield p(...ring(483), false, false, true);
+  yield;
+  const expected = P.rotate(P.euler(0, 0, 113), [1, 0, 0]);
+  const actual = P.rotate(get().rotation, [1, 0, 0]);
+  check(
+    distance(actual, expected) < 0.01 && j.undoCount === prior + 1,
+    "Snapped ring turn " + actual + " undo " + j.undoCount,
+  );
+  info.rotated = actual;
+  yield* undo();
+  check(distance(P.rotate(get().rotation, [1, 0, 0]), dir) < 0.001, "Ring undo");
   act("move");
   yield* shot("localmove");
   yield* drag(u + dx * 53, v + dy * 53, dx * 42, dy * 42, 35);

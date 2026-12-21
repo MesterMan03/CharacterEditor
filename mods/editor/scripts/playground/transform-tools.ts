@@ -1,3 +1,4 @@
+import { rings, ringAt, paintRings, startTurn } from "./rotation-rings.ts";
 import type { Toolbox, Cursor } from "./toolbox.ts";
 import type { Object3D } from "./room.ts";
 import {
@@ -34,6 +35,9 @@ type Drag = {
   origin: JointPose;
   normal: Point3;
   rotating: boolean;
+  turn?: ReturnType<typeof startTurn>;
+  degrees?: number;
+  arcEnd?: Point3;
   moved?: boolean;
 };
 function unit(k: number) {
@@ -48,7 +52,12 @@ export class Transforms {
     const cancel = () => (this.drag = undefined);
     for (const [id, name, icon, hint] of [
       ["move", "Move", "move", "Drag a body or axis · Shift moves vertically · Ctrl snaps"],
-      ["rotate", "Rotate", "rotate", "Drag to turn · Choose X, Y or Z · Ctrl snaps"],
+      [
+        "rotate",
+        "Rotate",
+        "rotate",
+        "Drag a ring to turn · Ctrl snaps · Drag the centre for the selected axis",
+      ],
     ] as const)
       b.add({
         page: "Build",
@@ -122,7 +131,13 @@ export class Transforms {
       return;
     }
     if (i.pressed) {
-      let axis = s.selection ? this.axisAt(this.basis(s.selection), x, y) : -1;
+      const baseline = s.selection ? this.basis(s.selection) : undefined;
+      const center = baseline && s.cameras.project(baseline.position);
+      const handle =
+        rotating && baseline && center && Math.hypot(center.x - x, center.y - y) >= 8
+          ? ringAt(rings(s.cameras, baseline, this.size(baseline)), p)
+          : undefined;
+      let axis = rotating ? (handle?.axis ?? -1) : baseline ? this.axisAt(baseline, x, y) : -1;
       if (axis < 0) {
         if (!hit.object) {
           s.choose();
@@ -150,7 +165,18 @@ export class Transforms {
             : s.cameras.direction
           : P.unit(P.plus(ray.direction, v, -P.dot(ray.direction, v)), up);
       const initial = rayPlane(ray, origin.position, normal) ?? origin.position;
-      this.drag = { origin, initial, axis, normal, v, x, y, rows: this.records(), rotating };
+      this.drag = {
+        origin,
+        initial,
+        axis,
+        normal,
+        v,
+        x,
+        y,
+        rows: this.records(),
+        rotating,
+        turn: handle && startTurn(origin, this.size(origin), handle, s.cameras, ray),
+      };
     }
     const d = this.drag;
     if (!d || (!d.moved && Math.hypot(x - d.x, y - d.y) < 3)) return;
@@ -158,9 +184,15 @@ export class Transforms {
     const snap = this.snap !== i.ctrl,
       pref = s.prefs.values;
     if (rotating) {
-      const degrees = quantize((x - d.x + (d.y - y) * 0.25) * 0.63, snap ? pref.snapAngle : 0);
+      const degrees = quantize(
+        d.turn ? d.turn.measure(ray, x - d.x, y - d.y) : (x - d.x + (d.y - y) * 0.25) * 0.63,
+        snap ? pref.snapAngle : 0,
+      );
+      if (d.degrees === degrees) return;
+      d.degrees = degrees;
       const t = P.euler(...P.scale(unit(d.axis), degrees));
       const q = P.combine(P.combine(d.origin.rotation, t), P.inverse(d.origin.rotation));
+      if (d.turn) d.arcEnd = P.rotate(q, d.turn.start);
       this.transform(d.rows, d.origin.position, zero(), q);
     } else {
       const point = rayPlane(ray, d.origin.position, d.normal);
@@ -179,15 +211,32 @@ export class Transforms {
     if (!o) return;
     const tr = this.basis(o);
     const p = this.b.cursor;
-    g.axis(tr, this.size(tr), this.drag?.axis ?? (p ? this.axisAt(tr, p.x, p.y) : -1));
+    if (this.b.tool === "rotate") {
+      const arcs = rings(s.cameras, tr, this.size(tr));
+      const d = this.drag,
+        center = g.at(tr.position);
+      const h =
+        !d && p && center && Math.hypot(p.x - center.x, p.y - center.y) >= 8
+          ? ringAt(arcs, p)
+          : undefined;
+      paintRings(g, arcs, d?.axis ?? h?.axis ?? -1);
+      const pivot = tr.position;
+      if (d?.turn && d.arcEnd) {
+        const end = P.plus(pivot, d.arcEnd, d.turn.radius);
+        g.line(pivot, P.plus(pivot, d.turn.start, d.turn.radius), cyan, 1.6, 0.64);
+        g.line(pivot, end, cyan, 2.4);
+        g.dot(end, cyan, 4);
+      }
+      g.dot(pivot, cyan, 3);
+    } else g.axis(tr, this.size(tr), this.drag?.axis ?? (p ? this.axisAt(tr, p.x, p.y) : -1));
     if (this.drag)
       g.label(
         tr.position,
         this.drag.rotating
-          ? axes[this.drag.axis] + "  " + fmt(angles(o.rotation)[this.drag.axis], 1) + "°"
+          ? axes[this.drag.axis] + "  " + fmt(this.drag.degrees ?? 0, 1) + "°"
           : o.position.map((n) => fmt(n)).join("   ") + " m",
         cyan,
-        21,
+        this.drag.rotating ? -98 : 21,
       );
   }
   draw(l: List, o: Object3D) {
