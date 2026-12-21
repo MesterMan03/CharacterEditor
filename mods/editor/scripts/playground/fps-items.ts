@@ -235,6 +235,7 @@ export class Belt {
   options = buildDefaults();
   allow = true;
   private stamp = -1;
+  private saved?: string[];
   private pending = false;
   private cooldown = 0;
   constructor(
@@ -246,11 +247,16 @@ export class Belt {
   }
   refresh(allow = true) {
     const mod = this.prefs.mods;
-    if (this.stamp === mod.revision && allow === this.allow) return;
+    if (
+      this.stamp === mod.revision &&
+      allow === this.allow &&
+      this.prefs.belts[this.player] === this.saved
+    )
+      return;
     this.stamp = mod.revision;
     this.allow = allow;
     this.items = catalog(mod, this.guest, allow);
-    const saved = this.prefs.belts[this.player];
+    const saved = (this.saved = this.prefs.belts[this.player]);
     this.slots = saved?.length === 9 ? saved.slice() : initialBar(catalog(mod, false, true));
     if (this.selected && !this.current) this.select(0);
   }
@@ -291,7 +297,7 @@ export class Belt {
     this.select(0);
   }
   private store() {
-    this.prefs.belts[this.player] = this.slots.slice();
+    this.saved = this.prefs.belts[this.player] = this.slots.slice();
     this.prefs.changed();
   }
   apply(d: Drive, dt: number, use: UseItem) {

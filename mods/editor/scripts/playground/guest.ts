@@ -272,7 +272,7 @@ export class Guest {
     const key = tool.op + (tool.ref ? "/" + tool.ref : "");
     const slot = b.slots.indexOf(key) + 1;
     if (slot) b.select(slot);
-    else b.assign(b.selected || 9, key);
+    else b.assign(b.tool ? b.selected : 9, key);
     this.view(true);
   }
   view(fps: boolean) {

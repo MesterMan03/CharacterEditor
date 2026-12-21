@@ -98,7 +98,7 @@ export function drawAim(ui: UI, s: Session, actor?: string, x = ui.width / 2, y 
       }
     }
     const l = width - 255,
-      hud = actor ? 623 : 536;
+      hud = actor && width >= 1080 ? 623 : 536;
     w.box(l, hud + 0, 232, 73, deep, 12, 0, 0.88);
     w.box(l + 14, hud + 16, 4, 19, def.color, 2);
     w.text(short(def.name, 125, 14, true), l + 27, hud + 25, 14, ink, true);
