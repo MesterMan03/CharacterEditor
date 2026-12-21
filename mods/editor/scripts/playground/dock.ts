@@ -1,3 +1,4 @@
+import { equipmentHud, itemHint } from "./inventory.ts";
 import { hotbar } from "./hotbar-ui.ts";
 import { nameFor } from "./keymap.ts";
 import type { UI } from "./ui.ts";
@@ -445,18 +446,20 @@ export function firstPerson(game: Game, ui: UI) {
     ? "Getting up in " + a.stagger.remaining.toFixed(1) + " s"
     : a.doll
       ? i.label("ragdoll") + "   Get up"
-      : game.play.grab.current
-        ? main + "   Throw       " + i.label("use") + "   Drop"
-        : gun
-          ? main + "   Fire       " + other + "   Aim       1–9   Switch       0   Hands"
-          : main +
-            "   Punch       " +
-            other +
-            "   Kick       " +
-            i.label("use") +
-            "   Use       1–9   Blasters";
+      : gun
+        ? main + "   Fire       " + other + "   Aim"
+        : itemHint(game.play.belt, i, game.play.grab.current?.object.name);
+  equipmentHud(
+    ui,
+    game.play.belt,
+    !!gun?.scoped,
+    game.play.grab.current?.object.name,
+    game.play.interaction,
+    game.play.contact?.aim,
+  );
   if (s.prefs.values.hints && !gun?.scoped) {
-    const label = hint + "       F6   Controls       Esc   Leave";
+    const label =
+      hint + "       " + i.label("inventory") + "   Inventory      0   Hands      Esc   Leave";
     const span = measure(label, 11.5) + 34;
     w.box(width * 0.5 - span * 0.5, 16, span, 31, bar, 8, 0, 0.74);
     w.text(label, width * 0.5, 31, 11.5, ink, false, 0.5);

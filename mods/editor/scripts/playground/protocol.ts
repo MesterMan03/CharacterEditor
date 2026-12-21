@@ -43,6 +43,8 @@ const drive = Network.Packet({
   aim: Type.Bool,
   fire: Type.Bool,
   slot: Type.Optional(Type.VarInt.with({ min: 0, max: 9 })),
+  weapon: Type.Optional(text(160)),
+  pointing: Type.Bool,
   press: Type.Array(text(12), { maxLength: 9 }),
 });
 const action = Network.Packet({
@@ -51,6 +53,10 @@ const action = Network.Packet({
   revision: sequence,
   lease: sequence,
   op: text(24),
+  sample: Type.Optional(sequence),
+  slot: Type.Optional(Type.VarInt.with({ min: 1, max: 9 })),
+  secondary: Type.Optional(Type.Bool),
+  options: Type.Optional(text(640)),
   ref: Type.Optional(text(384)),
   target: Type.Optional(text(128)),
 });

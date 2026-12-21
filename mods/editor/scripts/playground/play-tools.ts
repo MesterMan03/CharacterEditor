@@ -9,7 +9,7 @@ export function playTools(b: Toolbox) {
     g = b.game,
     t = s.tuning,
     h = s.weapons;
-  const tabs = ["Character", "Blasters", "Rules"] as const;
+  const tabs = ["Character", "Weapons", "Rules"] as const;
   let tab: (typeof tabs)[number] = "Character";
   let actor = false;
   const change = (fn: () => void) => s.edit("gameplay settings", fn);
@@ -43,10 +43,12 @@ export function playTools(b: Toolbox) {
     rowItem(
       l,
       gun?.name ?? "Empty hands",
-      gun ? "Click to change equipment" : "Punch, kick and pick up props",
+      gun
+        ? "Click to change equipment"
+        : "Choose equipment or press " + i.label("inventory") + " in first person",
       () => {
         actor = true;
-        tab = "Blasters";
+        tab = "Weapons";
       },
       gun ? "gun" : "hand",
       false,
@@ -57,8 +59,9 @@ export function playTools(b: Toolbox) {
       ["Move", ["forward", "left", "back", "right"].map((x) => i.label(x as "forward")).join("  ")],
       ["Sprint / crouch", i.label("sprint") + "  /  " + i.label("crouch")],
       ["Jump", i.label("jump")],
-      ["Pick up or use", i.label("use")],
-      ["Punch or throw", (s.prefs.values.swapMouse ? "RMB" : "LMB") + "  /  " + i.label("punch")],
+      ["Inventory", i.label("inventory")],
+      ["Interact", i.label("use")],
+      ["Punch", (s.prefs.values.swapMouse ? "RMB" : "LMB") + "  /  " + i.label("punch")],
       ["Kick", (s.prefs.values.swapMouse ? "LMB" : "RMB") + "  /  " + i.label("kick")],
       ["Reload", i.label("reload")],
       ["Ragdoll / stand", i.label("ragdoll")],
@@ -85,7 +88,7 @@ export function playTools(b: Toolbox) {
       [a?.name ?? "Character", a ? () => (actor = true) : null, actor ? "on" : ""],
     ]);
     if (!guns.length) {
-      l.note("Enable a blaster pack from Mods.");
+      l.note("Enable a weapon pack in Mods.");
       l.button("Manage packs", g.nav.mods);
       return;
     }
@@ -98,12 +101,13 @@ export function playTools(b: Toolbox) {
       );
     else
       l.note(
-        "Choose a blaster, then click in the scene to fire. " +
+        "Choose a weapon, then click in the scene to fire. " +
           l.ui.input.label("reload") +
           " reloads. Escape puts it away.",
       );
-    guns.forEach((v, n) => {
-      const label = (n < 9 && actor ? n + 1 + "    " : "") + v.name;
+    guns.forEach((v) => {
+      const n = g.play.belt.slots.indexOf("weapon/" + v.ref);
+      const label = (n >= 0 && actor ? n + 1 + "    " : "") + v.name;
       const detail = v.projectile
         ? fmt(v.projectile.radius, 1) +
           " m blast   ·   " +
@@ -172,13 +176,13 @@ export function playTools(b: Toolbox) {
     page: "Play",
     draw: (l) => {
       l.options(tabs, tab, (v) => (tab = v), 3);
-      if (tab === "Blasters") blasters(l);
+      if (tab === "Weapons") blasters(l);
       else if (tab === "Rules") tuning(l);
       else control(l);
     },
     enter: () => {
       if (b.tool.startsWith("gun-")) {
-        tab = "Blasters";
+        tab = "Weapons";
         actor = false;
       }
     },

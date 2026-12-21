@@ -223,7 +223,7 @@ export function castTools(b: Toolbox) {
         () => b.game.play.take(a),
         "accent",
         35,
-        "Walk, jump, kick, pick things up and use the number keys for blasters",
+        "Walk, jump and use your items. Open Inventory to change the hotbar.",
       );
       l.button(
         "Edit character     " + i.label("edit"),

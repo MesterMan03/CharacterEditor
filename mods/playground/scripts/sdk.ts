@@ -332,6 +332,7 @@ export type Command =
   /** Absolute prop dimensions in metres. Optional centre lets a tool preserve the base. */
   | { op: "resize"; id: Id; size: Point3; at?: Point3 }
   | { op: "move"; id: Id; at: Point3; angles?: Point3 }
+  | { op: "paint"; id: Id; color: string }
   | { op: "impulse"; id: Id; vector: Point3; at?: Point3; joint?: string }
   | {
       op: "animate";

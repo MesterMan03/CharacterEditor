@@ -1,3 +1,4 @@
+import { equipmentHud, itemHint } from "./inventory.ts";
 import { routeLabel } from "./lobby-code.ts";
 import type { Guest } from "./guest.ts";
 import { guestTools, guestMount } from "./guest-tools.ts";
@@ -5,6 +6,7 @@ import {
   type UI,
   type List,
   short,
+  measure,
   ink,
   mute,
   bar,
@@ -54,11 +56,8 @@ export function guestHud(c: Guest, ui: UI) {
         w.ring(x, 360, 2.4, 2.4, def?.color ?? ink);
       }
     }
-    if (c.tool) {
-      w.box(width - 251, 631, 230, 65, bar, 10, 0, 0.9);
-      w.text(short(c.tool.name, 200, 15, true), width - 236, 652, 15, cyan, true);
-      w.text("Click to use     ·     0   Hands", width - 236, 678, 12, ink);
-    } else if (g && def) {
+    equipmentHud(ui, c.inventory.belt, !!scopeOn, h.held, h.interaction, h.aim);
+    if (!c.tool && g && def) {
       w.box(width - 251, 631, 230, 65, bar, 10, 0, 0.9);
       w.text(short(def.name, 138, 14, true), width - 236, 652, 14, ink, true);
       w.text(
@@ -105,7 +104,9 @@ export function guestHud(c: Guest, ui: UI) {
         ? (h.status === "Ragdoll" && !h.stagger?.remaining
             ? i.label("ragdoll") + "  Get up    ·    "
             : "") +
-          "1–9  Blasters     0  Hands     " +
+          (c.tool ? itemHint(c.inventory.belt, i, h.held) + "     " : "") +
+          i.label("inventory") +
+          "  Inventory     0  Hands     " +
           i.label("possess") +
           "  Freecam     " +
           i.label("edit") +
@@ -116,8 +117,9 @@ export function guestHud(c: Guest, ui: UI) {
           "  Place camera     " +
           i.label("cycle") +
           "  Switch     Esc  Party";
-      w.box(x - 219, 15, 438, 31, bar, 8, 0, 0.85);
-      w.text(short(label, 416, 11.5), x, 31, 11.5, ink, false, 0.5);
+      const span = Math.min(width - 64, Math.max(410, measure(label, 11.5) + 30));
+      w.box(x - span / 2, 15, span, 31, bar, 8, 0, 0.85);
+      w.text(short(label, span - 20, 11.5), x, 31, 11.5, ink, false, 0.5);
     }
     const note =
       h.status === "Riding"
@@ -171,6 +173,14 @@ function session(c: Guest, l: List) {
   const delay = c.inputDelay.ms;
   if (delay !== undefined)
     l.header("Input round trip", Math.round(delay) + " ms", delay < 160 ? cyan : honey);
+  l.button(
+    "Inventory     " + i.label("inventory"),
+    () => {
+      c.view(true);
+      c.inventory.show();
+    },
+    "on",
+  );
   l.header("In this scene", r.roster!.actors.length + " characters");
   for (const a of r.roster!.actors) {
     l.button(
@@ -189,7 +199,7 @@ function session(c: Guest, l: List) {
   }
   l.rule();
   l.button("Leave server", () => g.net.leave(), "danger");
-  l.note("Your private scene will resume. Changes to your character carry over.");
+  l.note("Leaving takes you back to your own scene or the main menu.");
 }
 export function guestMenu(c: Guest, ui: UI) {
   const { w, width } = ui,

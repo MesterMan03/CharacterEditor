@@ -189,7 +189,7 @@ export class Toolbox {
               " reloads"
           );
         },
-        group: "Blasters",
+        group: "Weapons",
         color: w.color,
         arm: () => this.s.issue({ op: "equip", weapon: w.ref }),
         mouse: ({ i, ray, x, y, ui }) => {

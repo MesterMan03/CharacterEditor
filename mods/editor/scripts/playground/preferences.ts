@@ -1,3 +1,4 @@
+import { restoreBar } from "./fps-items.ts";
 import { hotbars, restoreSlots } from "./hotbar.ts";
 import { padButtons, recoverPad } from "./padmap.ts";
 import { Engine, File } from "@whatever-engine/api";
@@ -10,6 +11,7 @@ export class Preferences {
   values = {
     quality: 1,
     msaa: true,
+    borderless: false,
     mirror: 640,
     shadows: true,
     grid: true,
@@ -44,6 +46,7 @@ export class Preferences {
   repairs: Binding[] = [];
   favorites: string[] = [];
   slots: string[] = [];
+  belts: string[][] = [];
   private dirty = 0;
   private task: Promise<void> = Promise.resolve();
   constructor(public readonly mods: Content) {}
@@ -87,6 +90,7 @@ export class Preferences {
       if (this.repairs.length) this.changed();
       if (Array.isArray(data.favorites)) this.favorites = data.favorites.filter(key).slice(0, 200);
       this.slots = restoreSlots(data.slots);
+      if (Array.isArray(data.belts)) this.belts = data.belts.slice(0, 4).map(restoreBar);
       for (const id of data.disabled ?? []) if (key(id)) this.mods.disabled.add(id);
       for (const [k, v] of Object.entries(data.packs ?? {})) {
         if (key(k) && v && typeof v === "object")
@@ -119,6 +123,7 @@ export class Preferences {
       padKeys: this.padKeys,
       favorites,
       slots,
+      belts: this.belts,
       disabled: [...mods.disabled],
       packs: mods.values,
     });

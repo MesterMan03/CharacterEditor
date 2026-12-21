@@ -2,7 +2,7 @@ import { padButtons, pressedPad, type PadLayout } from "./padmap.ts";
 import type { GamepadSnapshot } from "@whatever-engine/api";
 import type { Controls } from "./input.ts";
 import type { Authority } from "./authority.ts";
-import { check, number } from "./rules.ts";
+import { check, number, key } from "./rules.ts";
 
 // Device adapters submit intent rather than destinations, velocities, hit IDs
 // or client-side time steps. The host steps the same motor for every player.
@@ -28,6 +28,7 @@ export type Drive = {
   aim: boolean;
   fire: boolean;
   slot?: number;
+  weapon?: string;
   press: Press[];
 };
 export const neutral = (): Drive => ({
@@ -121,6 +122,7 @@ const sane = (d: Drive) =>
   number(d.tilt, -180, 180) &&
   [d.sprint, d.crouch, d.aim, d.fire].every((k) => typeof k === "boolean") &&
   (d.slot === undefined || (Number.isInteger(d.slot) && number(d.slot, 0, 9))) &&
+  (d.weapon === undefined || (!!d.slot && key(d.weapon))) &&
   Array.isArray(d.press) &&
   d.press.length <= presses.length &&
   d.press.every((k) => presses.includes(k));
@@ -179,6 +181,7 @@ export class ControlStream {
     this.latest = {
       ...d,
       slot: d.slot ?? this.latest.slot,
+      weapon: d.slot === undefined ? this.latest.weapon : d.weapon,
       turn: Math.max(-180, Math.min(180, this.latest.turn + d.turn)),
       tilt: Math.max(-180, Math.min(180, this.latest.tilt + d.tilt)),
       press,
@@ -198,6 +201,7 @@ export class ControlStream {
       this.reset();
     const d = this.latest;
     this.latest = { ...d, turn: 0, tilt: 0, slot: undefined, press: [] };
+    delete this.latest.weapon;
     this.age += seconds;
     return d;
   }

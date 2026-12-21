@@ -611,5 +611,13 @@ export function icon(
   color: string,
   stroke = 1.55,
 ) {
-  w.paths(x - size / 2, y - size / 2, size, size, drawings[name], color, stroke);
+  w.paths(
+    x - size / 2,
+    y - size / 2,
+    size,
+    size,
+    Object.hasOwn(drawings, name) ? drawings[name] : drawings.spark,
+    color,
+    stroke,
+  );
 }

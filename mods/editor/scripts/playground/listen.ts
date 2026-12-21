@@ -1,3 +1,4 @@
+import { trace, type Contact } from "./fps-placement.ts";
 import { Profiler } from "@whatever-engine/api";
 import { SentFrames } from "./network-time.ts";
 import { Transfer, Incoming, receipt } from "./outfit-stream.ts";
@@ -44,6 +45,8 @@ export type Link = {
   ack: number;
   sample: number;
   frames: SentFrames;
+  contacts: Map<number, Contact>;
+  pointing: boolean;
   seen: number;
   replied: number;
   serial: number;
@@ -94,6 +97,8 @@ export class Listen {
         ack: 0,
         sample: 0,
         frames: new SentFrames(),
+        contacts: new Map(),
+        pointing: false,
         seen: 0,
         replied: 0,
         serial: 0,
@@ -168,7 +173,7 @@ export class Listen {
               m.lease === l.seat.stream.lease &&
               m.revision === (a.claims.get(l.actor)?.revision ?? 0) &&
               m.serial > l.action &&
-              l.frames.recent(m.tick, Profiler.now()),
+              l.frames.recent(m.tick, Profiler.now(), m.sample),
             "Expired action",
           );
           l.action = m.serial;
@@ -221,7 +226,7 @@ export class Listen {
     });
   }
   private receive(l: Link, m: InputFrame) {
-    const { session, actor, lease, serial, tick, revision, seen, ...input } = m;
+    const { session, actor, lease, serial, tick, revision, seen, pointing, ...input } = m;
     const a = this.game.room.authority;
     check(
       l.seat && l.actor === actor && l.seat.stream.lease === lease && session === a.session,
@@ -238,6 +243,7 @@ export class Listen {
       revision !== (a.claims.get(actor)?.revision ?? 0)
     )
       return;
+    l.pointing = pointing;
     this.game.party.receive(l.key, {
       session,
       actor,
@@ -318,6 +324,7 @@ export class Listen {
     }
     // The host may normalize an old format or replace data during baking.
     // Send that result as usual unless the upload was already byte-identical.
+    l.contacts.clear();
     l.known = asset.recipeText === u.original ? { asset, revision: u.model } : undefined;
     l.upload = undefined;
   }
@@ -380,12 +387,17 @@ export class Listen {
     for (const l of alive) {
       const a = this.game.room.authority,
         seat = l.seat!;
-      const body = this.scene.frame(base, seat, this.tools);
+      const sample = ++l.sample;
+      const contact =
+        this.tools && l.pointing ? trace(this.game.room, seat.view!, l.actor!, l.key) : undefined;
+      l.contacts.delete(sample - 32);
+      if (contact) l.contacts.set(sample, contact);
+      const body = this.scene.frame(base, seat, this.tools, contact?.aim);
       const frame = {
         serial: this.scene.serial,
         tick: a.tick,
         ack: l.ack,
-        sample: ++l.sample,
+        sample,
         revision: a.claims.get(l.actor!)?.revision ?? 0,
         body,
       };

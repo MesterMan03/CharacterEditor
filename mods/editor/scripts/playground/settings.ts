@@ -1,6 +1,6 @@
 import { limbMode } from "./preferences.ts";
 import { PadSettings } from "./pad-settings.ts";
-import { Mods } from "@whatever-engine/api";
+import { Mods, Window } from "@whatever-engine/api";
 import { type Preferences } from "./preferences.ts";
 import { bodyTypes } from "../character/catalog.ts";
 import {
@@ -145,6 +145,19 @@ export class Settings {
         settings.changed();
       };
     const mem = memory();
+    l.header("Window mode");
+    l.options(
+      ["Windowed", "Borderless"] as const,
+      v.borderless ? "Borderless" : "Windowed",
+      (choice) => {
+        const borderless = choice === "Borderless";
+        if (v.borderless === borderless) return;
+        set("borderless")(borderless);
+        Window.setMode(borderless ? "borderless" : "windowed");
+      },
+      2,
+    );
+    l.rule();
     l.header(
       "Playground",
       "Graphics   " +

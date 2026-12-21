@@ -1,3 +1,5 @@
+import { Inventory } from "./inventory.ts";
+import { Belt, placement, type BuildOptions } from "./fps-items.ts";
 import { Transfer, recipeLimit, receipt } from "./outfit-stream.ts";
 import { lobbyId, steamAddress } from "./lobby-code.ts";
 import { Profiler, Window } from "@whatever-engine/api";
@@ -38,13 +40,15 @@ export class Guest {
   index = 0;
   editing = false;
   tab: "Session" | "Tools" | "Mount" = "Session";
-  tool?: Gesture & { name: string };
+  readonly inventory: Inventory;
+  private previewFrame?: { sample: number; tick: number };
+  get tool() {
+    return this.inventory.belt.tool;
+  }
   group = "";
   subject = "";
   riding = true;
   pose = "";
-  private holster = false;
-  private useDelay = 0;
   private visible = true;
   private pointer = true;
   private closed = false;
@@ -84,6 +88,7 @@ export class Guest {
     readonly id: string,
     readonly address: string,
   ) {
+    this.inventory = new Inventory(new Belt(game.room.prefs, true));
     client.onDisconnect((reason) => this.fail(reason || "Host disconnected"));
     client.on("party.message", (v) => this.enqueue(() => this.game.nav.report(v.text)));
     client.on("party.declined", (v) =>
@@ -237,9 +242,14 @@ export class Guest {
     const q = this.replica?.hud?.request;
     if (q) this.client.send("party.answer", { id: q.id, allow }).catch(this.fail);
   }
-  action(data: Gesture) {
+  action(data: Gesture, slot?: number, secondary?: boolean, options?: BuildOptions) {
     if (!this.live || !this.welcome) return;
     const { op, ref, target } = data;
+    const preview = placement(data) ? this.previewFrame : undefined;
+    if (placement(data) && slot && !preview) {
+      this.game.nav.report("Waiting for placement preview");
+      return;
+    }
     this.client
       .send("party.action", {
         op,
@@ -248,13 +258,21 @@ export class Guest {
         revision: this.revision,
         lease: this.welcome.lease,
         serial: ++this.act,
-        tick: this.tick,
+        options:
+          options && (placement(data) || op === "paint") ? JSON.stringify(options) : undefined,
+        slot,
+        secondary,
+        sample: preview?.sample,
+        tick: preview?.tick ?? this.tick,
       })
       .catch(this.fail);
   }
   equip(tool: Gesture & { name: string }) {
-    this.tool = tool;
-    this.holster = true;
+    const b = this.inventory.belt;
+    const key = tool.op + (tool.ref ? "/" + tool.ref : "");
+    const slot = b.slots.indexOf(key) + 1;
+    if (slot) b.select(slot);
+    else b.assign(b.selected || 9, key);
     this.view(true);
   }
   view(fps: boolean) {
@@ -280,6 +298,10 @@ export class Guest {
   }
   show(on: boolean) {
     this.visible = on;
+    if (!on) {
+      this.inventory.preview.clear();
+      if (this.inventory.open) this.inventory.close(false);
+    }
     this.mouse(true);
     this.replica?.show(on);
   }
@@ -290,7 +312,10 @@ export class Guest {
     d.turn = clamp(d.turn + previous.turn, -180, 180);
     d.tilt = clamp(d.tilt + previous.tilt, -180, 180);
     d.press = [...new Set([...previous.press, ...d.press])];
-    d.slot ??= previous.slot;
+    if (d.slot === undefined) {
+      d.slot = previous.slot;
+      d.weapon = previous.weapon;
+    }
     this.unsent = d;
     this.next += dt;
     // A send promise means enqueued, not processed by the other game.
@@ -324,6 +349,7 @@ export class Guest {
     this.client
       .send("party.drive", {
         seen: this.seen,
+        pointing: this.inventory.belt.pointing && this.fps,
         session: w.session,
         actor: w.actor,
         lease: w.lease,
@@ -412,7 +438,12 @@ export class Guest {
       const blocked = locked || !i.focused;
       const dialogs = this.game.tools.dialogs;
       const dialog = dialogs.visible;
-      if (!blocked && !dialog) {
+      const bag = this.inventory,
+        belt = bag.belt;
+      belt.refresh(r.hud?.tools ?? true);
+      const usingInventory =
+        !blocked && !dialog && this.live && this.fps && !this.menu && bag.handle(i);
+      if (!blocked && !dialog && !usingInventory) {
         if (!this.live && i.edge("Escape")) this.issue = "Join cancelled";
         if (this.live) {
           if (i.edge("Escape") || i.tap("tools")) this.toggleMenu(!this.menu);
@@ -426,7 +457,7 @@ export class Guest {
           }
         }
       }
-      const active = this.live && !blocked && !this.menu && !dialog;
+      const active = this.live && !blocked && !this.menu && !dialog && !bag.open && !usingInventory;
       this.mouse(!active);
       const v = this.game.room.prefs.values;
       let d = neutral();
@@ -435,27 +466,16 @@ export class Guest {
         else this.camera(i);
       }
       this.ready = active;
-      this.useDelay = Math.max(0, this.useDelay - i.dt);
-      if (d.slot !== undefined || !r.hud?.tools) {
-        this.tool = undefined;
-        this.holster = false;
-      }
-      if (this.tool && this.fps && active) {
-        if (this.holster) {
-          d.slot = 0;
-          this.holster = false;
-        }
-        if (d.press.includes("trigger") && this.useDelay <= 0) {
-          this.action(this.tool);
-          this.useDelay = 0.21;
-        }
-        d.fire = d.aim = false;
-        d.press = d.press.filter((k) => k !== "trigger" && k !== "secondary");
-      }
+      if (this.fps && active)
+        belt.apply(d, i.dt, (item, slot, other, o) => this.action(item, slot, other, o));
       this.sendDrive(d, i.dt);
       if (this.live) r.render(i, this.fps, this.predicted());
+      const contact = active && this.fps && !this.game.takingPhoto ? r.hud?.aim : undefined;
+      bag.preview.show(r.room, belt.tool, contact, belt.options, true);
+      this.previewFrame = contact ? { sample: this.seen, tick: this.tick } : undefined;
       if (!blocked && !this.game.takingPhoto) {
-        if (!this.live || this.menu) guestMenu(this, ui);
+        if (bag.open) bag.draw(ui);
+        else if (!this.live || this.menu) guestMenu(this, ui);
         else if (!this.clean) guestHud(this, ui);
         if (dialog) dialogs.draw(ui);
       }
@@ -465,6 +485,8 @@ export class Guest {
   }
   close() {
     this.closed = true;
+    this.inventory.preview.clear();
+    if (this.inventory.open) this.inventory.close(false);
     this.mouse(true);
     this.replica?.destroy();
     this.replica = undefined;

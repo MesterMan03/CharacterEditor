@@ -1,3 +1,6 @@
+import { Belt } from "./fps-items.ts";
+import { trace, type Contact } from "./fps-placement.ts";
+import { useItem } from "./fps-use.ts";
 import type { Command } from "@mods/playground";
 import { keyboard, neutral, type Drive } from "./drive.ts";
 import { Physics, Window } from "@whatever-engine/api";
@@ -154,6 +157,9 @@ export function direct(s: Session, dt: number, controlled = "") {
 // follow a moving actor while a free spectator later takes over that actor.
 export class Play {
   readonly grab: Grab;
+  readonly belt: Belt;
+  contact?: Contact;
+  interaction?: string;
   active = false;
   yaw = 0;
   pitch = 0;
@@ -172,7 +178,9 @@ export class Play {
   constructor(
     readonly session: Session,
     readonly peer = session.authority.host,
+    playerIndex = 0,
   ) {
+    this.belt = new Belt(session.prefs, false, playerIndex);
     this.grab = new Grab(session);
     this.grab.force = 2500;
     this.grab.strength = 24;
@@ -186,7 +194,8 @@ export class Play {
   take(a: Actor) {
     const s = this.session;
     s.authority.assign(s.authority.host, this.peer, a.id);
-    this.lastEye = undefined;
+    this.lastEye = this.contact = this.interaction = undefined;
+    this.belt.sync(s.weapons.get(a.id)?.ref);
     if (this.actor && this.actor !== a) this.restore(this.actor);
     if (a.frozen) a.freeze(false);
     this.grab.release();
@@ -256,26 +265,26 @@ export class Play {
   }
   private use(a: Actor) {
     const s = this.session;
-    if (this.grab.current) {
-      this.grab.release();
-      return;
-    }
-    const hit = s.pick(this.ray(a), 3.4, a.id),
-      target = hit.object;
+    const target = this.interactable(a);
     if (!target) return;
-    if (
-      target.kind === "prop" &&
-      (target.device ||
-        (s.circuit.wires.size && [...s.circuit.wires.values()].some((c) => c.source === target.id)))
-    ) {
-      s.activate(target);
+    s.activate(target);
+    if (this.primary)
       s.report(target.name + (target.device ? (target.on ? " on" : " off") : " triggered"));
-    } else if (
-      (target.kind === "prop" && !target.frozen) ||
-      (target.kind === "actor" && target.doll)
-    ) {
-      this.grab.start(hit, true, true, this.settings.carry);
-    }
+  }
+  private interactable(a: Actor) {
+    const s = this.session;
+    if (
+      !s.circuit.wires.size &&
+      ![...s.props.values()].some((t) => t.device && t.device !== "mirror")
+    )
+      return;
+    const target = s.pick(this.ray(a), 3.4, a.id).object;
+    if (
+      target?.kind === "prop" &&
+      ((target.device && target.device !== "mirror") ||
+        [...s.circuit.wires.values()].some((c) => c.source === target.id))
+    )
+      return target;
   }
   private walk(a: Actor, d: Drive, dt: number) {
     const s = this.settings,
@@ -306,12 +315,32 @@ export class Play {
   input(i: Controls, dt: number, locked: boolean) {
     if (!i.focused) this.buffer = 0;
     const v = this.session.prefs.values;
-    this.drive(
+    const d =
       this.active && i.focused && !locked
         ? keyboard(i, v.sensitivity, v.invert, v.swapMouse)
-        : neutral(),
-      dt,
-    );
+        : neutral();
+    if (this.active && !locked && i.focused) this.local(d, dt);
+    else this.drive(d, dt);
+  }
+  local(d: Drive, dt: number) {
+    const s = this.session,
+      a = this.actor;
+    if (!a) return this.drive(d, dt);
+    this.belt.refresh();
+    let action: (() => void) | undefined;
+    this.belt.apply(d, dt, (item, slot, other, options) => {
+      const h =
+        this.contact ?? trace(s, lens(a.fit.eye(), this.yaw + 180, this.pitch), a.id, this.peer);
+      action = () => useItem(s, a, this.peer, this.grab, item, h, options, slot, other);
+    });
+    this.drive(d, dt);
+    if (action && dt > 0) {
+      try {
+        action();
+      } catch (e) {
+        s.report(e instanceof Error ? e.message : String(e));
+      }
+    }
   }
   drive(d: Drive, dt: number) {
     const s = this.session,
@@ -323,8 +352,8 @@ export class Play {
     if (!this.active) return;
     const pulse = d.press;
     if (d.slot !== undefined) {
-      const weapon = d.slot ? [...s.mod.shelf.weapons.keys()][d.slot - 1] : undefined;
-      if (weapon || !d.slot) {
+      const weapon = d.slot ? (d.weapon ?? [...s.mod.shelf.weapons.keys()][d.slot - 1]) : undefined;
+      if ((weapon && s.mod.shelf.weapons.has(weapon)) || !d.slot) {
         this.grab.release();
         this.issue({ op: "equip", shooter: a.id, weapon });
       }
@@ -448,6 +477,7 @@ export class Play {
       at = P.plus(at, direction, hit ? Math.max(0, hit.distance - 0.085) : reach);
     }
     this.lastEye = at;
+    this.interaction = this.active && !a.doll ? this.interactable(a)?.name : undefined;
     const view = lens(
       at,
       this.yaw + 180,
@@ -455,6 +485,8 @@ export class Play {
       v.viewFov + 3 * m.drive * +m.boost * bob,
       m.lean * bob * 0.35,
     );
+    this.contact =
+      this.active && this.belt.pointing ? trace(this.session, view, a.id, this.peer) : undefined;
     const dir = P.rotate(rotateView(view), [0, 0, -1]);
     if (this.active && dt > 0 && this.grab.current) {
       const target = P.plus(P.plus(at, dir, this.grab.current.depth), [0, -0.22, 0]);

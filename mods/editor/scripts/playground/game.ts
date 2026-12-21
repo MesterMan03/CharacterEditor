@@ -1,3 +1,4 @@
+import { Inventory } from "./inventory.ts";
 import { multiplayerTools } from "./multiplayer-tools.ts";
 import { Multiplayer } from "./multiplayer.ts";
 import { invitations } from "./network-tools.ts";
@@ -48,6 +49,7 @@ export type Navigation = {
 export class Game {
   readonly room: Session;
   readonly play: Play;
+  readonly inventory: Inventory;
   readonly party: Party;
   readonly net: Multiplayer;
   private blurred = false;
@@ -84,6 +86,7 @@ export class Game {
   ) {
     this.room = new Session(services, extensions, nav.report);
     this.play = new Play(this.room);
+    this.inventory = new Inventory(this.play.belt);
     this.party = new Party(this);
     this.net = new Multiplayer(this);
     this.takes = new Takes(this);
@@ -147,6 +150,8 @@ export class Game {
   show(on: boolean, editing = false, hosting = false) {
     if (this.net.show(on)) return;
     if (!on) {
+      this.inventory.preview.clear();
+      if (this.inventory.open) this.inventory.close(false);
       this.takes.exit(false);
       this.effects.hide();
       this.tools.interrupt();
@@ -336,7 +341,8 @@ export class Game {
       if (this.play.active || b.flying) Window.setInputMode("pointer");
     } else if (this.blurred && i.focused && !locked) {
       this.blurred = false;
-      if (this.play.active) this.play.resume();
+      if (this.inventory.open) Window.setInputMode(this.inventory.typing ? "text" : "pointer");
+      else if (this.play.active) this.play.resume();
       else if (b.flying) Window.setInputMode("game");
     }
     if (this.reportPhoto) {
@@ -347,8 +353,12 @@ export class Game {
     this.journal.frame(i.held, locked || autofocus ? 0 : i.dt, i.pressed, i.released);
     const dialogWasOpen = b.dialogs.visible;
     const wasReviewing = !!this.takes.review;
-    if (!locked && !dialogWasOpen && i.focused && !wasReviewing) this.input(i);
+    const ready = !locked && !dialogWasOpen && i.focused && !wasReviewing;
+    const usingInventory =
+      ready && (this.play.active || this.inventory.open) && this.inventory.handle(i);
+    if (ready && !usingInventory) this.input(i);
     if (this.takes.review) {
+      this.inventory.preview.clear();
       try {
         this.takes.update(ui, locked || !wasReviewing);
         this.savePhoto();
@@ -358,7 +368,7 @@ export class Game {
       }
       return;
     }
-    const modal = b.dialogs.visible || b.wheel;
+    const modal = b.dialogs.visible || b.wheel || this.inventory.open || usingInventory;
     const block = locked || modal || autofocus;
     const hold = block && !s.shared;
     s.hold(hold);
@@ -387,6 +397,14 @@ export class Game {
     this.party.solve(dt);
     const group = this.party.overview(i.dt, view);
     const first = group ? undefined : view;
+    const belt = this.play.belt;
+    this.inventory.preview.show(
+      s,
+      live && !block && !this.photo ? belt.tool : undefined,
+      this.play.contact?.aim,
+      belt.options,
+      false,
+    );
     s.weapons.pose(first, this.party.viewFor);
     this.net.host?.push(i.dt);
     s.render(i, group ?? first, !!first);
@@ -403,9 +421,10 @@ export class Game {
       if (s.prefs.values.fps) stats(b, ui, this.rate);
     }
     if (!locked) {
-      if (b.wheel) b.dial(ui);
+      if (this.inventory.open) this.inventory.draw(ui);
+      else if (b.wheel) b.dial(ui);
       if (dialogWasOpen) b.dialogs.draw(ui);
-      else if (!this.photo && !b.wheel) invitations(b, ui);
+      else if (!this.photo && !b.wheel && !this.inventory.open) invitations(b, ui);
     }
     this.savePhoto();
   }
@@ -418,6 +437,7 @@ export class Game {
     }
   }
   destroy() {
+    this.inventory.preview.clear();
     this.net.destroy();
     this.takes.exit(false);
     this.party.close();

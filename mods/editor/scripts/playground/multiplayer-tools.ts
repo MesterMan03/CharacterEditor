@@ -80,6 +80,7 @@ export function multiplayerTools(b: Toolbox) {
             b.frame(a);
           },
         ],
+        ["Inventory", () => g.inventory.show(seat.play.belt)],
         ["Disconnect", () => p.leave(seat.peer)],
       ]);
     }

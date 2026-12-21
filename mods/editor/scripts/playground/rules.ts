@@ -295,6 +295,12 @@ export function checkCommand(c: Command) {
         "Invalid prop",
       );
       break;
+    case "paint":
+      check(
+        key(c.id) && typeof c.color === "string" && /^#[a-fA-F0-9]{6}$/.test(c.color),
+        "Invalid prop paint",
+      );
+      break;
     case "resize":
       check(
         key(c.id) && vector(c.size, 100) && c.size.every((n) => n >= 0.005) && axis(c.at, 10000),

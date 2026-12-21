@@ -1,3 +1,4 @@
+import { validAim, type Aim } from "./fps-placement.ts";
 import { validStagger, type Stagger } from "./stagger.ts";
 import type { WeaponCue } from "@mods/playground";
 import { Mods } from "@whatever-engine/api";
@@ -29,6 +30,9 @@ export type Roster = {
 };
 export type Ask = { id: number; seconds: number; carrier: string; rider: string; preset?: string };
 export type Hud = {
+  held?: string;
+  interaction?: string;
+  aim?: Aim;
   status: string;
   fov: number;
   paused: boolean;
@@ -165,7 +169,7 @@ export class SceneStream {
     frame.flashes = frame.flashes.slice(-48);
     return { ...frame, changes: differences(roster.initial, rows, this.indexes) };
   }
-  frame(frame: Snapshot["frame"], seat: Seat, tools: boolean) {
+  frame(frame: Snapshot["frame"], seat: Seat, tools: boolean, aim?: Aim) {
     const game = this.game,
       s = game.room,
       a = seat.play.actor!,
@@ -183,6 +187,9 @@ export class SceneStream {
       : undefined;
     const feedback = s.weapons.feedback;
     const hud: Hud = {
+      held: seat.play.grab.current ? title(seat.play.grab.current.object.name) : undefined,
+      interaction: seat.play.interaction ? title(seat.play.interaction) : undefined,
+      aim,
       request,
       sounds: s.sounds.length ? s.sounds.map(({ serial, cue }) => ({ serial, ...cue })) : undefined,
       tools,
@@ -287,6 +294,9 @@ export function readFrame(text: string, r: Roster, actor: string) {
   check(
     v.frame?.player === actor &&
       validTitle(h.status) &&
+      (h.held === undefined || validTitle(h.held)) &&
+      (h.interaction === undefined || validTitle(h.interaction)) &&
+      (h.aim === undefined || validAim(h.aim)) &&
       typeof h.paused === "boolean" &&
       typeof h.tools === "boolean" &&
       number(h.fov, 8, 145) &&

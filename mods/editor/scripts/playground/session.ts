@@ -422,6 +422,11 @@ export class Session extends Room implements Receiver {
       case "freeze":
         o.freeze(c.enabled);
         break;
+      case "paint":
+        check(o.kind === "prop", "Paint works on props");
+        o.color = c.color;
+        o.repaint();
+        break;
       case "resize":
         check(o.kind === "prop", "Scale works on props");
         o.resize(c.size, c.at);

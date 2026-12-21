@@ -65,7 +65,9 @@ export class StudioApp {
       }
     });
     this.ext.start();
-    this.preferences.read();
+    void this.preferences.read().then(() => {
+      if (this.preferences.values.borderless) Window.setMode("borderless");
+    });
     this.i.layout = this.preferences.keys;
     this.demo = new Showcase(this.service);
   }
@@ -527,6 +529,8 @@ export class StudioApp {
         this.page !== "editor" &&
         !this.game?.tools.dialogs.visible &&
         !this.game?.tools.wheel &&
+        !this.game?.inventory.open &&
+        !this.game?.net.client?.inventory.open &&
         i.edge("F6")
       )
         this.controls();

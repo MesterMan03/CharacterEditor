@@ -61,7 +61,7 @@ export class Party {
       "Controller in use",
     );
     const index = [2, 3, 4].find((n) => ![...this.seats.values()].some((t) => t.index === n))!;
-    const play = new Play(s, peer);
+    const play = new Play(s, peer, index - 1);
     play.take(actor);
     const seat: Seat = {
       peer,
@@ -236,20 +236,20 @@ export class Party {
             (p.wasPressed("north") || p.wasPressed("east"))
           )
             this.answer(peer, q.id, !p.wasPressed("east"));
-          const guns = [...s.mod.shelf.weapons.keys()].slice(0, 9);
-          const held = guns.indexOf(s.weapons.get(a.id)?.ref ?? "") + 1;
           const drive = pad(
             p,
             i.dt,
             s.prefs.values,
-            held,
-            guns.length,
+            t.play.belt.selected,
+            9,
             !i.focused || !!asked || i.padCapture,
             s.prefs.padKeys,
           );
           t.stream.receive(peer, t.stream.packet(drive));
         }
-        t.play.drive(t.stream.drain(i.dt), dt);
+        const drive = t.stream.drain(i.dt);
+        if (p) t.play.local(drive, dt);
+        else t.play.drive(drive, dt);
       } catch (e) {
         t.stream.reset();
         s.report(String(e));
@@ -325,13 +325,19 @@ export class Party {
     if (this.labels && !this.game.tools.mount?.preview) {
       const mark = (a: Actor, n: number, view?: Lens) => {
         const slot = s.weapons.get(a.id);
+        const belt =
+          n === 1
+            ? this.game.play.belt
+            : [...this.seats.values()].find((t) => t.device && t.index === n)?.play.belt;
         const info = slot
           ? slot.loading > 0
             ? "Reloading"
             : s.weapons.weapon(a.id)?.name + "  " + slot.rounds
-          : a.name;
+          : belt?.tool
+            ? belt.selected + "   " + belt.tool.name
+            : a.name;
         g.label(P.plus(a.fit.eye(), [0, 0.22, 0]), "P" + n + "  ·  " + info, colors[n - 1], -12);
-        if (!view || !slot) return;
+        if (!view || (!slot && !belt?.pointing)) return;
         const direction = P.rotate(rotateView(view), [0, 0, -1]);
         const hit = s.pick({ origin: view.at, direction }, 25, a.id);
         g.dot(hit.at, colors[n - 1], 4, true);
