@@ -200,6 +200,21 @@ export function packScene(s: Session, name = s.title): SceneFile {
     scene,
   };
 }
+// The baker freezes appearance data for the lifetime of an asset. Reuse its
+// normalized JSON for large costumes, including hand-painted textures.
+export function serializeScene(s: Session, name = s.title): string {
+  check(s.actors.size, "Add a character before saving");
+  const { scene, assets } = snapshot(s);
+  const header = JSON.stringify({ format: "whatever-playground", version: 1, name });
+  return (
+    header.slice(0, -1) +
+    ',"costumes":[' +
+    assets.map((a) => a.recipeText).join(",") +
+    '],"scene":' +
+    JSON.stringify(scene) +
+    "}"
+  );
+}
 export function restoreCamera(c: Cameras, state: CameraState) {
   c.use();
   c.free = state.free;

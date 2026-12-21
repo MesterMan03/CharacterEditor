@@ -1,6 +1,6 @@
 import { File } from "@whatever-engine/api";
 import { memory, mebibyte } from "./closet.ts";
-import { packScene, restore, snapshot, type Snapshot } from "./scene.ts";
+import { serializeScene, restore, snapshot, type Snapshot } from "./scene.ts";
 import { maxSceneSize } from "./scene-format.ts";
 import { check } from "./rules.ts";
 import type { Session } from "./session.ts";
@@ -209,7 +209,7 @@ export class Journal {
     check(title.length > 0 && title.toLowerCase() !== "_autosave", "Choose another scene name");
     check(!/^(con|prn|aux|nul|com[0-9]|lpt[0-9])$/i.test(title), "Choose another scene name");
     const file = automatic ? autosave : title + ".json";
-    const source = JSON.stringify(packScene(s, title));
+    const source = serializeScene(s, title);
     check(source.length <= maxSceneSize, "Scene too large to save");
     const revision = this.change;
     this.saving = true;
