@@ -10,6 +10,23 @@ const fixture = {
   bench: "benchmark",
   ui: "ui-test",
   play: "smoke",
+  skin: "skin",
+  playground: "playground",
+  range: "range",
+  sandbox: "sandbox",
+  resizing: "resizing",
+  digits: "digits",
+  hotbar: "hotbar",
+  limbs: "limbs",
+  fitting: "fitting",
+  crowd: "crowd",
+  midway: "midway",
+  party: "party",
+  takes: "takes",
+  motion: "motion",
+  controls: "controls",
+  mounting: "mounting",
+  workshop: "workshop",
   profile: "profile",
   optics: "optics",
   characters: "characters",
@@ -22,13 +39,42 @@ if (!fixture) throw Error("Unknown benchmark " + mode);
 const out = join(root, ".bench", "split", mode);
 const editor = "mods/editor";
 await mkdir(out, { recursive: true });
-await cp(join(root, "mods/core"), join(out, "mods/core"), { recursive: true });
-await cp(join(root, "mods/fur"), join(out, "mods/fur"), { recursive: true });
-await cp(join(root, "mods/fursuit"), join(out, "mods/fursuit"), { recursive: true });
-await cp(join(root, editor), join(out, editor), { recursive: true });
+for (const name of [
+  "core",
+  "fur",
+  "fursuit",
+  "playground",
+  "stunts",
+  "mischief",
+  "blasters",
+  "midway",
+  "editor",
+])
+  await cp(join(root, "mods", name), join(out, "mods", name), { recursive: true });
 // Keep test-only scripts out of the shipped game. Their imports must stay
 // inside the mod sandbox when staged alongside the real client entry.
-const suites = mode === "bench" ? ["suite"] : mode === "ui" ? ["ui-suite"] : [];
+const suites = [
+  "resizing",
+  "digits",
+  "hotbar",
+  "limbs",
+  "fitting",
+  "crowd",
+  "midway",
+  "party",
+  "controls",
+  "workshop",
+  "mounting",
+  "motion",
+  "takes",
+  "playtest",
+].includes(mode)
+  ? ["driver"]
+  : mode === "bench"
+    ? ["suite"]
+    : mode === "ui"
+      ? ["ui-suite"]
+      : [];
 for (const name of [fixture, ...suites]) {
   const text = await Bun.file(join(import.meta.dir, "bench", name + ".ts")).text();
   await Bun.write(
