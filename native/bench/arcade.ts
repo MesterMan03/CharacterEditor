@@ -91,8 +91,12 @@ run(
     yield* start("dodge");
     check(!round("dodge") && !s.props.size && !collectReadouts(s), "Cleanup failed");
     a.place([2, a.shape.ground, 0]);
+    // A guest-owned controller claim must still be able to play a
+    // complete round. The script cannot directly command that player.
+    s.authority.assign(s.authority.host, "guest-test", a.id);
     yield* start("disco");
     const startTime = round("disco")!.started;
+    const history = g.journal.undoCount;
     c.focus([0, 2.55, 0], 1.7);
     yield* shot("dj");
     a.place([5, a.shape.ground, 0]);
@@ -109,6 +113,8 @@ run(
       "Missed stop penalty " + JSON.stringify(s.state.disco) + a.velocity,
     );
     info.disco = round("disco");
+    s.authority.assign(s.authority.host, "guest-test");
+    check(g.journal.undoCount === history, "Animated props filled undo history");
     s.speed = 3;
     while (round("disco") && s.seconds - startTime < 46) yield;
     check(!round("disco") && !s.props.size, "Disco props left behind");
@@ -116,6 +122,9 @@ run(
     s.forget(round("disco")!.parts.dj);
     yield* idle(12);
     check(!round("disco"), "Removed UFO didn't stop round");
+    const until = s.seconds + 7.5;
+    while (s.seconds < until) yield;
+    check(!collectReadouts(s) && s.state.disco.active === null, "Scoreboard didn't retire");
   },
   7000,
 );

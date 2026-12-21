@@ -116,7 +116,9 @@ registerActivity({
         record.caught = true;
         data.bounced = label(a);
         points(a, -1);
-        send({ op: "impulse", id: a.id, vector: [0, a.mass * 9, 0] });
+        // A small physical pulse also works on guest-controlled participants.
+        // Leave their control claims and their own input stream intact.
+        send({ op: "blast", at: [a.at[0], a.at[1] - 0.18, a.at[2]], radius: 0.54, power: 13.5 });
       }
       if (since >= end && record.ran && !record.caught) points(a, 2);
     }
