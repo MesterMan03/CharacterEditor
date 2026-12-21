@@ -14,11 +14,25 @@ run("grips", function* (): Generator<Step> {
     fixed: true,
     size: [4, 2.6, 0.1],
   });
+  info.rest = a.fit.model.links.filter((l) => /^(arm|forearm|hand|finger|thumb).*L/.test(l.name));
   const guns = [...s.mod.shelf.weapons.values()];
+  const grips: unknown[] = [];
+  info.grips = grips;
   for (const gun of guns) {
     s.weapons.equip(a.id, gun.ref);
     yield* idle(20);
     yield* shot(gun.id);
+    const shotAt = s.weapons.get(a.id)!.display!;
+    grips.push({
+      id: gun.id,
+      position: shotAt.position,
+      hands: ["handL", "handR"].map((joint) =>
+        P.rotate(
+          P.inverse(shotAt.rotation),
+          P.minus(a.fit.point({ joint, fraction: 0.65 }), shotAt.position),
+        ),
+      ),
+    });
     check(s.weapons.get(a.id)?.display && mirror.feed, "Missing held weapon or reflection");
   }
   s.forget(mirror.id);

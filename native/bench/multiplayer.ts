@@ -15,7 +15,8 @@ import {
   type as typeText,
 } from "./driver.ts";
 import { check } from "../../mods/editor/scripts/playground/rules.ts";
-import { distance, type Point3 } from "../../mods/editor/scripts/playground/space.ts";
+import { rotateView } from "../../mods/editor/scripts/playground/camera.ts";
+import { P, distance, type Point3 } from "../../mods/editor/scripts/playground/space.ts";
 const log = (s: string) => Engine.log("info", "Multiplayer " + tick + " " + s);
 const mouse = (dx: number, dy = 0, left = false) => ({
   dx,
@@ -199,6 +200,7 @@ function* host(players: number, steam: boolean): Generator<Step> {
   yield* wait("other players saw initial rig", () =>
     guests.every((t) => t === one || s.weapons.get(t.play.actor!.id)?.ref === "blasters:confetti"),
   );
+  s.state.midway = { score: 37, internal: "private value" };
   s.issue({ op: "resize", id: block.id, size: [1.32, 0.82, 0.96] });
   yield* wait("new appearance", () => s.authority.claims.get(actor.id)?.revision === 1);
   check(
@@ -250,6 +252,10 @@ function* host(players: number, steam: boolean): Generator<Step> {
   yield* wait("guest released", () => !one.play.actor!.riding);
   yield* wait("guest mod", () => [...s.props.values()].some((t) => t.type === "mischief:comet"));
   info.guestTools = s.props.size;
+  // In a crowded spawn the downward ray can hit another player's arm
+  // immediately, producing a counteracting overhead blast. Use open ground.
+  for (const seat of guests)
+    if (seat !== one) seat.play.actor!.place([6 + seat.index, seat.play.actor!.shape.ground, 5]);
   yield* wait("remote launcher", () => s.weapons.get(actor.id)?.ref === "blasters:rocket");
   const guest = one.play.actor!;
   const floor = guest.position[1];
@@ -450,6 +456,23 @@ function* guest(index: number, players: number): Generator<Step> {
       room.latest!.gear.some((t) => t.id === id),
       "Missing weapon pose",
     );
+    yield* wait(
+      "scoreboard",
+      () => !!room.hud?.readings?.some(([name, v]) => name === "Bullseyes" && v === "37"),
+    );
+    check(!JSON.stringify(room.hud).includes("private value"), "Guest received private state");
+    yield* idle(42);
+    const turning: Point3[] = [];
+    for (let n = 0; n < 36; n++) {
+      yield { mouse: mouse(n < 18 ? 43 : -43, n < 18 ? -2 : 2) };
+      const lens = world.cameras.active,
+        gear = room.player.equipped;
+      check(gear && room.player.sample.arms, "Missing predicted arms or weapon");
+      turning.push(P.rotate(P.inverse(rotateView(lens)), P.minus(gear.position, lens.at)));
+    }
+    const drift = Math.max(...turning.map((v) => distance(v, turning[0])));
+    info.turnDrift = drift;
+    check(drift < 0.04, "Guest weapon drift " + drift);
     yield* shot("armed");
     yield* press("KeyP");
     check(!client.fps && !room.player.sample.player, "Private freecam");
@@ -557,6 +580,8 @@ function* guest(index: number, players: number): Generator<Step> {
       [...world.props.values()].some((t) => t.type === "mischief:comet"),
     );
     yield* shot("meteor");
+    // Let the passenger land and the meteor shower clear before taking a floor reference.
+    yield* idle(95);
     yield* press("Digit7");
     yield* wait("guest launcher", () => room.hud?.gun?.ref === "blasters:rocket");
     for (let i = 0; i < 8; i++) yield { mouse: mouse(0, 94) };

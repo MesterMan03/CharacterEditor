@@ -14,6 +14,8 @@ const fixture = {
   playground: "playground",
   range: "range",
   inventory: "inventory",
+  arcade: "arcade",
+  eyes: "eyes",
   grips: "grips",
   bandwidth: "bandwidth",
   rockets: "rockets",
@@ -58,6 +60,8 @@ for (const name of [
   "blasters",
   "midway",
   "modelbox",
+  "popcorn",
+  "dodge",
   "editor",
 ])
   await cp(join(root, "mods", name), join(out, "mods", name), { recursive: true });
@@ -75,6 +79,8 @@ if (mode === "models") {
 // inside the mod sandbox when staged alongside the real client entry.
 const suites = [
   "inventory",
+  "arcade",
+  "eyes",
   "grips",
   "bandwidth",
   "rockets",
