@@ -3,7 +3,7 @@
 struct Grid { columns:u32, rows:u32, stride:u32, count:u32, lengthScale:f32 }
 struct Basis { point:vec4f, normal:vec4f, tangent:vec4f }
 struct Anchor { basis:Basis, edges:vec4u }
-struct Hit { basis:Basis, edges:vec4u, face:vec3f }
+struct Hit { basis:Basis, edges:vec4u, face:vec3f, indices:vec3u }
 struct Root { origin:vec4f, groom:vec4f, lock:vec4f, material:vec4f, rng:vec4f }
 @group(0) @binding(0) var<uniform> grid:Grid;
 @group(0) @binding(1) var<storage,read> mesh:array<f32>;
@@ -48,7 +48,7 @@ fn resolve(pos:vec2f) -> Hit {
         let a=cell.y*grid.stride+cell.x;
         let b=cell.y*grid.stride+((cell.x+1u)%grid.stride);
         return Hit(basis(vertex(12u*select(a,b+grid.stride,upper)),vertex(12u*b),
-            vertex(12u*(a+grid.stride)),select(f,1.-f.yx,upper)),vec4u(),vec3f());
+            vertex(12u*(a+grid.stride)),select(f,1.-f.yx,upper)),vec4u(),vec3f(),vec3u());
     }
     let d=u32(mesh[0])+2u*(cell.x+cell.y*grid.columns);
     let n=u32(mesh[d]);
@@ -81,7 +81,8 @@ fn resolve(pos:vec2f) -> Hit {
             // Compact parent triangle and barycentrics for on-surface siblings.
             let edges=vec4u(pack2x16float(ab.xy),pack2x16float(vec2f(ab.z,ac.x)),
                 pack2x16float(ac.yz),pack2x16float(w));
-            return Hit(g,edges,safe(face,g.normal.xyz));
+            let addresses=vec3u(address(i),address(i+1u),address(i+2u));
+            return Hit(g,edges,safe(face,g.normal.xyz),(addresses-4u)/12u);
         }
     }
     return Hit();
@@ -157,4 +158,18 @@ fn anchor(@builtin(global_invocation_id) gid:vec3u) {
     var g=hit.basis;
     if(grid.stride==0u) {g.point.w=cutoff(root,g,hit.face);}
     frames[k]=Anchor(g,hit.edges);
+}
+
+// Immutable topology permits resolving a guide once. Retain the three
+// welded vertex IDs and barycentrics, never a blended skin weight at a root.
+struct Binding { indices:vec3u, bary:u32, stop:f32, area:f32, radius:f32, pad:f32 }
+@group(0) @binding(3) var<storage,read_write> bindings:array<Binding>;
+@compute @workgroup_size(64)
+fn bindGuides(@builtin(global_invocation_id) gid:vec3u) {
+    let k=gid.x;
+    if(k>=grid.count){return;}
+    let r=roots[k];
+    let hit=resolve(saturate(r.origin.xy+.5));
+    let g=hit.basis;
+    bindings[k]=Binding(hit.indices,hit.edges.w,cutoff(r,g,hit.face),g.normal.w,g.tangent.w,0.);
 }

@@ -143,7 +143,12 @@ export function tiledLayout() {
     rebuilt = false;
     return sorted.subarray(0, at);
   }
-  function* arrangeSteps(fiber: Float32Array, colors: Uint8Array, cells: number[][], batch: number) {
+  function* arrangeSteps(
+    fiber: Float32Array,
+    colors: Uint8Array,
+    cells: number[][],
+    batch: number,
+  ) {
     const source = fiber.slice();
     const dye = new Uint32Array(colors.buffer);
     const original = dye.slice();
@@ -191,7 +196,7 @@ export function tiledLayout() {
     }
   }
   function write(bit: number, dest: Graphics.Buffer, src: Float32Array | Uint8Array, step: number) {
-    for (let i = 0; i < changes.length; ) {
+    for (let i = 0; i < changes.length;) {
       if (!(changes[i] & bit)) {
         ++i;
         continue;

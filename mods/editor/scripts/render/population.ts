@@ -26,7 +26,12 @@ function* bodyFaces(surface: Surface, fiber: Float32Array, batch: number) {
 // A uniform UV guide owns 1/count of the parameter domain. Stratify its
 // offspring using the permanent seed used for Thin/Thicken. Integer crossings
 // retain every previous root, including when an edit is undone.
-export function* surfaceOrderSteps(surface: Surface, fiber: Float32Array, order: Uint32Array, batch = Infinity) {
+export function* surfaceOrderSteps(
+  surface: Surface,
+  fiber: Float32Array,
+  order: Uint32Array,
+  batch = Infinity,
+) {
   const sizes = new Uint16Array(count);
   const faces = surface.body ? yield* bodyFaces(surface, fiber, batch) : null;
   // Interleave the spatially sorted guides inside each of the 32 LOD

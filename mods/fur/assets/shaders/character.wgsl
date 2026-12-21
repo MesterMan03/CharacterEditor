@@ -51,6 +51,11 @@ fn materialVertex(clip:vec4f,p:vec3f,n:vec3f,uv:vec2f)->Vertex {
 @vertex fn vs_main(@location(0) p:vec3f,@location(1) uv:vec2f,@location(2) n:vec3f)->Vertex{
     return materialVertex(camera.vp*vec4f(p,1.),p,n,uv);
 }
+@group(1) @binding(0) var<uniform> actorModel:mat4x4f;
+@vertex fn actorSheet(@location(0) p:vec3f,@location(1) uv:vec2f,@location(2) n:vec3f)->Vertex{
+    let world=actorModel*vec4f(p,1.);
+    return materialVertex(camera.vp*world,world.xyz,(actorModel*vec4f(n,0.)).xyz,uv);
+}
 fn hash(p:vec3f)->f32{
     var q=fract(p*.1031);
     q+=dot(q,q.yzx+33.33);
@@ -431,12 +436,19 @@ fn grow(i:u32,id:u32,axis:vec3f,settings:Scale)->Fiber {
         n+(.113+.738*nap)*(lock-.5)+(.138+.108*nap)*(k-.5)+.067*dir,groom);
     return Fiber(x,normalize(normal),pow(dye,vec3f(2.2)),bright);
 }
-@vertex fn worldPile(@builtin(vertex_index) i:u32,@builtin(instance_index) id:u32)->Vertex{
+fn dressedPile(i:u32,id:u32)->Vertex{
     let axis=normalize((vec4f(camera.position-item.model[3].xyz,0.)*item.model).xyz);
     let f=grow(i,id,axis,scale);
     let p=item.model*vec4f(f.p,1.);
     let n=(item.model*vec4f(f.n,0.)).xyz;
     return Vertex(camera.vp*p,p.xyz,n,f.c,vec2f(f.k,0.),6u);
+}
+@vertex fn worldPile(@builtin(vertex_index) i:u32,@builtin(instance_index) id:u32)->Vertex{
+    return dressedPile(i,id);
+}
+@group(1) @binding(3) var<storage,read> limbSeeds:array<u32>;
+@vertex fn limbPile(@builtin(vertex_index) i:u32,@builtin(instance_index) index:u32)->Vertex{
+    return dressedPile(i,limbSeeds[index]);
 }
 @vertex fn printPile(@builtin(vertex_index) i:u32,@builtin(instance_index) id:u32)->Vertex{
     let f=grow(i,id,photo.eye,photo.pile);

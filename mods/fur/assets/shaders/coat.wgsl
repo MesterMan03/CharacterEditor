@@ -444,7 +444,7 @@ fn meshVisibility(p:vec3f)->f32{
     out=finishHair(q,clip,l,n);
     out.p=center.xyz;
     out.tangent=tangent;
-    if(lights.suns>0u && lights.sun[0].pad>.5){out.direct=visibility(q.point.xyz);}
+    if(lights.suns>0u && lights.sun[0].pad>.5 && f.shadow>0.){out.direct=visibility(q.point.xyz);}
     return out;
 }
 fn dyedColor(input: LitHair) -> vec3f {
