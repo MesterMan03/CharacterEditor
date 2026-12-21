@@ -5,6 +5,11 @@ mods = [
     "mods/core",
     "mods/fur",
     "mods/fursuit",
+    "mods/playground",
+    "mods/stunts",
+    "mods/mischief",
+    "mods/blasters",
+    "mods/midway",
     "mods/editor",
 ]
 
@@ -16,4 +21,4 @@ version = "0.1.0"
 
 [build.numbers]
 web-wasm32 = 10
-windows-x86_64 = 6
+windows-x86_64 = 12
