@@ -55,7 +55,7 @@ export function blend(a: Lens, b: Lens, k: number): Lens {
   );
 }
 export class Cameras {
-  readonly eye = Scene.createEntity().setComponent(new C.Transform());
+  readonly eye = Scene.createEntity().setComponent(new C.Transform()).setInterpolation(false);
   free = lens();
   active: Lens = this.free;
   shots: Shot[] = [];

@@ -128,6 +128,10 @@ export function span(v: Data, seconds: number): Span {
         : a.view,
   };
 }
+export function rootAt(ch: Channel, f: Moment) {
+  const row = f.rows.get(ch.id);
+  return row ? pose(point(row, 1), rot(row, 4)) : undefined;
+}
 export function sampleAt(ch: Channel, f: Span) {
   const a = f.a.rows.get(ch.id);
   if (!a) return;

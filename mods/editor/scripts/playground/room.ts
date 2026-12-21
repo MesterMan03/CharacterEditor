@@ -19,6 +19,7 @@ export type ReviewView = {
   actors: Set<string>;
   player?: string;
   limb?: string;
+  arms?: JointPose;
   scope?: boolean;
 };
 export type Hit = {
@@ -261,6 +262,7 @@ export class Room {
         mirror,
         ownView: review ? review.player === a.id : own && this.player === a,
         limb: review?.limb,
+        arms: review?.player === a.id ? review.arms : undefined,
         scope: review?.scope,
         quality,
       });

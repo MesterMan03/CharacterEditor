@@ -40,6 +40,7 @@ export type Appearance = {
   visible: boolean;
   mirror: number;
   ownView: boolean;
+  arms?: JointPose;
   limb?: string;
   scope?: boolean;
   quality: number;
@@ -398,6 +399,7 @@ export class Actor {
       q,
       visible || view.ownView ? limb : "",
       !!view.mirror,
+      view.arms,
     );
     this.clipped = false;
   }

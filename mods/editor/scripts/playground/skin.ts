@@ -206,7 +206,9 @@ export function skinInstance(p: Programs, s: Costume) {
       0,
     ]);
     const bones = buffer(palette.byteLength),
-      object = buffer(64);
+      object = buffer(64),
+      armObject = buffer(64),
+      prevArm = world.slice();
     const vertices = buffer(s.rest.size),
       pile = buffer(s.pile?.data ?? 4);
     const frame = buffer(320),
@@ -266,9 +268,9 @@ export function skinInstance(p: Programs, s: Costume) {
       underused = 0;
       return true;
     }
-    const sheet = (source: G.Buffer, count: number, first = 0): G.Draw => ({
+    const sheet = (source: G.Buffer, count: number, first = 0, model = object): G.Draw => ({
       pipeline: p.mesh,
-      bindings: [object],
+      bindings: [model],
       buffers: [vertices],
       indices: { buffer: source, count, first },
     });
@@ -344,15 +346,18 @@ export function skinInstance(p: Programs, s: Costume) {
       }
       return draws;
     }
-    function firstView(part: string, steps: number, includeCoat: boolean) {
+    function firstView(part: string, steps: number, includeCoat: boolean): G.Draw[] {
+      if (part === "limbs")
+        return [...firstView("arms", steps, includeCoat), ...firstView("legs", steps, includeCoat)];
+      const model = part.startsWith("arm") ? armObject : object;
       const area = s.sections;
       const [first, count] = area.mesh[part];
-      const draws: G.Draw[] = count ? [sheet(s.limbs, count, first)] : [];
+      const draws: G.Draw[] = count ? [sheet(s.limbs, count, first, model)] : [];
       const [at, n] = area.coat[part];
       if (n && includeCoat) {
         const fibers = coatDraws(
           p.coat,
-          [frame, s.roots, frames!, s.dye, p.depth, p.mass, object],
+          [frame, s.roots, frames!, s.dye, p.depth, p.mass, model],
           s.limbs,
           n,
           steps,
@@ -362,7 +367,7 @@ export function skinInstance(p: Programs, s: Costume) {
           draws.push({ ...draw, firstInstance: at + (draw.firstInstance ?? 0) });
       }
       if (s.pile) {
-        const bindings = [scale, object, pile, s.limbs];
+        const bindings = [scale, model, pile, s.limbs];
         for (const [layer, firstVertex, vertexCount] of [
           [area.basic, 0, 3],
           [area.detail, 3, 48],
@@ -388,6 +393,7 @@ export function skinInstance(p: Programs, s: Costume) {
       quality: number,
       firstPerson?: string,
       reflected = false,
+      arms?: JointPose,
     ) {
       // Quantise draw counts so camera motion doesn't recreate bind groups every frame.
       const size = Math.max(0, Math.round(span / 12) * 12);
@@ -448,6 +454,13 @@ export function skinInstance(p: Programs, s: Costume) {
       if (changed(world, oldWorld)) {
         object.write(world);
         oldWorld.set(world);
+      }
+      if (part) {
+        if (arms) matrix(world, 0, arms);
+        if (changed(world, prevArm)) {
+          armObject.write(world);
+          prevArm.set(world);
+        }
       }
       for (let i = 0; i < s.model.links.length; i++) {
         const l = s.model.links[i];

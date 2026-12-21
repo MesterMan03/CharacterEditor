@@ -192,7 +192,7 @@ export class Replica {
     view.yaw = b.view.yaw + look.yaw;
     view.pitch = clamp(b.view.pitch + look.pitch, -90, 90);
     view.fov = clamp((view.fov * s.prefs.values.viewFov) / h.fov, 8, 145);
-    const r = this.player.draw({ a, b, mix, view }, d, fps);
+    const r = this.player.draw({ a, b, mix, view }, d, fps, fps);
     s.render(i, fps ? view : undefined, false, r);
     this.game.effects.render(this.game.room, b);
   }

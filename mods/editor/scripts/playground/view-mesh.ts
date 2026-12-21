@@ -49,6 +49,7 @@ export function* firstPersonMesh(
       }
       info.arms = [start, data[0].length + data[1].length];
       info.limbs = [start, offset - start];
+      info.legs = [start + info.arms[1], data[2].length + data[3].length];
       return info;
     }
     return { data, ranges };
