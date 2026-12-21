@@ -152,6 +152,7 @@ function launcher(): Weapon {
   }
   return {
     id: "rocket",
+    item: { slot: 7, label: "RPG", icon: "rocket" },
     name: "Rocket launcher",
     description:
       "Fire at your feet to rocket jump. Aim behind you to boost forward. Direct hits make characters go floppy.",
@@ -190,6 +191,7 @@ function launcher(): Weapon {
 const weapons: Weapon[] = [
   {
     id: "zip",
+    item: { slot: 1, label: "Zip", icon: "gun" },
     name: "Zip pistol",
     description: "A precise pop with a quick reset. Three hits disable a limb.",
     color: "#ff9360",
@@ -205,6 +207,7 @@ const weapons: Weapon[] = [
   },
   {
     id: "soda",
+    item: { slot: 2, label: "Soda", icon: "gun" },
     name: "Soda sprayer",
     description: "Hold to shower a target. A little less accurate at a distance.",
     color: "#63edbb",
@@ -222,6 +225,7 @@ const weapons: Weapon[] = [
   },
   {
     id: "confetti",
+    item: { slot: 3, label: "Pop", icon: "blast" },
     name: "Confetti cannon",
     description: "Twelve pellets in a fan. Can hit more than one limb per shot.",
     color: "#ff76b5",
@@ -239,6 +243,7 @@ const weapons: Weapon[] = [
   },
   {
     id: "needle",
+    item: { slot: 4, label: "Star", icon: "target" },
     name: "Stargazer",
     description: "Pinpoint pulse with a scope. Hold aim for 4× magnification.",
     color: "#6bd7ff",
@@ -255,6 +260,7 @@ const weapons: Weapon[] = [
   },
   {
     id: "skip",
+    item: { slot: 5, label: "Skip", icon: "path" },
     name: "Skip shot",
     description: "Bounces three times. Bank a shot off the floor or the mirror.",
     color: "#edcf59",
@@ -272,6 +278,7 @@ const weapons: Weapon[] = [
   },
   {
     id: "hoover",
+    item: { slot: 6, label: "Pull", icon: "wind" },
     name: "Backdraft",
     description: "Pull loose objects toward you and launch them upward.",
     color: "#ba8fff",
