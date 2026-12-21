@@ -34,7 +34,19 @@ export type PropModel = {
   /** Auto uses triangles when fixed and a convex hull when moving. */
   collision?: ModelCollision;
 };
-export type Prop = Named &
+/** Optional presentation in a player's first-person inventory. The preferred
+ * slot is a suggestion for new players. A saved loadout always takes priority. */
+export type ItemStyle = {
+  slot?: number;
+  icon?: string;
+  color?: string;
+  /** A short label under the icon. The inventory shows the full name. */
+  label?: string;
+  /** For click tools, an optional description of the alternate action. */
+  secondary?: string;
+};
+export type InventoryItem = Named & { item?: ItemStyle | false };
+export type Prop = InventoryItem &
   Part & {
     category?: string;
     model?: PropModel;
@@ -107,7 +119,7 @@ export type Projectile = {
   /** Optional visual in metres, nose at the origin and pointing along +Z. */
   parts?: Part[];
 };
-export type Weapon = Named & {
+export type Weapon = InventoryItem & {
   color: string;
   parts: Part[];
   muzzle: Point3;
@@ -212,7 +224,7 @@ export type Field =
   | { key: string; name: string; value: boolean }
   | { key: string; name: string; options: string[]; value: string };
 export type Settings = Record<string, string | number | boolean>;
-export type Tool = Named & {
+export type Tool = InventoryItem & {
   category?: string;
   hint?: string;
   settings?: Field[];
@@ -295,7 +307,7 @@ export type Plan = {
   >;
   fields?: ForceField[];
 };
-export type Blueprint = Named & Plan;
+export type Blueprint = InventoryItem & Plan;
 // These are intentions sent to the session owner. IDs are stable scene IDs,
 // never engine entity handles or player-supplied array positions.
 export type Command =
@@ -388,6 +400,9 @@ export type View = {
   selected?: Id;
 };
 export type InputHit = {
+  /** First-person item context, absent on freecam tool events. */
+  slot?: number;
+  secondary?: boolean;
   /** Acting character for a first-person tool, assigned by the host. */
   actor?: Id;
   at: Point3;
@@ -533,6 +548,14 @@ export function registerTool(tool: Tool, use: Listener) {
     if ((e.kind === "use" || e.kind === "drag" || e.kind === "release") && e.tool === tool.id)
       use(ctx);
   });
+}
+/** Add a click item to the inventory and the freecam tool palette. The
+ * provider must opt in to remote use with guest: true. */
+export function registerItem(
+  item: Omit<Tool, "continuous" | "item"> & { item?: ItemStyle },
+  use: Listener,
+) {
+  return registerTool({ ...item, continuous: false }, use);
 }
 /** Register a behavior with its own handler without replacing existing tools. */
 export function registerBehavior(behavior: Behavior, think: Listener) {

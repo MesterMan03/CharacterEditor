@@ -185,6 +185,20 @@ function validate(provider: string, p: Pack) {
           !used.has(item.id),
         "Invalid or duplicate " + section + " ID",
       );
+      if ("item" in item && item.item !== false && item.item !== undefined) {
+        const d = item.item;
+        check(
+          d &&
+            typeof d === "object" &&
+            !Array.isArray(d) &&
+            (d.slot === undefined || (Number.isInteger(d.slot) && number(d.slot, 1, 9))) &&
+            (d.color === undefined || color(d.color)) &&
+            (d.icon === undefined || localKey(d.icon)) &&
+            (d.label === undefined || (named(d.label) && d.label.length <= 20)) &&
+            (d.secondary === undefined || named(d.secondary)),
+          "Invalid inventory item in " + section,
+        );
+      }
       used.add(item.id);
     }
   }

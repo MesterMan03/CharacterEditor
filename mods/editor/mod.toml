@@ -14,4 +14,4 @@ client = "scripts/client.ts"
 [dependencies]
 core = "*"
 fur = "^0.1.0"
-playground = "^0.1.1"
+playground = "^0.1.2"

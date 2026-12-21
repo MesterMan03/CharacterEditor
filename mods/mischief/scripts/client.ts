@@ -1,6 +1,6 @@
 // Example for add-on authors. All gameplay runs through the public SDK.
 // No dependency on editor files, render handles or internal actor classes.
-import { registerPack, registerTool } from "@mods/playground";
+import { registerPack, registerTool, registerItem } from "@mods/playground";
 
 registerPack({
   props: [
@@ -17,9 +17,10 @@ registerPack({
   ],
   settings: [{ key: "power", name: "Force multiplier", min: 0.25, max: 3, step: 0.25, value: 1 }],
 });
-registerTool(
+registerItem(
   {
     id: "pop",
+    item: { icon: "bolt", color: "#ffcf88", label: "Pop", secondary: "Pull objects inward" },
     guest: true,
     name: "Popcorn",
     category: "Mischief",
@@ -35,13 +36,14 @@ registerTool(
       op: "blast",
       at: event.hit.at,
       radius: Number(event.settings.radius),
-      power: Number(event.settings.force) * Number(settings.power),
+      power: Number(event.settings.force) * Number(settings.power) * (event.hit.secondary ? -1 : 1),
     });
   },
 );
 registerTool(
   {
     id: "meteor",
+    item: { icon: "spark", color: "#ff9ddc", label: "Rain" },
     guest: true,
     name: "Meteor shower",
     category: "Mischief",
