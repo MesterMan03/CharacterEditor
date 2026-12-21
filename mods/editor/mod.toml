@@ -6,7 +6,7 @@ description = "Character creation and Playground"
 id = "editor"
 name = "Character Editor"
 sides = ["client"]
-version = "0.1.1"
+version = "0.1.2"
 
 [script]
 client = "scripts/client.ts"

@@ -50,12 +50,37 @@ export class Replica {
   get progress() {
     return this.modelJobs?.job.label;
   }
-  describe(serial: number, body: string) {
+  describe(
+    serial: number,
+    body: string,
+    actor: string,
+    offered: number | undefined,
+    asset: Asset | undefined,
+  ) {
     if (serial <= this.serial) return;
     const r = readRoster(body, this.room);
     const s = this.room;
     const need = new Set(r.actors.map((a) => a.model));
     const selected = new Set(r.props.map((p) => p.id));
+    if (r.ownRevision !== undefined) {
+      const own = r.actors.find((a) => a.id === actor);
+      check(own, "Missing local character in roster");
+      if (!this.models.has(own.model)) {
+        check(
+          asset &&
+            offered === r.ownRevision &&
+            asset.costume.model.links.length === own.bones!.length &&
+            asset.costume.model.links.every((j, k) => j.name === own.bones![k]),
+          "Shared character differs from your local rig",
+        );
+        this.models.set(own.model, s.assets.retain(asset));
+        this.waiting.delete(own.model);
+        if (this.modelJobs?.model === own.model) {
+          this.modelJobs.job.cancelled = true;
+          this.modelJobs = undefined;
+        }
+      }
+    }
     if (r.stage !== s.stage.ref) s.setStage(s.mod.shelf.stages.get(r.stage) ?? fallback, false);
     s.env.lighting = r.lighting;
     for (const a of s.actors.values()) {

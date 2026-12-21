@@ -54,6 +54,7 @@ export class Guest {
   private age = 0;
   private delay = 0;
   private act = 0;
+  private offered?: number;
   private draft?: { model: number; text: string };
   private upload?: Transfer;
   get progress() {
@@ -87,6 +88,7 @@ export class Guest {
       this.enqueue(() => {
         this.editing = false;
         this.draft = this.upload = undefined;
+        this.offered = undefined;
         this.game.nav.report("Change declined · " + v.text);
       }),
     );
@@ -146,7 +148,13 @@ export class Guest {
         roster = undefined;
         this.enqueue(() => {
           check(this.welcome && this.replica, "Missing player assignment");
-          this.replica.describe(pending.serial, pending.body);
+          this.replica.describe(
+            pending.serial,
+            pending.body,
+            this.welcome.actor,
+            this.offered,
+            this.source?.asset,
+          );
         });
       }
       this.message = v;
@@ -163,8 +171,9 @@ export class Guest {
   private offer(model: number) {
     const a = this.source;
     check(a, "Choose a character");
-    const text = JSON.stringify(a.asset.costume.recipe);
+    const text = a.asset.recipeText;
     check(text.length <= recipeLimit, "Character is too large to share");
+    this.offered = model;
     this.draft = { model, text };
     return { name: a.name.trim().slice(0, 90) || "Guest", family: a.type };
   }

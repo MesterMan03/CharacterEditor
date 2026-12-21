@@ -369,6 +369,11 @@ function* guest(index: number, players: number): Generator<Step> {
     world = room.room;
   yield* wait("actors", () => world.actors.size === players);
   const id = client.welcome!.actor;
+  info.owned = room.roster!.ownRevision ?? -1;
+  check(
+    room.roster!.ownRevision === 0 && world.actors.get(id)?.asset === client.source?.asset,
+    "Client did not reuse own bake " + info.owned,
+  );
   const cues: string[] = [];
   const onCue = app.ext.cue.bind(app.ext);
   app.ext.cue = (cue) => {
@@ -448,6 +453,11 @@ function* guest(index: number, players: number): Generator<Step> {
     check(
       world.onscreen && client.welcome!.actor === id && room.hud?.gun?.rounds === ammo - 1,
       "Rebake lost player identity",
+    );
+    check(
+      Number(room.roster!.ownRevision) === 1 &&
+        world.actors.get(id)?.asset === client.source?.asset,
+      "Rebake was not shared locally",
     );
     yield* wait("first request", () => !!room.hud?.request);
     const first = room.hud!.request!.id;

@@ -2,7 +2,9 @@ import { Graphics, Profiler } from "@whatever-engine/api";
 import { prepareSuit, type Source } from "./wardrobe.ts";
 import { actorPipelines, uploadSuit, skinInstance, type Costume } from "./skin.ts";
 
-export type Asset = { costume: Costume; users: number; key: string };
+// The immutable bake already has a normalized recipe string in the cache.
+// Reuse it for each recipient instead of stringifying a multi-MB suit again.
+export type Asset = { costume: Costume; users: number; key: string; recipeText: string };
 export type Build = {
   name: string;
   label: string;
@@ -68,6 +70,7 @@ export class Closet {
                   costume: uploadSuit(this.pipes, step.value),
                   key,
                   users: 0,
+                  recipeText: normalized,
                 };
                 this.cache.set(key, asset);
                 this.cache.set(normalized, asset);

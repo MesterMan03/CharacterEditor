@@ -26,6 +26,7 @@ type Upload = {
   data: Incoming;
   ticket?: EditTicket;
   source?: Source;
+  original?: string;
   job?: Build;
 };
 export type Link = {
@@ -47,6 +48,7 @@ export type Link = {
   credits: number;
   sending: boolean;
   sent: Set<number>;
+  known?: { asset: Asset; revision: number };
   transfer?: Transfer;
   cooldown: number;
   lastTool: number;
@@ -266,6 +268,7 @@ export class Listen {
     l.timeout = 120;
     if (text) {
       u.source = fromText("Shared character", text);
+      u.original = text;
       check("file" in u.source && u.source.file.sheet?.body, "Missing character");
       const family = u.source.file.sheet.body.family;
       check(
@@ -304,6 +307,9 @@ export class Listen {
           l.left = messageOf(e);
         });
     }
+    // The host may normalize an old format or replace data during baking.
+    // Send that result as usual unless the upload was already byte-identical.
+    l.known = asset.recipeText === u.original ? { asset, revision: u.model } : undefined;
     l.upload = undefined;
   }
   private cancel(l: Link) {
@@ -401,14 +407,16 @@ export class Listen {
     if (l.serial !== frame.serial) {
       l.serial = frame.serial;
       for (const id of l.sent) if (!this.scene.models.has(id)) l.sent.delete(id);
-      await this.server.send(l.peer, "party.roster", { serial: l.serial, body: this.scene.text });
+      const { body, model } = this.scene.forPlayer(l.actor!, l.known);
+      if (model !== undefined) l.sent.add(model);
+      await this.server.send(l.peer, "party.roster", { serial: l.serial, body });
     }
     if (this.closed || l.left) return;
     await this.server.send(l.peer, "party.frame", frame);
     if (!l.transfer) {
       const next = [...this.scene.models].find(([id]) => !l.sent.has(id));
       if (!next) return;
-      l.transfer = new Transfer(next[0], JSON.stringify(next[1].costume.recipe));
+      l.transfer = new Transfer(next[0], next[1].recipeText);
     }
     const sending = l.transfer;
     for (let i = 0; i < 2 && !this.closed && !l.left && l.transfer === sending; i++) {

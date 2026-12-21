@@ -18,7 +18,13 @@ import { storeTake, readTake, type Reel } from "./tape-file.ts";
 
 export type Member = Channel & { model: number; player?: number };
 export type Part = Pick<PropState, "id" | "type" | "options" | "name">;
-export type Roster = { stage: string; lighting: Lighting; actors: Member[]; props: Part[] };
+export type Roster = {
+  ownRevision?: number;
+  stage: string;
+  lighting: Lighting;
+  actors: Member[];
+  props: Part[];
+};
 export type Ask = { id: number; seconds: number; carrier: string; rider: string; preset?: string };
 export type Hud = {
   status: string;
@@ -66,7 +72,19 @@ export class SceneStream {
   private refresh = 0;
   private channels = new Map<string, Channel>();
   private stamp = 0;
+  private roster?: Roster;
   constructor(readonly game: Game) {}
+  // A return visit can reuse only this recipient's own accepted upload.
+  // Never infer identity from the character's name or a client's model ID.
+  forPlayer(id: string, known?: { asset: Asset; revision: number }) {
+    const player = this.roster?.actors.find((a) => a.id === id);
+    if (!known || !player || this.models.get(player.model) !== known.asset)
+      return { body: this.text };
+    return {
+      body: JSON.stringify({ ...this.roster, ownRevision: known.revision }),
+      model: player.model,
+    };
+  }
   private describe() {
     const game = this.game,
       s = game.room;
@@ -103,6 +121,7 @@ export class SceneStream {
     const text = JSON.stringify(roster);
     if (text === this.text) return;
     this.text = text;
+    this.roster = roster;
     this.serial++;
     this.models = models;
     this.channels = new Map([...actors, ...props].map((c) => [c.id, c]));
@@ -192,6 +211,7 @@ export function readRoster(text: string, room: Room) {
   const r = JSON.parse(text) as Roster;
   check(
     r &&
+      (r.ownRevision === undefined || natural(r.ownRevision)) &&
       key(r.stage) &&
       (r.stage === "studio" || room.mod.shelf.stages.has(r.stage)) &&
       Array.isArray(r.actors) &&
