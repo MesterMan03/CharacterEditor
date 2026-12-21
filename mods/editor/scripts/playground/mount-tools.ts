@@ -1,6 +1,7 @@
+import { mountHandles } from "./mount-handles.ts";
 import { nameFor } from "./keymap.ts";
 import type { Attachment, Lock, Mount } from "@mods/playground";
-import { P, clamp, zero, worldPoint, rayPlane, type Point3 } from "./space.ts";
+import { P, zero, worldPoint, type Point3 } from "./space.ts";
 import type { Toolbox, Cursor } from "./toolbox.ts";
 import type { Guides } from "./guides.ts";
 import { MountDraft, mirrorMount, flipLock, type Seat } from "./mount-draft.ts";
@@ -39,7 +40,7 @@ export function mountTools(b: Toolbox) {
     pending: Attachment | undefined,
     who: Seat = "rider",
     joint = "armL";
-  let drag: { at: Point3; q: Point3; v: Point3 } | undefined;
+
   const frame = () => d.frame(b.width);
   const start = (ref: string) => {
     const p = s.mod.shelf.mounts.get(ref);
@@ -143,53 +144,9 @@ export function mountTools(b: Toolbox) {
       b.arm("select");
     },
   });
-  b.add({
-    id: "mount-drag",
-    page: "Mount",
-    name: "Move rider",
-    icon: "move",
-    hint: "Drag to offset the rider · Shift for depth · Ctrl snaps",
-    arm: () => {
-      tab = "Root";
-      d.preview = true;
-    },
-    cancel: () => (drag = undefined),
-    idle: () => (drag = undefined),
-    mouse: ({ i, ray }) => {
-      if (!d.host || !d.guest) return;
-      if (!i.held) {
-        drag = undefined;
-        return;
-      }
-      const c = d.rig("carrier"),
-        r = d.rig("rider"),
-        m = d.mount;
-      if (i.pressed) {
-        const at = fitPoint(r, m.riderRoot);
-        const q = rayPlane(ray, at, s.cameras.direction);
-        if (q) drag = { at, q, v: [...m.offset] };
-      }
-      if (!drag) return;
-      const q = rayPlane(ray, drag.at, s.cameras.direction);
-      if (!q) return;
-      const diff = P.minus(q, drag.q);
-      const pivot =
-        m.carrierRoot && m.followRotation !== false
-          ? c.world[m.carrierRoot.joint].rotation
-          : c.root.rotation;
-      const v = P.rotate(P.inverse(pivot), diff);
-      const k = m.relative ? c.model.height : 1;
-      const next = P.plus(drag.v, i.shift ? [0, 0, -v[1]] : v, 1 / k);
-      d.change(
-        "move rider",
-        (n) => {
-          n.offset = next.map((t) =>
-            clamp(i.ctrl ? Math.round(t * 20) * 0.05 : t, -8, 8),
-          ) as Point3;
-        },
-        true,
-      );
-    },
+  mountHandles(b, d, (lock) => {
+    tab = lock ? "Locks" : "Root";
+    if (lock) part = "Axes";
   });
   function controls(l: List) {
     const { input: i } = l.ui;
@@ -233,7 +190,7 @@ export function mountTools(b: Toolbox) {
       tab,
       (v) => {
         tab = v;
-        b.arm("select");
+        b.arm(v === "Root" ? "mount-drag" : "select");
       },
       4,
     );
@@ -301,6 +258,7 @@ export function mountTools(b: Toolbox) {
       d.stage({ offset: zero(), locks: [] }, "Custom");
       d.captureRoot();
       tab = "Root";
+      b.arm("mount-drag");
       frame();
     });
     if (s.mounts.pairs.size) {
@@ -328,9 +286,18 @@ export function mountTools(b: Toolbox) {
       held = l.ui.input.held;
     l.header("Rider transform");
     l.row([
-      ["Drag rider", () => b.arm("mount-drag"), b.tool === "mount-drag" ? "on" : ""],
-      ["Keep spacing", () => d.captureRoot()],
+      ["Move", () => b.arm("mount-drag"), b.tool === "mount-drag" ? "on" : ""],
+      ["Rotate", () => b.arm("mount-turn"), b.tool === "mount-turn" ? "on" : ""],
       ["Frame", frame],
+    ]);
+    l.note(
+      b.tool === "mount-turn"
+        ? "Drag a ring around the rider. Hold Ctrl to snap."
+        : "Drag an arrow or the centre. Hold Shift for depth or Ctrl to snap.",
+    );
+    l.row([
+      ["Keep spacing", () => d.captureRoot()],
+      ["Zero rotation", () => d.change("reset angle", (n) => (n.angles = zero()))],
     ]);
     vector(
       l,
@@ -445,6 +412,10 @@ export function mountTools(b: Toolbox) {
       ["Previous", () => (d.slot = (k + m.locks.length - 1) % m.locks.length)],
       ["Next", () => (d.slot = (k + 1) % m.locks.length)],
       ["Mirror +", m.locks.length < 32 ? () => d.add(flipLock(lock)) : null],
+    ]);
+    l.row([
+      ["Move contact", () => b.arm("mount-offset"), b.tool === "mount-offset" ? "on" : ""],
+      ["Rotate contact", () => b.arm("mount-angle"), b.tool === "mount-angle" ? "on" : ""],
     ]);
     if (r) {
       const msg = r.broken
@@ -735,7 +706,7 @@ export function mountTools(b: Toolbox) {
       g.line(ca, ra, honey);
       g.dot(ca, cyan, 6);
       g.dot(ra, accent, 6);
-      g.label(ra, "Rider", accent);
+      if (!b.tool.startsWith("mount-")) g.label(ra, "Rider", accent);
     }
     if (selecting) {
       const side = actorFor();
