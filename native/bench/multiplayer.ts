@@ -174,6 +174,18 @@ function* guest(index: number, players: number): Generator<Step> {
   check(route, "Host never started");
   log("joining " + route);
   const solo = s.spawn("stunts:ball", [1, 1, 1]);
+  if (index === 1) {
+    s.mod.enable("mischief", false);
+    void net.join(a.id, route);
+    for (let k = 0; k < 1100 && !net.problem; k++) yield;
+    check(
+      net.problem && !net.active && net.mismatch.some((t) => t.includes("mischief")) && s.onscreen,
+      "Failed mod check " + net.problem,
+    );
+    yield* shot("mismatch");
+    info.mismatch = net.mismatch[0];
+    s.mod.enable("mischief", true);
+  }
   void net.join(a.id, route);
   yield* wait("first sample", () => !!net.client?.live);
   const client = net.client!,

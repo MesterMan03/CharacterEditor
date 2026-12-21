@@ -6,7 +6,8 @@ import type { Source } from "./wardrobe.ts";
 import type { Drive } from "./drive.ts";
 import { bodyTypes } from "../character/catalog.ts";
 import { check, named } from "./rules.ts";
-import { SceneStream, catalog } from "./net-state.ts";
+import { SceneStream, catalog, manifest } from "./net-state.ts";
+import { modDifferences } from "./mod-list.ts";
 import {
   chunks,
   Incoming,
@@ -31,6 +32,7 @@ type Upload = {
 export type Link = {
   peer: Peer;
   key: string;
+  compatible?: boolean;
   hello?: Hello;
   seat?: Seat;
   actor?: string;
@@ -59,6 +61,7 @@ let serial = 0;
 export class Listen {
   readonly links = new Map<string, Link>();
   readonly scene: SceneStream;
+  readonly mods: string;
   readonly manifest: string;
   readonly events: (() => void)[] = [];
   tools = true;
@@ -72,6 +75,7 @@ export class Listen {
     readonly lan: boolean,
   ) {
     this.scene = new SceneStream(game);
+    this.mods = manifest(game.room);
     this.manifest = catalog(game.room);
     server.onConnect((peer) => {
       if (this.closed) return;
@@ -98,6 +102,15 @@ export class Listen {
     });
     // Network callbacks can run between game frames. Queue scene mutations for
     // the beginning of a tick. Raw inputs and partial files contain no entities.
+    server.on("party.sync", (m, p) =>
+      this.handle(p, (l) => {
+        check(l.compatible === undefined && !l.seat, "Mod list already checked");
+        l.compatible = modDifferences(m.mods, this.mods).length === 0;
+        this.server.send(p, "party.sync", { mods: this.mods }).catch((e) => {
+          l.left = messageOf(e);
+        });
+      }),
+    );
     server.on("party.hello", (h, p) => this.handle(p, (l) => this.hello(l, h)));
     server.on("party.drive", (m, p) => this.handle(p, (l) => this.receive(l, m)));
     server.on("party.outfit", (m, p) => this.handle(p, (l) => this.outfit(l, m)));
@@ -168,6 +181,7 @@ export class Listen {
     this.events.push(fn);
   }
   private hello(l: Link, h: Hello) {
+    check(l.compatible, "Mod mismatch");
     check(!l.hello && !l.upload && !l.seat, "Already joined");
     check(
       h.catalog === this.manifest && bodyTypes.has(h.family),

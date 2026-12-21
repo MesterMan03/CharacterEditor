@@ -1,3 +1,4 @@
+import { modList, modDifferences } from "../mods/editor/scripts/playground/mod-list.ts";
 import {
   padButtons,
   buttons,
@@ -22,6 +23,27 @@ import { checkCommand, checkMount } from "../mods/editor/scripts/playground/rule
 import { props, stages } from "../mods/stunts/scripts/props.ts";
 import { mounts } from "../mods/stunts/scripts/mounts.ts";
 import type { Command, Mount, Pack } from "../mods/playground/scripts/sdk.ts";
+
+const addon = { id: "zoo", name: "Zoë 🦊", version: "0.3.12" };
+const loader = { id: "box", name: "Boxes", version: "0.1.0" };
+const installed = modList([addon, loader], new Set());
+assert.deepEqual(modDifferences(installed, modList([loader, addon], new Set())), []);
+assert.match(modDifferences(installed, modList([loader], new Set()))[0], /^Extra.*Zoë/);
+assert.match(modDifferences(modList([loader], new Set()), installed)[0], /^Missing.*Zoë/);
+assert.match(
+  modDifferences(modList([loader, { ...addon, version: "0.3.11" }], new Set()), installed)[0],
+  /^Version.*0\.3\.11.*0\.3\.12/,
+);
+assert.match(
+  modDifferences(modList([loader, { ...addon, name: "Zoo" }], new Set()), installed)[0],
+  /^Name.*Zoo.*Zoë/,
+);
+assert.match(
+  modDifferences(modList([loader, addon], new Set(["box"])), installed)[0],
+  /^Enable.*Boxes/,
+);
+assert.throws(() => modList([addon, addon], new Set()));
+assert.throws(() => modDifferences(installed, JSON.stringify([{ id: "bad" }])));
 
 // Include every editable action on a Controls page, reject engine keys and
 // check both old layouts and all one-key swaps for overlapping actions.

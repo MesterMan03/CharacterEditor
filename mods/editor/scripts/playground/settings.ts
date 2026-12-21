@@ -75,7 +75,7 @@ export class Settings {
     const next = [...i.keys].find((code) => i.edge(code));
     if (next) this.change(this.binding, next);
   }
-  draw(ui: UI, done: () => void, mods = false) {
+  draw(ui: UI, done: () => void, mods = false, online = false) {
     const { w, width } = ui;
     this.bind(ui);
     const wide = mods ? 640 : 574,
@@ -130,7 +130,7 @@ export class Settings {
       wide - 60,
       y + 580,
     );
-    if (mods) this.mods(l);
+    if (mods) this.mods(l, online);
     else if (this.tab === "Display") this.display(l);
     else if (this.tab === "Camera") this.view(l);
     l.finish();
@@ -327,7 +327,7 @@ export class Settings {
     }
     l.finish();
   }
-  mods(l: List) {
+  mods(l: List, online = false) {
     const p = this.preferences,
       registry = p.mods;
     l.note(
@@ -353,10 +353,16 @@ export class Settings {
             parts.map(([k, v]) => (v as unknown[]).length + " " + k).join("   ·   "),
             active ? cyan : mute,
           );
-        l.toggle("Enable in Playground", active, (on) => {
-          registry.enable(id, on);
-          p.changed();
-        });
+        if (online)
+          l.note(
+            (active ? "Enabled" : "Disabled") + "   ·   Leave the server to change active packs.",
+            mute,
+          );
+        else
+          l.toggle("Enable in Playground", active, (on) => {
+            registry.enable(id, on);
+            p.changed();
+          });
         if (active) l.fields(pack.settings, registry.values[id], () => p.changed());
       } else {
         const families = [...bodyTypes.entries()].filter(([k]) => k.startsWith(id + ":"));

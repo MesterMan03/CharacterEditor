@@ -2,7 +2,8 @@ import { Window } from "@whatever-engine/api";
 import { keyboard, neutral, type Drive } from "./drive.ts";
 import type { Game } from "./game.ts";
 import type { Controls } from "./input.ts";
-import { catalog } from "./net-state.ts";
+import { catalog, manifest } from "./net-state.ts";
+import { modDifferences } from "./mod-list.ts";
 import { check, key } from "./rules.ts";
 import {
   chunks,
@@ -159,12 +160,32 @@ export class Guest {
     return { name: a.name.trim().slice(0, 90) || "Guest", family: a.type };
   }
   async start() {
-    const identity = this.offer(0);
-    const packages = catalog(this.game.room);
+    const mine = manifest(this.game.room);
+    let answered = false;
+    this.client.on("party.sync", (m) =>
+      this.enqueue(() => {
+        check(!answered, "Mod list already checked");
+        answered = true;
+        const issues = modDifferences(mine, m.mods);
+        if (issues.length) {
+          this.game.net.mismatch = issues;
+          this.fail(
+            "Mod mismatch · " + issues.length + " difference" + (issues.length === 1 ? "" : "s"),
+          );
+          return;
+        }
+        // Only after matching mods does the host receive an introduction.
+        const identity = this.offer(0);
+        this.status = "Waiting for the host to accept…";
+        this.client
+          .send("party.hello", { ...identity, catalog: catalog(this.game.room) })
+          .catch(this.fail);
+      }),
+    );
     await this.client.connect({ address: this.address, trust: "tofu" });
     if (this.closed) return;
-    this.status = "Waiting for the host to accept…";
-    await this.client.send("party.hello", { ...identity, catalog: packages });
+    this.status = "Checking installed mods…";
+    await this.client.send("party.sync", { mods: mine });
   }
   sendEdit() {
     if (!this.live || this.pending) return;

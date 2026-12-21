@@ -1,3 +1,5 @@
+import { Mods } from "@whatever-engine/api";
+import { modList } from "./mod-list.ts";
 import { limbNames, type Limb } from "./limbs.ts";
 import type { Game } from "./game.ts";
 import type { Seat } from "./party.ts";
@@ -30,6 +32,9 @@ type Snapshot = { frame: Reel["frames"][number]; hud: Hud };
 const title = (s: string) => s.trim().slice(0, 120) || "Untitled";
 const validTitle = (s: string) => typeof s === "string" && s.length > 0 && s.length <= 160;
 const natural = (x: number) => Number.isSafeInteger(x) && x >= 0;
+export function manifest(room: Room) {
+  return modList(Mods.all(), room.mod.disabled);
+}
 // This catches mismatched enabled packs and weapon slot order on direct
 // connections. Recipes are data and only refer to already installed code.
 export function catalog(room: Room) {

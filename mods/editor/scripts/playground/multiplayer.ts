@@ -12,6 +12,7 @@ export class Multiplayer {
   client?: Guest;
   busy = "";
   problem = "";
+  mismatch: string[] = [];
   address = "127.0.0.1:" + port;
   target = "";
   private closing: Promise<void> = Promise.resolve();
@@ -27,6 +28,7 @@ export class Multiplayer {
     check(this.game.room.actors.size, "Add a character first");
     this.busy = message;
     this.problem = "";
+    this.mismatch = [];
     return ++this.token;
   }
   private failed(e: unknown) {
@@ -103,6 +105,7 @@ export class Multiplayer {
       if (reason) {
         this.leave(!!ui);
         this.failed(reason);
+        if (this.mismatch.length) this.game.tools.multiplayer?.();
       }
       return true;
     }

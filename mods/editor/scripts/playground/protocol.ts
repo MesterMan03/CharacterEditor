@@ -1,5 +1,6 @@
 import { Network, Type, Struct, type Infer } from "@whatever-engine/api";
 import { check } from "./rules.ts";
+import { modLimit } from "./mod-list.ts";
 import { fromText } from "./wardrobe.ts";
 
 // Host and guest use the same schema. The sender of a command comes from
@@ -15,6 +16,7 @@ const outfit = Network.Packet({
   total: Type.VarInt.with({ min: 1, max: recipeLimit }),
   content: text(piece * 3),
 });
+const sync = Network.Packet({ mods: text(modLimit) });
 const hello = Network.Packet({ name: text(384), family: text(384), catalog: text(4096) });
 const update = Network.Packet({ name: text(384), revision: sequence });
 const welcome = Network.Packet({
@@ -58,6 +60,7 @@ export type Gesture = Pick<GuestAction, "op" | "ref" | "target">;
 export const protocol = Network.Specification("editor:playground", {
   party: {
     serverbound: {
+      sync,
       hello,
       update,
       outfit,
@@ -66,6 +69,7 @@ export const protocol = Network.Specification("editor:playground", {
       action,
     },
     clientbound: {
+      sync,
       accepted: Network.Packet({}),
       declined: message,
       welcome,

@@ -72,6 +72,18 @@ export function connectionTools(b: Toolbox, l: List) {
     );
     return;
   }
+  if (m.problem) {
+    l.note(m.problem, "#ffadaf", 14);
+    if (m.mismatch.length) {
+      for (const reason of m.mismatch) l.note(reason, ink, 12.5);
+      l.note("Match the host’s mod names and versions, then retry. No files have been downloaded.");
+      l.row([
+        ["Installed mods", game.nav.mods],
+        ["Retry", () => void m.join(m.target, m.address), "go"],
+      ]);
+      l.rule();
+    }
+  }
   l.header("Host this scene", "Up to 4 players");
   l.button("Host on this PC", () => void m.listen(), "accent", 36);
   l.button("Open to LAN", () =>
@@ -125,7 +137,6 @@ export function connectionTools(b: Toolbox, l: List) {
     "Joining shares this character once accepted. Match the host’s mod packs. Your private scene stays here.",
   );
   l.note("The first connection remembers the host’s identity. Future connections check it.", mute);
-  if (m.problem) l.note(m.problem, "#ffadaf");
 }
 export function invitations(b: Toolbox, ui: UI) {
   const m = b.game.net,

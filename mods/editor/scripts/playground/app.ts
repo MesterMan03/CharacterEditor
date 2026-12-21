@@ -337,7 +337,7 @@ export class StudioApp {
         this.close,
       );
     if (this.overlay === "settings" || this.overlay === "mods")
-      this.settings.draw(ui, this.close, this.overlay === "mods");
+      this.settings.draw(ui, this.close, this.overlay === "mods", this.game?.net.active);
   }
   private loading() {
     const job = this.busy;
