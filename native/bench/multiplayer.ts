@@ -1,3 +1,4 @@
+import { propAt } from "../../mods/editor/scripts/playground/fps-placement.ts";
 import { fromText } from "../../mods/editor/scripts/playground/wardrobe.ts";
 import { lobbyCode, steamRoute } from "../../mods/editor/scripts/playground/lobby-code.ts";
 import { Engine, File } from "@whatever-engine/api";
@@ -236,6 +237,11 @@ function* host(players: number, steam: boolean): Generator<Step> {
     ),
   );
   const owned = [...s.props.values()].find((t) => t.type === "stunts:ball")!;
+  check(
+    owned.frozen && owned.color === "#ffb469" && Math.abs(owned.size[0] - 0.49 * 1.25) < 0.001,
+    "Ignored guest settings",
+  );
+  info.guestBuilding = true;
   yield* wait("guest proposal", () => !!p.pending?.waiting.has(s.authority.host));
   check(!one.play.actor!.riding, "Guest skipped host consent");
   yield* shot("guest-request");
@@ -303,8 +309,11 @@ function* guest(index: number, players: number): Generator<Step> {
   const solo = s.spawn("stunts:ball", [1, 1, 1]);
   if (index === 1) {
     s.mod.enable("mischief", false);
+    log("returning to main menu");
     app.home();
-    yield* idle(6);
+    yield;
+    log("home page ready");
+    yield* idle(5);
     yield* shot("home");
     yield* click(149, 476);
     const mid = app.ui.width / 2;
@@ -497,10 +506,41 @@ function* guest(index: number, players: number): Generator<Step> {
     yield* shot("tools");
     client.equip({ name: "Ball", op: "spawn", ref: "stunts:ball" });
     yield* idle(8);
+    yield* press("KeyI");
+    check(client.inventory.open, "Inventory did not open on guest");
+    Object.assign(client.inventory.belt.options, {
+      fixed: "Fixed",
+      color: "#ffb469",
+      paint: true,
+      scale: 1.25,
+      yaw: 30,
+      lift: 0.2,
+    });
+    yield* shot("guest-inventory");
+    yield* press("KeyI");
+    yield* wait(
+      "placement preview",
+      () => client.inventory.preview.visible === 1 && !!room.hud?.aim,
+    );
+    yield* shot("guest-preview");
+    const goal = propAt(
+      s.mod.shelf.props.get("stunts:ball")!,
+      room.hud!.aim!,
+      client.inventory.belt.options,
+      true,
+    ).at;
     yield { mouse: mouse(0, 0, true) };
     yield;
     yield* wait("shared ball", () =>
       [...world.props.values()].some((t) => t.type === "stunts:ball"),
+    );
+    yield* idle(12);
+    const ball = [...world.props.values()].find((t) => t.type === "stunts:ball")!;
+    const placed = room.player.sample.props.get(ball.id)!;
+    info.placementError = distance(goal, placed.root.position);
+    check(
+      Number(info.placementError) < 0.002,
+      "Guest preview differs from placement by " + info.placementError,
     );
     yield* press("Escape");
     client.tab = "Mount";

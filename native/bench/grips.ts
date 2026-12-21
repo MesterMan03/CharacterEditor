@@ -45,7 +45,8 @@ run("grips", function* (): Generator<Step> {
       ...P.rotate(inv, P.minus(gun.position, v.at)),
       ...P.rotate(inv, P.minus(a.fit.world.handR.position, v.at)),
     ]);
-    if (n % 14 === 7 && Graphics.pngStatus() !== "pending") Graphics.capturePng("turn" + n + ".png");
+    if (n % 14 === 7 && Graphics.pngStatus() !== "pending")
+      Graphics.capturePng("turn" + n + ".png");
   }
   info.turn = local;
   yield* idle(8);
