@@ -18,6 +18,7 @@ const fixture = {
   belts: "belts",
   multiplayer: "multiplayer",
   resizing: "resizing",
+  models: "models",
   digits: "digits",
   hotbar: "hotbar",
   limbs: "limbs",
@@ -51,9 +52,20 @@ for (const name of [
   "mischief",
   "blasters",
   "midway",
+  "modelbox",
   "editor",
 ])
   await cp(join(root, "mods", name), join(out, "mods", name), { recursive: true });
+if (mode === "models") {
+  const assets = join(out, "mods/modelbox");
+  await cp(join(assets, "assets/models/Circuit.glb"), join(assets, "Models/Toys/Tunnel.glb"));
+  await cp(
+    join(assets, "assets/models/Circuit.glb"),
+    join(assets, "Models/Toys/Tunnel.collider.glb"),
+  );
+  await Bun.write(join(assets, "Models/Plain.loose.obj"), "v -1 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n");
+  await Bun.write(join(assets, "Models/Invalid.glb"), "invalid glb");
+}
 // Keep test-only scripts out of the shipped game. Their imports must stay
 // inside the mod sandbox when staged alongside the real client entry.
 const suites = [
@@ -61,6 +73,7 @@ const suites = [
   "belts",
   "multiplayer",
   "resizing",
+  "models",
   "digits",
   "hotbar",
   "limbs",

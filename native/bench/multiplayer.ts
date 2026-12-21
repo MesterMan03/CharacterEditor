@@ -105,6 +105,11 @@ function* host(players: number, steam: boolean): Generator<Step> {
     size: [5.6, 2.6, 0.12],
   });
   const block = s.spawn("stunts:block", [-1.2, 0.36, 1.55], undefined, { fixed: true });
+  s.spawn("modelbox:circuit", [6, 1.71, 0], [0, 20, 0], {
+    fixed: true,
+    collision: "auto",
+    color: "#c8efff",
+  });
   b.multiplayer!();
   if (steam) yield* sameAccount(0);
   void net.listen(false, 0);
@@ -191,7 +196,7 @@ function* host(players: number, steam: boolean): Generator<Step> {
   const first = [...h.links.values()].find((l) => l.seat === one)!;
   h.tools = false;
   yield* wait("denied tool", () => first.action > 0);
-  check(s.props.size === 2 && !s.props.has("spoof"), "Guest bypassed host building setting");
+  check(s.props.size === 3 && !s.props.has("spoof"), "Guest bypassed host building setting");
   h.tools = true;
   yield* wait("guest ball", () =>
     [...s.props.values()].some(
@@ -286,7 +291,13 @@ function* guest(index: number, players: number): Generator<Step> {
       world.actors.get(id)?.preview,
     "Incorrect replica",
   );
-  check(world.actors.size === players && world.props.size === 2, "Missing world");
+  check(world.actors.size === players && world.props.size === 3, "Missing world");
+  check(
+    [...world.props.values()].some(
+      (t) => t.type === "modelbox:circuit" && t.collision === "auto" && t.color === "#c8efff",
+    ),
+    "Missing model prop on guest",
+  );
   yield* shot("guest-fps");
   if (index > 1) {
     for (let k = 0; k < 15; k++) yield { keys: new Set(["KeyD"]), mouse: mouse(4) };
