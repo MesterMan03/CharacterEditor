@@ -13,12 +13,14 @@ import { bodyTypes } from "../character/catalog.ts";
 import { check, key, number, jointKey, maxJoints } from "./rules.ts";
 import { validateLighting, validateProp } from "./scene-format.ts";
 import { pose, zero, clamp } from "./space.ts";
-import { blank, capture, type Channel } from "./tape.ts";
+import { width, blank, capture, type Channel } from "./tape.ts";
+import { type Reference, reference, checkReference, differences, expand } from "./motion-wire.ts";
 import { storeTake, readTake, type Reel } from "./tape-file.ts";
 
 export type Member = Channel & { model: number; player?: number };
 export type Part = Pick<PropState, "id" | "type" | "options" | "name">;
 export type Roster = {
+  initial: Reference;
   ownRevision?: number;
   stage: string;
   lighting: Lighting;
@@ -38,7 +40,7 @@ export type Hud = {
   sounds?: (WeaponCue & { serial: number })[];
   gun?: { ref: string; rounds: number; loading: number; zoom: number };
 };
-type Snapshot = { frame: Reel["frames"][number]; hud: Hud };
+type Snapshot = { frame: Omit<Reel["frames"][number], "rows"> & { changes: number[][] }; hud: Hud };
 const title = (s: string) => s.trim().slice(0, 120) || "Untitled";
 const validTitle = (s: string) => typeof s === "string" && s.length > 0 && s.length <= 160;
 const natural = (x: number) => Number.isSafeInteger(x) && x >= 0;
@@ -73,6 +75,8 @@ export class SceneStream {
   private channels = new Map<string, Channel>();
   private stamp = 0;
   private roster?: Roster;
+  private structure = "";
+  private indexes = new Map<string, number>();
   constructor(readonly game: Game) {}
   // A return visit can reuse only this recipient's own accepted upload.
   // Never infer identity from the character's name or a client's model ID.
@@ -117,10 +121,16 @@ export class SceneStream {
         options: { ...p.options(), on: false },
       });
     }
-    const roster: Roster = { stage: s.stage.ref, lighting: s.env.lighting, actors, props };
+    const roster: Roster = {
+      initial: [],
+      stage: s.stage.ref,
+      lighting: s.env.lighting,
+      actors,
+      props,
+    };
     const text = JSON.stringify(roster);
-    if (text === this.text) return;
-    this.text = text;
+    if (text === this.structure) return;
+    this.structure = text;
     this.roster = roster;
     this.serial++;
     this.models = models;
@@ -144,10 +154,16 @@ export class SceneStream {
     const data = blank(30);
     data.channels = this.channels;
     capture(data, s, this.stamp, false);
-    const frame = storeTake(data).frames[0];
+    const { rows, ...frame } = storeTake(data).frames[0];
+    const roster = this.roster!;
+    if (!roster.initial.length) {
+      roster.initial = reference(rows);
+      this.indexes = new Map(roster.initial.map(([id], index) => [id, index]));
+      this.text = JSON.stringify(roster);
+    }
     frame.tracers = frame.tracers.slice(-192);
     frame.flashes = frame.flashes.slice(-48);
-    return frame;
+    return { ...frame, changes: differences(roster.initial, rows, this.indexes) };
   }
   frame(frame: Snapshot["frame"], seat: Seat, tools: boolean) {
     const game = this.game,
@@ -207,6 +223,9 @@ export class SceneStream {
     return JSON.stringify(snapshot);
   }
 }
+function rosterChannels(r: Roster): Channel[] {
+  return [...r.actors, ...r.props.map((p) => ({ id: p.id, name: p.name }))];
+}
 export function readRoster(text: string, room: Room) {
   const r = JSON.parse(text) as Roster;
   check(
@@ -257,6 +276,7 @@ export function readRoster(text: string, room: Room) {
     });
     known.add(p.id);
   }
+  checkReference(r.initial, new Map(rosterChannels(r).map((item) => [item.id, width(item)])));
   return r;
 }
 export function readFrame(text: string, r: Roster, actor: string) {
@@ -306,7 +326,9 @@ export function readFrame(text: string, r: Roster, actor: string) {
       key(g.ref) && natural(g.rounds) && number(g.loading, 0, 600) && number(g.zoom, 0, 1.001),
       "Invalid equipment",
     );
-  const channels: Channel[] = [...r.actors, ...r.props.map((p) => ({ id: p.id, name: p.name }))];
-  const data = readTake({ channels, frames: [v.frame], fps: 30, cues: [] }, true);
+  const channels = rosterChannels(r);
+  const { changes, ...frame } = v.frame;
+  const rows = expand(r.initial, changes);
+  const data = readTake({ channels, frames: [{ ...frame, rows }], fps: 30, cues: [] }, true);
   return { data, hud: h };
 }
