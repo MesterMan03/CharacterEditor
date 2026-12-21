@@ -1,0 +1,15 @@
+[mod]
+id = "blasters"
+name = "Foam Division"
+version = "0.1.0"
+description = "Six hitscan toys with ricochets, recoil, sound effects and floppy limbs"
+sides = ["client"]
+
+[assets]
+root = "assets"
+
+[script]
+client = "scripts/client.ts"
+
+[dependencies]
+playground = "^0.1.0"
