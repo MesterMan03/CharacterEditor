@@ -117,8 +117,8 @@ export class ScaleTool {
     });
     return ratio;
   }
-  // Project the local axes to constant-size screen handles. When an axis
-  // points straight into the camera it gets a diagonal handle instead.
+  // Preserve the pivot's local directions. Stagger overlapping handles along
+  // their own axis instead of rotating the controls away from the prop.
   private handles(o: Thing) {
     const c = this.b.s.cameras;
     const base = c.project(o.position);
@@ -130,18 +130,17 @@ export class ScaleTool {
       const x = (end?.x ?? base.x) - base.x,
         y = (end?.y ?? base.y) - base.y;
       const n = Math.hypot(x, y);
-      let dx = n > 0.8 ? x / n : -0.71,
-        dy = n > 0.8 ? y / n : 0.71;
-      for (
-        let j = 0;
-        j < 8 && result.some((h) => h.axis >= 0 && dx * h.dx + dy * h.dy > 0.92);
-        j++
-      ) {
-        const a = Math.atan2(dy, dx) + Math.PI / 4;
-        dx = Math.cos(a);
-        dy = Math.sin(a);
-      }
-      result.push({ x: base.x + dx * 79, y: base.y + dy * 79, dx, dy, axis: k });
+      // A perfectly end-on axis has no projected direction. The numeric
+      // dimensions stay available even when a handle is occluded.
+      if (n < 0.08) continue;
+      const dx = x / n,
+        dy = y / n;
+      let length = 79;
+      while (
+        result.some((h) => Math.hypot(base.x + dx * length - h.x, base.y + dy * length - h.y) < 24)
+      )
+        length += 26;
+      result.push({ x: base.x + dx * length, y: base.y + dy * length, dx, dy, axis: k });
     }
     return result;
   }
@@ -149,7 +148,10 @@ export class ScaleTool {
     const [centre, ...rows] = this.handles(o);
     if (!centre) return;
     if (Math.hypot(p.x - centre.x, p.y - centre.y) <= 13) return centre;
-    return rows.find((h) => near(p, centre, h) < 10 || Math.hypot(p.x - h.x, p.y - h.y) < 14);
+    return (
+      rows.find((h) => Math.hypot(p.x - h.x, p.y - h.y) < 14) ??
+      rows.find((h) => near(p, centre, h) < 10)
+    );
   }
   private input(p: Cursor) {
     const { i, x, y } = p,

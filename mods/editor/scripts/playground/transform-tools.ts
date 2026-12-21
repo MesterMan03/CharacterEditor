@@ -41,7 +41,7 @@ function unit(k: number) {
 }
 export class Transforms {
   snap = false;
-  local = false;
+  local = true;
   axis = 1;
   drag?: Drag;
   constructor(public b: Toolbox) {

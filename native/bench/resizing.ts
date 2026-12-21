@@ -1,6 +1,6 @@
 import { app, info, run, type Step, idle, p, press, shot, click, at } from "./driver.ts";
 import { check } from "../../mods/editor/scripts/playground/rules.ts";
-import { distance, type Point3 } from "../../mods/editor/scripts/playground/space.ts";
+import { P, distance, type Point3 } from "../../mods/editor/scripts/playground/space.ts";
 import { packScene } from "../../mods/editor/scripts/playground/scene.ts";
 import { readScene } from "../../mods/editor/scripts/playground/scene-format.ts";
 run("resizing", function* (): Generator<Step> {
@@ -104,6 +104,37 @@ run("resizing", function* (): Generator<Step> {
   act("scale");
   yield* idle(2);
   check(Math.abs(get().size[0] - 0.8) < 0.001, "Axis undo failed");
+  const rotated = get();
+  const centre: Point3 = [1.54, 1.08, 0.7];
+  rotated.place(centre, [0, 0, 38]);
+  const dir = P.rotate(rotated.rotation, [1, 0, 0]);
+  yield* idle(3);
+  const [u, v] = at(rotated.position),
+    [ex, ey] = at(P.plus(centre, dir, 0.3));
+  const len = Math.hypot(ex - u, ey - v),
+    dx = (ex - u) / len,
+    dy = (ey - v) / len;
+  act("move");
+  yield* shot("localmove");
+  yield* drag(u + dx * 53, v + dy * 53, dx * 42, dy * 42, 35);
+  const offset = P.minus(get().position, centre);
+  check(
+    P.dot(offset, dir) > 0.25 && P.length(P.cross(offset, dir)) < 0.001,
+    "Move ignored pivot " + offset,
+  );
+  info.localMove = offset;
+  yield* undo();
+  act("scale");
+  yield* shot("localscale");
+  yield* drag(u + dx * 79, v + dy * 79, dx * 88, dy * 88, 35);
+  check(
+    Math.abs(get().size[0] - 1.6) < 0.01 && get().size[1] === 0.8 && get().size[2] === 0.8,
+    "Rotated scale picked wrong axis " + get().size,
+  );
+  info.localSize = get().size;
+  yield* undo();
+  get().place([1.5, 0.4, 0.7], [0, 0, 0]);
+  yield;
   const sphere = s.spawn("stunts:ball", [2, 2, -1], undefined, { fixed: true });
   s.issue({ op: "resize", id: sphere.id, size: [0.54, 1, 0.6] });
   check(
@@ -116,7 +147,7 @@ run("resizing", function* (): Generator<Step> {
   check(m.feed, "Scaled mirror failed");
   const origins: Point3[] = [get().position, second().position];
   info.origins = origins;
-  info.dragFrames = 480;
+  info.dragFrames = 550;
   info.undoCount = Number(j.undoCount);
   info.mirror = m.feed;
 });
