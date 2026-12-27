@@ -36,6 +36,7 @@ export function connectionTools(b: Toolbox, l: List) {
             : "Steam overlay off. Your friends can still join by code.",
         );
       if (m.problem) l.note(m.problem, "#ffadaf", 13);
+      m.voice.settings(l);
       l.rule();
     } else {
       l.header(h.lan ? "LAN server" : "This computer", 1 + game.party.seats.size + " / 4");

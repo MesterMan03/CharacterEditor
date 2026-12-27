@@ -28,11 +28,13 @@ Open **Playground**, pick a character, then press **P** to play. Press **Esc** t
 
 **Multiplayer → Host / Join** opens your scene to up to three guests. Choose Steam friends, invite only, this PC or LAN. In a second window, **Quick Connect** lets you join directly with your own camera. For a shared camera and gamepads, use **Multiplayer → Controllers**. Everyone needs the same mods, versions, enabled packs and local models. The Windows Steam preview uses the Spacewar development App ID 480.
 
+**[Proximity voice](docs/playground.md#steam-proximity-voice)** is available in Steam lobbies. Choose **Enable microphone** in Multiplayer, approve the session prompt and hold **N** while playing. Hosts use **P** to take control of a character first. Guests open **Esc → Session** for voice settings.
+
 Add your own GLB, self-contained glTF or OBJ files in `mods/modelbox/Models`. Restart and open **Build → Place → Models**. The [Model Box notes](mods/modelbox/Models/How%20to%20import.txt) describe scale, filenames and collision meshes.
 
 ## Run on Windows x64
 
-Use the sibling Whatever 0.18.0 checkout with the engine and SDK changes in this workspace. From that checkout run `bun run build:runtime`, `bun run build:guest` and `bun run build:native`. The player needs the JavaScriptCore libraries under `target/debug/jsc`. Use this trusted local configuration only with trusted mods.
+Use the sibling Whatever 0.18.1 checkout with the engine and SDK changes in this workspace. From that checkout run `bun run build:runtime`, `bun run build:guest` and `bun run build:native`. The player needs the JavaScriptCore libraries under `target/debug/jsc`. Use this trusted local configuration only with trusted mods.
 
 For a packaged desktop build, start `Character Editor.exe` and keep its neighboring directories intact. For a source checkout, the launcher selects the newest complete editor and player pair under the sibling checkout's `target/debug` or `target/character-editor/debug`. Pass `-Bin` to choose a specific build. The separate directory allows rebuilding while another Studio is open.
 

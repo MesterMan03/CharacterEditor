@@ -45,9 +45,11 @@ A contact distance measures a joint target. It cannot certify that fur, tails, h
 
 These start separate processes over local QUIC. The first guest can use the supplied local save. Check the visitor size, rejection of mismatched packs, guest view, scores, mount approval, appearance revision, build preview, shot cues, rocket jump and return to the private scene. Player logs and private profiles sit under `.local/split/multiplayer`. Keep test storage and personal saves out of packages and commits.
 
-For Steam use a signed-in client and set `WHATEVER_STEAM_SDK_ZIP` or `STEAM_SDK_LOCATION` to an installed SDK. Run `./native/multiplayer.ps1 -Players 2 -Steam` with the stock test character. This checks private lobby creation, invitation review, the same-account warning and recovery over local QUIC. It cannot prove a game between two Steam identities.
+For Steam use a signed-in client and set `WHATEVER_STEAM_SDK_ZIP` or `STEAM_SDK_LOCATION` to an installed SDK. Run `./native/multiplayer.ps1 -Players 2 -Steam` with the stock test character. This checks private lobby creation, listen-only Steam Voice initialization, voice teardown on the local route, invitation review, the same-account warning and recovery over local QUIC. It cannot prove a game between two Steam identities.
 
 For an internet acceptance test, run the same package on two accounts. Host an invite-only lobby, review the overlay invitation, confirm the guest at the host, then check independent first-person movement, an appearance change, a mount, a game and a clean leave. Repeat with a friends code. Verify that the session reports the Steam transport. See [hosting](playground.md#host-a-game).
+
+For voice, use headphones. Approve capture on one machine, test local loopback and confirm the other machine hears nothing during the test. Possess a character as host, hold **N** and check both directions. Turn the camera, move past 3, 15 and 35 metres in the matching modes, move behind a wall, carry a speaker and check jaw motion. Try a mute, focus loss with open mic, editing and disconnect. With a third account, have two guests talk near each other while the host stands far away. Move one guest out of range and verify silence.
 
 ## Packaged Windows build
 

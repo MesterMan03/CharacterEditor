@@ -1,6 +1,6 @@
 import { drawReadouts } from "./readouts.ts";
 import { equipmentHud, itemHint } from "./inventory.ts";
-import { routeLabel } from "./lobby-code.ts";
+import { steamAddress, routeLabel } from "./lobby-code.ts";
 import type { Guest } from "./guest.ts";
 import { guestTools, guestMount } from "./guest-tools.ts";
 import {
@@ -97,7 +97,7 @@ export function guestHud(c: Guest, ui: UI) {
       if (actor?.preview && r.player.sample.actors.has(a.id))
         g.label(
           P.plus(actor.preview.eye(), [0, 0.21, 0]),
-          "P" + a.player + "   ·   " + a.name,
+          c.game.net.voice.label(a.player) + "   ·   " + a.name,
           cyan,
           -11,
         );
@@ -173,6 +173,7 @@ function session(c: Guest, l: List) {
     ["Controls", g.nav.controls],
     ["Settings", g.nav.settings],
   ]);
+  if (steamAddress(c.address)) g.net.voice.settings(l);
   const delay = c.inputDelay.ms;
   if (delay !== undefined)
     l.header("Input round trip", Math.round(delay) + " ms", delay < 160 ? cyan : honey);

@@ -420,6 +420,7 @@ export class Game {
       this.takes.badge(ui);
       if (s.prefs.values.fps) stats(b, ui, this.rate);
     }
+    if (!this.photo) this.net.voice.badge(ui);
     if (!locked) {
       if (this.inventory.open) this.inventory.draw(ui);
       else if (b.wheel) b.dial(ui);

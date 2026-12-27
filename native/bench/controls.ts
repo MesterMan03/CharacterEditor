@@ -28,7 +28,8 @@ run("controls", function* (): Generator<Step> {
     .then(() => (loaded = true));
   while (!loaded) yield;
   check(
-    i.label("ragdoll") === "L" &&
+    i.label("talk") === "N" &&
+      i.label("ragdoll") === "L" &&
       i.label("reload") === "R" &&
       i.label("wheel") === "Z" &&
       i.label("kick") === "U" &&

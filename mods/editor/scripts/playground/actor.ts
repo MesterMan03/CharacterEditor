@@ -94,6 +94,7 @@ export class Actor {
   private paused?: AnimationPose;
   private clipped = false;
   private recovery?: { local: AnimationPose; time: number };
+  speech = 0;
   private lastBones?: AnimationPose;
   private lastLocal?: AnimationPose;
   constructor(
@@ -393,8 +394,25 @@ export class Actor {
       this.lastBones = fit.evaluate();
       this.lastLocal = fit.local;
     }
+    // The lower skull carries the jaw. Rotate just its skin transform
+    // around the crown joint, leaving IK, the camera and saved poses intact.
+    let bones = this.lastBones;
+    const jaw = bones.head,
+      crown = bones["head.2"];
+    if (jaw && crown && this.speech > 0.01) {
+      const turn = P.euler(9 * this.speech, 0, 0);
+      const delta = P.combine(P.combine(jaw.rotation, turn), P.inverse(jaw.rotation));
+      bones = {
+        ...bones,
+        head: {
+          ...jaw,
+          rotation: P.combine(jaw.rotation, turn),
+          position: P.plus(crown.position, P.rotate(delta, P.minus(jaw.position, crown.position))),
+        },
+      };
+    }
     this.skin.present(
-      this.lastBones,
+      bones,
       fit.root,
       fallback,
       q,

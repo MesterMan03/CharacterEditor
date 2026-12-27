@@ -47,6 +47,17 @@ The game checks installed mod IDs, names, versions and enabled packs before aski
 
 Only join hosts you trust. Once the host approves, your editable character data goes to the host and the session's other players so they can build the same appearance. Large transfers show progress. Each side limits the number of unacknowledged chunks. Keep a separate save of characters and scenes that matter to you.
 
+### Steam proximity voice
+
+Use matching Whatever 0.18.1 builds and separate Steam accounts. The microphone starts off in every lobby. Voice controls appear under **Multiplayer → Host / Join** for hosts and **Esc → Session** for guests. This PC, LAN, single-player and local controllers have no voice channel.
+
+1. Choose **Enable microphone** and approve the native prompt. Use headphones for **Test microphone**. The five-second test plays back locally and suspends transmission.
+2. Hosts press **P** to control a character. Hold **N** to speak, or choose **Open mic**. Rebind push-to-talk in **F6 → Controls → First person**. Leaving the lobby clears microphone approval. Switching away from the game stops capture.
+3. Choose **Whisper** (3 m), **Normal** (15 m) or **Shout** (35 m). The sound fades beyond 2 m. Voices follow heads, pan with the camera and sound muffled behind obstacles. Moving the guest freecam leaves the listener with the character.
+4. Use **Voice volume**, individual sliders and mute toggles to adjust what you hear. Speaking indicators and jaw movement follow speech levels. The game keeps voice audio out of scene saves and recorded takes.
+
+Only join hosts you trust. Guest audio goes through the host even when the host's character is outside hearing range. The host checks character assignments and distance before forwarding to other guests. Switching off voice chat locally still allows the host to relay guest conversations.
+
 ## Find and change controls
 
 Use **Settings → Controls** on the main menu, **Controls** in the scene header, or **F6** while playing. Choose a group, click an action, then press a new key. The panel flags reserved keys and offers a swap for conflicting bindings. **Esc** cancels capture. The list below uses the defaults. Older settings with conflicting bindings are repaired at load time.

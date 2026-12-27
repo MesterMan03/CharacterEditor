@@ -336,7 +336,12 @@ export class Party {
           : belt?.tool
             ? belt.selected + "   " + belt.tool.name
             : a.name;
-        g.label(P.plus(a.fit.eye(), [0, 0.22, 0]), "P" + n + "  ·  " + info, colors[n - 1], -12);
+        g.label(
+          P.plus(a.fit.eye(), [0, 0.22, 0]),
+          this.game.net.voice.label(n) + "  ·  " + info,
+          colors[n - 1],
+          -12,
+        );
         if (!view || (!slot && !belt?.pointing)) return;
         const direction = P.rotate(rotateView(view), [0, 0, -1]);
         const hit = s.pick({ origin: view.at, direction }, 25, a.id);

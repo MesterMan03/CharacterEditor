@@ -77,7 +77,20 @@ function* sameAccount(index: number): Generator<Step> {
     check(lobby && net.host!.server.listener!.visibility === "private", "Not a private lobby");
     check(steamRoute(lobbyCode(lobby)) === "steam://" + lobby, "Short code mismatch");
     info.privateLobby = true;
+    yield* idle(3);
+    const voice = net.voice.state;
+    check(
+      voice?.available && !voice.granted && !voice.transmitting && !voice.monitoring,
+      "Steam Voice should start in listen-only mode",
+    );
+    info.steamVoice = "Listen only";
     yield* shot("steam-host");
+    yield* press("KeyP");
+    check(g.play.active && g.room.player, "Steam host has no voice seat");
+    for (let frame = 0; frame < 5; frame++) yield { keys: new Set(["KeyN"]) };
+    check(net.voice.state?.available && !net.voice.state.transmitting, "Unapproved mic activated");
+    yield* press("Escape");
+    g.tools.multiplayer!();
     void File.writeAtomic("probe.txt", lobbyCode(lobby));
     let done = false;
     for (let i = 0; i < 600 && !done; i++) {
@@ -148,6 +161,7 @@ function* host(players: number, steam: boolean): Generator<Step> {
   if (steam) yield* sameAccount(0);
   void net.listen(false, 0);
   yield* wait("server", () => !!net.host);
+  check(!net.voice.state, "Local games must not activate Steam Voice");
   const h = net.host!,
     addr = h.server.listener!.address;
   check(addr.startsWith("127.0.0.1:"), "Wrong transport");

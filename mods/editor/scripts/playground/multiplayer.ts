@@ -1,5 +1,6 @@
 import { steamAddress, steamRoute } from "./lobby-code.ts";
 import { Window } from "@whatever-engine/api";
+import { ProximityVoice } from "./voice.ts";
 import { Guest } from "./guest.ts";
 import { Listen } from "./listen.ts";
 import { messageOf, openGuest, openServer, port, remoteAddress } from "./protocol.ts";
@@ -10,6 +11,7 @@ import type { UI } from "./ui.ts";
 
 export class Multiplayer {
   host?: Listen;
+  readonly voice = new ProximityVoice();
   private opening?: Listen;
   steamCode = "";
   visibility: "private" | "friends" = "private";
@@ -122,6 +124,11 @@ export class Multiplayer {
     if (this.hidden) {
       this.game.suppressUI = this.game.takingPhoto || !!this.client?.clean;
       this.client?.update(i, ui, locked);
+      const guest = this.client;
+      if (guest?.live && guest.replica && steamAddress(guest.address)) {
+        this.voice.guest(guest, guest.replica, i, !!ui && !locked && !guest.editing);
+        if (ui && !this.game.takingPhoto) this.voice.badge(ui);
+      }
       const reason = this.client?.issue;
       if (reason) {
         this.leave(!!ui);
@@ -138,6 +145,9 @@ export class Multiplayer {
         return false;
       }
       host.step(i.dt);
+      if (host.server.listener?.lobbyId) {
+        this.voice.host(host, i, !!ui && !locked && !this.game.tools.dialogs.visible);
+      }
       if (
         ui &&
         i.focused &&
@@ -164,6 +174,7 @@ export class Multiplayer {
     return false;
   }
   leave(restore = true) {
+    this.voice.reset();
     this.token++;
     this.busy = "";
     const h = this.host ?? this.opening,
