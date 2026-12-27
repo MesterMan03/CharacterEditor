@@ -54,8 +54,8 @@ For voice, use headphones. Approve capture on one machine, test local loopback a
 ## Packaged Windows build
 
 ```powershell
-./native/verify-build.ps1 -Build 'builds/Playground-PartyPack/Windows'
-./native/verify-build.ps1 -Build 'builds/Playground-PartyPack/Windows' -CheckModelImport
+./native/verify-build.ps1 -Build 'builds/Playground-Voice'
+./native/verify-build.ps1 -Build 'builds/Playground-Voice' -CheckModelImport
 ```
 
 Run with Steam open for the Steam package. The first test checks the manifest, libraries and launcher, then steps through the menu and Quick Connect. The second imports a loose GLB from a temporary copy. It leaves the export unchanged.

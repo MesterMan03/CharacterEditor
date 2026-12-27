@@ -5,7 +5,7 @@ $ErrorActionPreference='Stop'
 $root=(Resolve-Path -LiteralPath $Build).Path
 $launcher=Join-Path $root 'Character Editor.exe'
 $meta=Get-Content -LiteralPath (Join-Path $root 'build.json') -Raw | ConvertFrom-Json
-if ($meta.engine_version -ne '0.18.0' -or !$meta.mods.blasters -or !$meta.mods.playground) {throw 'Build manifest is incomplete'}
+if ($meta.engine_version -notin '0.18.0','0.18.1' -or !$meta.mods.blasters -or !$meta.mods.playground) {throw 'Build manifest is incomplete'}
 if ($meta.build_number -ge 15) {
   foreach ($id in 'disco','dodge','popcorn','stunts','modelbox') {
     if (!$meta.mods.$id) { throw "Missing Playground pack $id" }
@@ -35,6 +35,8 @@ if ($CheckModelImport) {
 $env:WHATEVER_BACKGROUND_TEST='1'
 $env:WHATEVER_TEST_STORAGE=$work
 $env:WHATEVER_STEP_INPUT='1'
+# The step completion markers are emitted at info even in release builds.
+$env:RUST_LOG='warn,whatever_engine=info,Whatever=info'
 $steps=Join-Path $work 'input.txt'
 @('{"ticks":200,"done":1}','{"ticks":2,"keys":["KeyJ"]}','{"ticks":18,"done":4}','{"ticks":2,"keys":["Escape"]}','{"ticks":6}','{"ticks":2,"keys":["KeyP"]}','{"ticks":6,"done":2}','{"ticks":2,"keys":["Escape"]}','{"ticks":28,"done":3}') | Set-Content -LiteralPath $steps -Encoding ASCII
 $out=Join-Path $work 'stdout.txt'
