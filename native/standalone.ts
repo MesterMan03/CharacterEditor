@@ -12,7 +12,7 @@ import { bake } from "./bake.ts";
 import { square, columns, rows } from "../mods/editor/scripts/model/sheet.ts";
 
 const root = resolve(import.meta.dir, "..");
-const out = join(root, ".bench", "split", "standalone");
+const out = join(root, ".local", "split", "standalone");
 const game = join(out, "mods/game");
 await mkdir(game, { recursive: true });
 await cp(join(root, "mods/fur"), join(out, "mods/fur"), { recursive: true });

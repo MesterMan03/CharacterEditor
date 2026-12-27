@@ -18,7 +18,7 @@ type Run = {
   backend: string;
   cases: { name: string; width: number; height: number; samples: Frame[] }[];
 };
-const dir = resolve(import.meta.dir, "../.bench/split");
+const dir = resolve(import.meta.dir, "../.local/split");
 const out = resolve(import.meta.dir, "../docs/native");
 const read = (path: string) => Bun.file(join(dir, path)).json();
 const browser = await read("../browser.json");

@@ -28,4 +28,4 @@ Studio goes from nine to eight close-up segments while increasing root count by 
 
 ## Recheck
 
-Run the [PowerShell profile](../../native/profile.ps1) against a complete native workspace build, followed by [the report](../../native/profile-report.ts) on the resulting capture. The local captures live under the ignored test directory. See [reference](../../.bench/split/comparison/reference/capture-1797619078640-27768/capture.json), [current](../../.bench/split/profile/tiles/capture-1797619152351-19736/capture.json) and [startup outliers](../../.bench/split/profile/releasecheck/capture-1797619033051-30904/capture.json).
+Run the [PowerShell profile](../../native/profile.ps1) against a complete native workspace build, followed by [the report](../../native/profile-report.ts) on the resulting capture. The local captures live under the ignored test directory. See [reference](../../.local/split/comparison/reference/capture-1797619078640-27768/capture.json), [current](../../.local/split/profile/tiles/capture-1797619152351-19736/capture.json) and [startup outliers](../../.local/split/profile/releasecheck/capture-1797619033051-30904/capture.json).

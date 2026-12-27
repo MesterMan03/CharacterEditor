@@ -1,7 +1,7 @@
 # Whatever SDK, project builds and local benchmark runs
 .whatever/
 builds/
-.bench/
+/.local
 
 # Browser bundles, exported fixtures and tooling caches
 /fur-lab/dist/
@@ -20,4 +20,4 @@ Thumbs.db
 Desktop.ini
 .DS_Store
 
-/output/pdf/
+/output

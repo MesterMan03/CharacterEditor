@@ -4,7 +4,7 @@ $root = Split-Path -Parent $PSScriptRoot
 bun (Join-Path $PSScriptRoot 'fixture.ts') optics
 if ($LASTEXITCODE) {throw 'Preparing optics test failed'}
 $mode='optics'
-$dir = Join-Path $root ".bench/split/$mode"
+$dir = Join-Path $root ".local/split/$mode"
 $storage = Join-Path (Join-Path $dir $Label) ([guid]::NewGuid().ToString())
 $env:WHATEVER_BACKGROUND_TEST='1'
 $env:WHATEVER_TEST_STORAGE=$storage
@@ -12,7 +12,7 @@ $env:WHATEVER_SCRIPT_VM='jsc-trusted'
 $p = Start-Process -FilePath (Join-Path $Bin 'Whatever.exe') -WorkingDirectory $dir -WindowStyle Hidden -ArgumentList @('--project','"whatever.wproject"') -RedirectStandardOutput (Join-Path $dir 'stdout.txt') -RedirectStandardError (Join-Path $dir 'stderr.txt') -PassThru
 if (!$p.WaitForExit(45000)) {
   $p.Kill()
-  throw 'Optics test timed out, see .bench/split/optics'
+  throw 'Optics test timed out, see .local/split/optics'
 }
 Get-Content (Join-Path $dir 'stderr.txt') -Tail 10
 $p.Refresh()

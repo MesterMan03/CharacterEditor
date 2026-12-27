@@ -7,7 +7,7 @@ $root=Split-Path -Parent $PSScriptRoot
 $Bin=(Resolve-Path $Bin).Path
 bun (Join-Path $PSScriptRoot 'fixture.ts') multiplayer
 if ($LASTEXITCODE) {throw 'Preparing native fixture failed'}
-$dir=Join-Path $root '.bench/split/multiplayer'
+$dir=Join-Path $root '.local/split/multiplayer'
 $out=Join-Path $dir ([guid]::NewGuid().ToString())
 $env:WHATEVER_BACKGROUND_TEST='1'
 $env:WHATEVER_SCRIPT_VM='jsc-trusted'

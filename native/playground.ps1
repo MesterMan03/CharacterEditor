@@ -11,7 +11,7 @@ if ($Validate) {
 }
 bun (Join-Path $PSScriptRoot 'fixture.ts') $Case
 if ($LASTEXITCODE) {throw 'Preparing native fixture failed'}
-$dir=Join-Path $root ".bench/split/$Case"
+$dir=Join-Path $root ".local/split/$Case"
 $storage=Join-Path $dir ([guid]::NewGuid().ToString())
 $env:WHATEVER_BACKGROUND_TEST='1'
 $env:WHATEVER_TEST_STORAGE=$storage

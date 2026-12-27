@@ -23,7 +23,7 @@ The catalog test covers contribution validation, mounts, firing, authority and i
 ./native/playground.ps1 -Case carries
 ```
 
-The runner stages a separate project under `.bench/split/<case>`, sets private storage, runs the player and prints the final report directory. Each case gets its own storage folder. Run a particular case once at a time because its staged project and logs are shared. Check the exit status, report, PNGs, stdout and stderr. An unavailable Steam redistributable in ordinary local fixtures is expected.
+The runner stages a separate project under `.local/split/<case>`, sets private storage, runs the player and prints the final report directory. Each case gets its own storage folder. Run a particular case once at a time because its staged project and logs are shared. Check the exit status, report, PNGs, stdout and stderr. An unavailable Steam redistributable in ordinary local fixtures is expected.
 
 | Cases | What to check |
 | --- | --- |
@@ -43,7 +43,7 @@ A contact distance measures a joint target. It cannot certify that fur, tails, h
 ./native/multiplayer.ps1 -Players 4 -Character 'C:\path\to\local-character.json'
 ```
 
-These start separate processes over local QUIC. The first guest can use the supplied local save. Check the visitor size, rejection of mismatched packs, guest view, scores, mount approval, appearance revision, build preview, shot cues, rocket jump and return to the private scene. Player logs and private profiles sit under `.bench/split/multiplayer`. Keep test storage and personal saves out of packages and commits.
+These start separate processes over local QUIC. The first guest can use the supplied local save. Check the visitor size, rejection of mismatched packs, guest view, scores, mount approval, appearance revision, build preview, shot cues, rocket jump and return to the private scene. Player logs and private profiles sit under `.local/split/multiplayer`. Keep test storage and personal saves out of packages and commits.
 
 For Steam use a signed-in client and set `WHATEVER_STEAM_SDK_ZIP` or `STEAM_SDK_LOCATION` to an installed SDK. Run `./native/multiplayer.ps1 -Players 2 -Steam` with the stock test character. This checks private lobby creation, invitation review, the same-account warning and recovery over local QUIC. It cannot prove a game between two Steam identities.
 

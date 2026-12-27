@@ -48,7 +48,7 @@ const fixture = {
   variations: "variations",
 }[mode];
 if (!fixture) throw Error("Unknown benchmark " + mode);
-const out = join(root, ".bench", "split", mode);
+const out = join(root, ".local", "split", mode);
 const editor = "mods/editor";
 await mkdir(out, { recursive: true });
 for (const name of [

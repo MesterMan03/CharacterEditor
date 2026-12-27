@@ -8,7 +8,7 @@ import { packPile } from "../mods/editor/scripts/character/geometry.ts";
 import { parseRecipe } from "../mods/editor/scripts/model/recipe.ts";
 import { family, model, head, stroke, change, drain } from "./studio.ts";
 
-const directory = process.argv[2] ?? ".bench/face-demo";
+const directory = process.argv[2] ?? ".local/face-demo";
 mkdirSync(directory, { recursive: true });
 const b = newBody(family);
 model.character(b);

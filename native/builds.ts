@@ -10,7 +10,7 @@ import {
 } from "../mods/editor/scripts/character/proportions.ts";
 import { family, model, current, change, drain } from "./studio.ts";
 
-const directory = process.argv[2] ?? ".bench/build-demo";
+const directory = process.argv[2] ?? ".local/build-demo";
 mkdirSync(directory, { recursive: true });
 const base = newBody(family);
 model.character(base);

@@ -11,7 +11,7 @@ if ($Standalone) {
   $mode='play'
 }
 if ($LASTEXITCODE) {throw 'Preparing smoke test failed'}
-$dir = Join-Path $root ".bench/split/$mode"
+$dir = Join-Path $root ".local/split/$mode"
 $storage = Join-Path $dir ([guid]::NewGuid().ToString())
 $env:WHATEVER_BACKGROUND_TEST='1'
 $env:WHATEVER_TEST_STORAGE=$storage
@@ -23,7 +23,7 @@ while (!$p.WaitForExit(1000)) {
   if ($errorLines -or $watch.Elapsed.TotalSeconds -gt 75) {
     if (!$p.HasExited) { $p.Kill() }
     if ($errorLines) { throw ($errorLines -join [Environment]::NewLine) }
-    throw 'Desktop smoke test timed out, see .bench/split'
+    throw 'Desktop smoke test timed out, see .local/split'
   }
 }
 Get-Content (Join-Path $dir 'stderr.txt') -Tail 10

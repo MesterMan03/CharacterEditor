@@ -19,7 +19,7 @@ if ($isSteam) {
     if (!(Test-Path -LiteralPath (Join-Path $root "bin/$lib"))) {throw "Missing Steam dependency $lib"}
   }
 }
-$work=Join-Path $PSScriptRoot ('../.bench/package-check/'+[guid]::NewGuid().ToString())
+$work=Join-Path $PSScriptRoot ('../.local/package-check/'+[guid]::NewGuid().ToString())
 New-Item -ItemType Directory -Path $work | Out-Null
 $work=(Resolve-Path $work).Path
 if ($CheckModelImport) {

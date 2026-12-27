@@ -4,7 +4,7 @@ Set-Location (Split-Path -Parent $PSScriptRoot)
 bun fur-lab/test/build-gpu.mjs
 if ($LASTEXITCODE) {throw 'WebGL benchmark build failed'}
 $edge = "${env:ProgramFiles(x86)}\Microsoft\Edge\Application\msedge.exe"
-$folder = New-Item -ItemType Directory -Force .bench
+$folder = New-Item -ItemType Directory -Force .local
 $profile = Join-Path $env:TEMP ("Whatever-Fur-Bench-" + [guid]::NewGuid())
 $report = Join-Path $folder.FullName 'result.html'
 $url = [uri]::new((Resolve-Path fur-lab/dist/compare.html).Path).AbsoluteUri
@@ -13,7 +13,7 @@ $process = Start-Process -FilePath $edge -ArgumentList $argsList -WindowStyle Hi
 if (!$process.WaitForExit(120000)) {throw 'Edge benchmark timed out'}
 $dom = Get-Content -Raw -LiteralPath $report
 $block = [regex]::Match($dom,'(?s)<pre>(.*?)</pre>')
-if (!$block.Success) {throw 'No WebGL report. Check .bench/edge.log'}
+if (!$block.Success) {throw 'No WebGL report. Check .local/edge.log'}
 $json = [Net.WebUtility]::HtmlDecode($block.Groups[1].Value)
 $result = $json | ConvertFrom-Json
 if (!$result.timings) {throw $json}

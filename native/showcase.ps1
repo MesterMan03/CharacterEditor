@@ -7,7 +7,7 @@ param(
 )
 $ErrorActionPreference='Stop'
 $root=Split-Path -Parent $PSScriptRoot
-$dir=Join-Path $root '.bench/split/showcase'
+$dir=Join-Path $root '.local/split/showcase'
 $files=Get-ChildItem -LiteralPath $Source -Filter '*.json' -File | Where-Object { $Names -eq '*' -or $_.BaseName -in $Names.Split(',') }
 if (!$files -or $Size -lt 256 -or $Size -gt 3000) {throw 'Expected at least one project and an output dimension from 256 to 3000'}
 bun (Join-Path $PSScriptRoot 'fixture.ts') showcase

@@ -4,7 +4,7 @@ $root=Split-Path -Parent $PSScriptRoot
 $case=if($Wardrobe){'wardrobe'}elseif($Interaction){'interaction'}elseif($Variations){'variations'}else{'characters'}
 bun (Join-Path $PSScriptRoot 'fixture.ts') $case
 if ($LASTEXITCODE) {throw 'Preparing character benchmark failed'}
-$dir = Join-Path $root ".bench/split/$case"
+$dir = Join-Path $root ".local/split/$case"
 $storage = Join-Path $dir ([guid]::NewGuid().ToString())
 $env:WHATEVER_BACKGROUND_TEST='1'
 $env:WHATEVER_TEST_STORAGE=$storage
@@ -17,7 +17,7 @@ while (!$p.WaitForExit(1000)) {
   if ($errorLines -or $watch.Elapsed.TotalSeconds -gt $limit) {
     if (!$p.HasExited) { $p.Kill() }
     if ($errorLines) { throw ($errorLines -join [Environment]::NewLine) }
-    throw 'Character benchmark timed out, see .bench/split'
+    throw 'Character benchmark timed out, see .local/split'
   }
 }
 Get-Content (Join-Path $dir 'stderr.txt') -Tail 9
