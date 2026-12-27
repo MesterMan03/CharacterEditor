@@ -1,4 +1,5 @@
 import type { Stagger } from "./stagger.ts";
+import { fallLimit } from "./rules.ts";
 import {
   BuiltInComponents as C,
   Physics,
@@ -304,7 +305,7 @@ export class Actor {
     const state = Physics.body(this.capsule).state();
     this.velocity = state.linearVelocity;
     if (!this.frozen && !this.flying) this.root.position = state.position;
-    if (this.root.position[1] < -60) this.place([0, this.shape.ground + 0.1, 0]);
+    if (this.root.position[1] < fallLimit) this.place([0, this.shape.ground + 0.1, 0]);
   }
   grounded() {
     if (this.doll || this.riding) return false;

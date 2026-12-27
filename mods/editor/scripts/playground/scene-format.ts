@@ -313,6 +313,15 @@ export function readScene(text: string, mod: Content) {
   }
   for (const p of d.props) {
     declare(p.id);
+    // Older saves could contain props that fell indefinitely. Keep their IDs
+    // until rebuild restores the connections, then Session.post removes both.
+    const at = p.root?.position;
+    if (
+      p.options?.fixed === false &&
+      vector(at, Number.MAX_VALUE) &&
+      at.some((x) => Math.abs(x) > 1e5)
+    )
+      p.root.position = at.map((x) => Math.max(-1e5, Math.min(1e5, x))) as typeof at;
     validateProp(p);
     check(mod.shelf.props.has(p.type), "Missing prop " + p.type + ". Enable its pack first.");
     props.add(p.id);

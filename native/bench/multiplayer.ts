@@ -126,6 +126,19 @@ function* host(players: number, steam: boolean): Generator<Step> {
     size: [5.6, 2.6, 0.12],
   });
   const block = s.spawn("stunts:block", [-1.2, 0.36, 1.55], undefined, { fixed: true });
+  // Simulate a long solo session before the first guest requests the roster.
+  const fallen = s.spawn("mischief:comet", [112, -112163, 32]);
+  const launched = s.spawn("stunts:crate", [10001, 1, 0]);
+  const wire = s.circuit.connect({ source: block.id, target: fallen.id, action: "activate" });
+  yield* idle(2);
+  check(
+    !s.objects.has(fallen.id) &&
+      !s.authority.claims.has(fallen.id) &&
+      !s.circuit.wires.has(wire.id) &&
+      !s.objects.has(launched.id) &&
+      s.props.has(block.id),
+    "Runaway props or their connections survived before hosting",
+  );
   s.spawn("modelbox:circuit", [6, 1.71, 0], [0, 20, 0], {
     fixed: true,
     collision: "auto",

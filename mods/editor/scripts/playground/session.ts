@@ -14,7 +14,7 @@ import { angles, clamp, distance, duplicate, P, up, type Point3 } from "./space.
 import { Mounts } from "./mount.ts";
 import { Joints } from "./joints.ts";
 import { Circuit, mechanisms, type Field } from "./logic.ts";
-import { check, qualified, leg } from "./rules.ts";
+import { check, qualified, leg, fallLimit, vector } from "./rules.ts";
 import { motions, type TrackState } from "./motion.ts";
 import { lens } from "./camera.ts";
 import { Armory } from "./weapons.ts";
@@ -242,6 +242,7 @@ export class Session extends Room implements Receiver {
       if (a.goal?.target === id) a.goal = undefined;
       a.motion.state.pins = a.motion.state.pins.filter((p) => p.follow !== id);
     }
+    if (this.cameras.follow?.id === id) this.cameras.detach();
     for (const s of this.cameras.shots) {
       if (s.attached === id) this.cameras.attach(s, this.resolve);
       if (s.track === id) s.track = undefined;
@@ -625,6 +626,10 @@ export class Session extends Room implements Receiver {
     while (this.flashes[0]?.age > 0.5) this.flashes.shift();
   }
   post(dt: number, beforeSolve?: (dt: number) => void) {
+    // Physics can carry props off the finite floor or past the placement
+    // bounds. Remove them before recording or streaming, including on restore.
+    for (const p of this.props.values())
+      if (p.position[1] < fallLimit || !vector(p.position)) this.forget(p.id);
     this.animate(dt);
     for (const a of this.actors.values()) {
       for (const marker of a.motion.markers) this.event({ kind: "marker", id: a.id, ...marker });

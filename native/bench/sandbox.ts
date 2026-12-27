@@ -207,6 +207,10 @@ Engine.on("tick", () => {
       check(rejected, "Invalid scene accepted");
       data.scene = JSON.parse(encoded).scene;
     }
+    // Save between spawning and the next tick to reproduce an older scene
+    // with an escaped prop beyond the file's normal transform range.
+    const lost = r.spawn("stunts:crate", [112, -112163, 32]);
+    r.circuit.connect({ source: light, target: lost.id, action: "activate" });
     step("saving");
     g.journal
       .save("Workshop")

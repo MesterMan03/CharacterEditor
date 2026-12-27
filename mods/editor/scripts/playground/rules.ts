@@ -15,6 +15,7 @@ export function check(value: unknown, reason: string): asserts value {
 }
 export const number = (x: unknown, min: number, max: number) =>
   typeof x === "number" && Number.isFinite(x) && x >= min && x <= max;
+export const fallLimit = -60;
 export function vector(p: unknown, bound = 10000): p is Point3 {
   return Array.isArray(p) && p.length === 3 && p.every((n) => number(n, -bound, bound));
 }

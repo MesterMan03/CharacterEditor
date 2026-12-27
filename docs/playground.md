@@ -146,6 +146,8 @@ Select a prop and open **Build → Edit**. Use row **B** with **1** to move, **2
 
 Shift-click to make a group. Choose **Centre** to scale the group, **Each** to resize in place or **Base** to keep a build grounded. Hold **Shift** for smaller steps and **Ctrl** to invert snap during a drag. **Ctrl+Z** undoes a complete drag, including a group transformation.
 
+Playground removes a prop and its connections if its centre falls more than 60 metres below the floor or moves more than 10,000 metres from the origin along any axis. This also applies when you load an older scene.
+
 ### Bring a model
 
 Open **Build → Place → Models** to try **Circuit gate** and **Orbit top**. A ball can pass through the fixed gate. Freeing the gate switches to a convex collider that spans the opening.
