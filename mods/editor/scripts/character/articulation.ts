@@ -1,4 +1,4 @@
-import { rad } from "../math.ts";
+import { rad, smooth } from "../math.ts";
 import type { Profile } from "./catalog.ts";
 import type { Vec } from "../model/sheet.ts";
 
@@ -9,6 +9,28 @@ export function palmTurn(hand: Pick<Profile, "paw" | "turn">) {
   const shape = hand.paw?.kind;
   const glove = shape === "round" || shape === "tapered" || shape === "web";
   return (glove ? 68 : 0) + (hand.turn ?? 0);
+}
+
+// A thick sleeve cannot reach full inward sweep, adduction and flexion
+// simultaneously. Ease into the combined stops. Keep the glove and its
+// fingers in the same frame and leave the authored slider values intact.
+export function elbowPose({
+  turn = 0,
+  pitch = 0,
+  angle = 0,
+}: Pick<Profile, "turn" | "pitch" | "angle">) {
+  function stop(x: number, limit: number) {
+    const start = limit - 15;
+    return x < start ? x : start + 15 * Math.tanh((x - start) / 15);
+  }
+  const close = smooth((20 - angle) / 53);
+  const inward = turn < 0;
+  const bend = inward ? smooth((pitch - 1) / 46) : smooth((6 - pitch) / 34);
+  const limit = inward
+    ? 110 - bend * (53 + 22 * close) - smooth((pitch - 64) / 38) * 9
+    : 110 - 31 * close - bend * (31 + 13 * close);
+  const flex = 124 - close * 36 - 16 * smooth((-turn - 1) / 38) * smooth((33 - angle) / 48);
+  return { turn: Math.sign(turn) * stop(Math.abs(turn), limit), pitch: stop(pitch, flex) };
 }
 
 // Local yaw first, then pitch about the transverse axis. Positive flexion

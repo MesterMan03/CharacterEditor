@@ -295,6 +295,16 @@ export function ornament(g: Builder, d: BodyAttachment, c: string, a: Accessory)
         ];
       });
       g.sweep(path, c, metal, 18, 30);
+      // The satellite is set on a small bail behind the crescent.
+      g.sweep(
+        [
+          [-0.196, -0.029, 0.008, 0.043],
+          [-0.029, -0.046, -0.006, 0.026],
+          [0.131, 0.036, 0.029, 0.041],
+        ],
+        tint(c, 0.755),
+        metal,
+      );
       g.ellipsoid([0.139, 0.058, 0.081], [0.108, 0.109, 0.099], "#fff0da", velvet);
       return;
     }

@@ -9,19 +9,21 @@ import { headMesh } from "./head.ts";
 import { append, blank, type DetailMesh } from "./geometry.ts";
 import { baseOf } from "./catalog.ts";
 
+export type Appearance = Pick<Swatch, "surface" | "painted" | "fiber" | "colors" | "dyeRevision">;
+
 // Bake the same material into the backing at each shared vertex. Fill in
 // the color of edited guides so markings survive through short pile and LOD.
 const skins = new WeakMap<
-  Swatch,
+  Appearance,
   { source: Swatch["surface"]["vertices"]; dye: number; mesh: DetailMesh }
 >();
-export function undercoat(lab: Swatch): DetailMesh {
+export function undercoat(lab: Appearance): DetailMesh {
   const result = undercoatSteps(lab).next();
   if (!result.done) throw Error("Incomplete backing mesh");
   return result.value;
 }
 
-export function* undercoatSteps(lab: Swatch, batch = Infinity): Generator<void, DetailMesh> {
+export function* undercoatSteps(lab: Appearance, batch = Infinity): Generator<void, DetailMesh> {
   const cached = skins.get(lab);
   if (cached && cached.source === lab.surface.vertices && cached.dye === lab.dyeRevision)
     return cached.mesh;
@@ -98,7 +100,7 @@ export function* undercoatSteps(lab: Swatch, batch = Infinity): Generator<void, 
 // The live renderer, surface picker and print path all share the same
 // finished topology. Never regenerate the face for a change of accessory.
 const heads = new WeakMap<
-  Swatch,
+  Appearance,
   {
     source: Swatch["surface"];
 
@@ -108,7 +110,7 @@ const heads = new WeakMap<
     paw: ReturnType<typeof paws>;
   }
 >();
-export function detailParts(lab: Swatch) {
+export function detailParts(lab: Appearance) {
   const s = lab.surface,
     b = s.shape.body!;
   const old = heads.get(lab);
@@ -160,7 +162,7 @@ export function detailParts(lab: Swatch) {
   heads.set(lab, result);
   return result;
 }
-export function details(lab: Swatch) {
+export function details(lab: Appearance) {
   const p = detailParts(lab);
   if (p.mesh) return p.mesh;
   const mesh = blank();
@@ -169,15 +171,15 @@ export function details(lab: Swatch) {
   p.mesh = mesh;
   return mesh;
 }
-const jewelry = new WeakMap<Swatch, { surface: Swatch["surface"]; items: Placed }>();
-export function placedItems(lab: Swatch) {
+const jewelry = new WeakMap<Appearance, { surface: Swatch["surface"]; items: Placed }>();
+export function placedItems(lab: Appearance) {
   const saved = jewelry.get(lab);
   if (saved?.surface === lab.surface) return saved.items;
   const items = accessories(lab.surface, detailParts(lab));
   jewelry.set(lab, { surface: lab.surface, items });
   return items;
 }
-export function pileGeometry(lab: Swatch) {
+export function pileGeometry(lab: Appearance) {
   const mesh = details(lab),
     items = placedItems(lab);
   if (!items.fluffy) return mesh;
@@ -186,7 +188,7 @@ export function pileGeometry(lab: Swatch) {
   append(out, items.mesh);
   return out;
 }
-export function characterGeometry(lab: Swatch, grid = false) {
+export function characterGeometry(lab: Appearance, grid = false) {
   const base = undercoat(lab);
   const out = { vertices: base.vertices.slice(), indices: base.indices.slice() };
   append(out, grid ? triangleGrid(details(lab)) : details(lab));

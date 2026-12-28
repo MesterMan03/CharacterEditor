@@ -3,7 +3,7 @@ import type { Vec, Vertex } from "../model/sheet.ts";
 import type { SuitPanel } from "@mods/fur";
 import { clamp, rgb, smooth, mix } from "../math.ts";
 import { moods, openShell, option, type Body } from "./catalog.ts";
-import { type Builder, plush, velvet, matte, tint, packed } from "./geometry.ts";
+import { type Builder, plush, velvet, matte, tint, packed, combine } from "./geometry.ts";
 import type { Cage } from "./cage.ts";
 
 type Role = SuitPanel["role"];
@@ -44,7 +44,9 @@ function boundaries(panels: SuitPanel[]) {
           to = points(p.points, b);
         if (ear.has(from.join()) && ear.has(to.join())) edges.set(key, [to, from]);
       }
-    for (const pair of edges.values()) rim.push(pair);
+    // Both ears may be cut from one unsymmetrical forehead panel. The
+    // builder already mirrors each replacement. Keep one socket here.
+    for (const pair of edges.values()) if (pair[0][0] + pair[1][0] > 0) rim.push(pair);
   }
   const lip = Array.from(upper)
     .filter((k) => lower.has(k))
@@ -168,6 +170,42 @@ export function inserts(b: Body, h: Cage["head"]) {
       bottom.push(g.vertex(u, v - angle * pivot(x, z), w, "#451b26", matte));
     }
     g.band(top, bottom, false);
+  }
+  // The original nose and cheeks supply part of the skin on a sewn
+  // pattern. When either is removed, keep its cut edge and recess the
+  // exposed foam. This also supplies a bed for a smaller replacement.
+  function backing(g: Builder, role: "cheek" | "nose", side: number) {
+    if (!pattern || openShell(b)) return;
+    const nasal = role === "nose";
+    for (const panel of pattern.panels) {
+      if (panel.role !== role || (!panel.mirror && side < 0)) continue;
+      const { points: a, indices } = panel;
+      let first = 0;
+      g.pile(nasal ? 4 : 8, [0.44, -0.77, -0.358]);
+      for (let i = 0; i < a.length; i += 8) {
+        let x = a[i] * 0.001,
+          y = a[i + 1] * 0.001,
+          z = a[i + 2] * 0.001;
+        if (nasal) {
+          const plate = kitten ? 1.415 - 0.296 * (y + 0.258) : 1.652 - 0.551 * (y + 0.298);
+          const excess = Math.max(0, z - plate);
+          const shared = seams!.upper.has([a[i], a[i + 1], a[i + 2]].join());
+          if (!shared) z -= excess * 0.86;
+        } else {
+          const side = smooth((Math.abs(x) - 0.58) / 0.38);
+          const weight = smooth((y + 0.915) * 4.8) * smooth((0.229 - y) * 5.92);
+          x -= Math.sign(x) * 0.154 * side * weight;
+          z -= 0.138 * side * weight * smooth((z + 0.196) / 0.654);
+        }
+        const low = smooth((-(nasal ? 0.34 : 0.31) - y) * 9 + 0.354);
+        const fabric = combine(b.colors[0], b.colors[1], low);
+        const id = g.vertex(...snout(x, y, z), fabric, plush);
+        if (!i) first = id;
+      }
+      for (let i = 0; i < indices.length; i += 3)
+        g.face(first + indices[i], first + indices[i + 1], first + indices[i + 2]);
+      g.pile(0);
+    }
   }
   function capEar(g: Builder) {
     if (!seams || seams.rim.length < 5) return false;
@@ -383,6 +421,7 @@ export function inserts(b: Body, h: Cage["head"]) {
     return true;
   }
   return {
+    backing,
     capEar,
     socket,
     closeMouth,

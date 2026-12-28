@@ -17,15 +17,16 @@ const game = join(out, "mods/game");
 await mkdir(game, { recursive: true });
 await cp(join(root, "mods/fur"), join(out, "mods/fur"), { recursive: true });
 await cp(join(root, "mods/core/assets"), join(out, "mods/core/assets"), { recursive: true });
+await cp(join(root, "mods/core/meta.toml"), join(out, "mods/core/meta.toml"));
 await Bun.write(
   join(out, "mods/core/mod.toml"),
-  '[mod]\nid="core"\nname="Game base"\nversion="1.0.0"\n',
+  '[mod]\nid="core"\nname="Game base"\nversion="1.0.0"\n[assets]\nroot="assets"\n',
 );
 await Bun.write(
   join(out, "whatever.wproject"),
   (await Bun.file(join(root, "whatever.wproject")).text())
     .replace("mods/editor", "mods/game")
-    .replace(/^.*"mods\/(human|furry|fursuit)",\s*$/gm, ""),
+    .replace(/^[ \t]*"mods\/(?!(?:core|game|fur)")[^"]+",\s*$/gm, ""),
 );
 await Bun.write(
   join(game, "mod.toml"),

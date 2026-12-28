@@ -42,26 +42,44 @@ export function rod(g: Builder, a: Accessory) {
 export function branch(g: Builder, a: Accessory) {
   const k = (a.bend ?? 0) / 100,
     tip = a.trim ?? tint(a.color, 1.22);
-  const x = (t: number) => 0.827 * t + 0.128 * k * t * t;
-  const y = (t: number) => 0.349 * t + 0.26 * t ** 4 + 0.038 * Math.cos(t * 7.41) - 0.041;
-  const z = (t: number) => -0.068 - 0.203 * t * t * k;
+  // Lift out of a rounded burr before sweeping away from the crown.
+  const x = (t: number) => 0.838 * t + 0.094 * k * t * t - 0.016 * Math.sin(7.5 * t);
+  const y = (t: number) => 0.325 * t + 0.34 * t ** 4 + 0.058 * Math.sin(t * 5.7) - 0.011;
+  const z = (t: number) => -0.038 - 0.268 * t * t * k - 0.061 * Math.sin(t * 3.86);
   const beam: Ring[] = [];
   const ink = (t: number, u: number, v: number) =>
     tint(
       combine(a.color, tip, smooth((t - 0.639) * 2.77)),
-      0.842 + 0.111 * t + 0.075 * v - 0.077 * u * u,
+      0.93 + 0.238 * t + 0.127 * v - 0.146 * u * u + 0.049 * Math.sin(17 * u + 2.7 * t),
     );
   for (let i = 0; i <= 24; i++) {
     const t = i / 24,
-      r = (0.078 - 0.037 * t + 0.004 * Math.cos(t * 22)) * Math.sqrt(Math.min(1, 6 * (1 - t)));
+      r =
+        (0.072 -
+          0.039 * t +
+          0.004 * Math.cos(t * 22) +
+          0.021 * Math.exp(-(((t - 0.048) * 18) ** 2))) *
+        Math.sqrt(Math.min(1, 4.8 * (1 - t)));
     beam.push([x(t), y(t), z(t), r]);
   }
-  g.pile(3);
-  g.sweep(beam, ink, plush, 14, 39);
+  g.pile(4);
+  g.sweep(beam, ink, plush, 15, 44);
+  g.sweep(
+    [
+      [-0.037, -0.062, -0.086, 0.051],
+      [-0.011, -0.021, -0.047, 0.109],
+      [0.002, -0.004, -0.029, 0.114],
+      [0.026, 0.022, -0.032, 0.081],
+    ],
+    (t, x, z) => tint(ink(0, x, z), 0.83 + 0.38 * Math.sin(t * 3.14) + 0.084 * Math.cos(21 * x)),
+    plush,
+    19,
+    10,
+  );
   for (const [t, h, dx, dz] of [
-    [0.155, 0.274, -0.091, 0.139],
-    [0.417, 0.363, -0.074, 0.095],
-    [0.699, 0.312, 0.034, -0.037],
+    [0.187, 0.243, -0.128, 0.165],
+    [0.452, 0.366, -0.119, 0.131],
+    [0.707, 0.353, -0.036, -0.081],
   ]) {
     const c = x(t),
       d = y(t),
@@ -69,12 +87,12 @@ export function branch(g: Builder, a: Accessory) {
       m = dx + 0.071 * k;
     g.sweep(
       [
-        [c - 0.039, d - 0.051, w, 0.034],
-        [c, d + 0.012, w, 0.069],
-        [c + m * 0.48, d + h * 0.34, w + dz * 0.41, 0.056],
-        [c + m * 0.99, d + h * 0.72, w + dz * 0.76, 0.043],
-        [c + m + 0.017, d + h * 0.899, w + dz, 0.024],
-        [c + m + 0.025, d + h, w + dz + 0.013, 0],
+        [c - 0.017, d - 0.024, w, 0.028],
+        [c, d + 0.018, w, 0.064],
+        [c + m * 0.454 - 0.014, d + h * 0.33, w + dz * 0.31, 0.049],
+        [c + m * 0.99 - 0.017, d + h * 0.67, w + dz * 0.71, 0.036],
+        [c + m - 0.007, d + h * 0.913, w + dz * 0.975, 0.021],
+        [c + m + 0.004, d + h, w + dz, 0],
       ],
       ink,
       plush,

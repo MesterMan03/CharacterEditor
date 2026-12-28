@@ -1,4 +1,5 @@
 import { gallery } from "./gallery.ts";
+import { beginPreviews, finishPreviews } from "./previews.ts";
 import { drawBones } from "./proportions.ts";
 import { textures } from "../character/catalog.ts";
 import { stampContour } from "../character/pattern.ts";
@@ -70,6 +71,7 @@ export function drawUI(a: Editor, paint: Painter) {
   const cx = a.left + a.stage / 2,
     compact = width < 990;
   w.start(width, a.scale, a.fit);
+  const previews = beginPreviews(a);
   if (gallery(a, w)) {
     w.finish();
     return;
@@ -127,7 +129,7 @@ export function drawUI(a: Editor, paint: Painter) {
   }
   // The viewport runs under the edge of the inspector. Its fade is retained
   // by the engine along with the rest of the widgets.
-  gradient(0, 0, a.panel, 720, "#18171f", "#1c1b25", 0.99, 0.91);
+  if (!previews) gradient(0, 0, a.panel, 720, "#18171f", "#1c1b25", 0.99, 0.91);
   gradient(a.panel, 0, Math.min(120, a.stage * 0.18), 720, "#1c1b25", "#1c1b25", 0.91, 0);
   gradient(0, 0, rail, 720, "#0d0c13", "#18171f", 0.37, 0.22);
   box(rail - 1, 69, 1, 573, ink, 0, 0, 0.08);
@@ -173,6 +175,7 @@ export function drawUI(a: Editor, paint: Painter) {
   tool(mx, 615, "settings", "Settings", () => a.modal("Settings"), 24);
   if (a.anatomy) anatomy(a, w);
   else inspector(a, w);
+  if (previews) finishPreviews(a);
   if (a.navigation && !a.job) {
     const hot = hit(mx - 23, 535, 46, 46, a.navigation.play);
     box(mx - 20, 538, 40, 40, hot ? ink : accent, 10);

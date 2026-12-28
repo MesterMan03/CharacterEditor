@@ -2,18 +2,20 @@
 
 The desktop client opens on the main menu. Choose **Editor** for the fursuit gallery, then **Start building** for a fresh suit or click one of 16 portraits. Choose **Playground** to use an example, a saved project, or the character performing on the menu. Use **Quick Connect** or **J** to join a server from the title screen. Press **F5** in the character editor to send a copy of the current draft. The Human and Furry collections are disabled in this test project. Their source folders remain available. See the [rendered studies and references](docs/studies/README.md) for all 14 new projects and the face grooming comparison.
 
+Run `git lfs pull` after cloning to fetch the gallery portraits and study renders. The component picker generates its own images in the engine.
+
 ## TypeScript formatting
 
 Run `bun fmt` from the project root with Bun 1.5 or later. Run `bun fmt --check` to check without writing. The equivalent package scripts are `bun run format` and `bun run format:check`. The formatter covers TypeScript in `mods/*/scripts` and `native`, leaving assets, generated SDK files and build output alone. Use two spaces, a 100-column line width, double quotes, semicolons and LF endings.
 
 ## Build a character
 
-1. **Anatomy → Parts** swaps one of twelve body regions. Unlink the pair to change a single limb. For gloves and footwear with separate digits, set the count, spread and pad size, then choose a digit to vary its length. Hands have a shared curl and an offset for each finger.
-2. **Shape** shows the fitted bones. Use **Whole** to resize a part or **Sections** to shape individual links. Click a link or its number, then drag the link to bend it. Drag along a colored arc to rotate around one axis. Gold stretches and mint resizes. **Focus** zooms to the selected part. Press **F** to frame the full suit. Try **Build & pose → Athletic** for shoulders, chest and upper arms in one step. See [shaping and animating a suit](docs/rig.md) for the controls, game skeleton and ragdoll setup.
-3. **Face** frames the head. Pick a region on the model or in the panel. Drag it into place. Click the style name to see all its cuts. Use **Shape**, **Position** and **Coat** to adjust one feature at a time. Unlink paired features for a folded ear, asymmetric brows or mismatched eyes. **Visor** turns the facial features into lights. Switch it off to bring back the soft face.
+1. **Anatomy → Parts** renders each cut on your current character. The tick marks the current cut. Browse the pages to compare silhouettes, then select a picture to swap the part. Unlink the pair to change a single limb. For gloves and footwear with separate digits, set the count, spread and pad size, then choose a digit to vary its length. Hands have a shared curl and an offset for each finger.
+2. **Shape** shows the fitted bones. Use **Whole** to resize a part or **Sections** to shape individual links. Click a link or its number, then drag the link to bend it. Drag along a colored arc to rotate around one axis. Gold stretches and mint resizes. **Focus** zooms to the selected part. Press **F** to frame the full suit. Try **Build & pose → Broad** for heavier sleeves and a deeper chest, **Pear** for fuller haunches or **Boxy** for straighter sides. See [shaping and animating a suit](docs/rig.md) for the controls, game skeleton and ragdoll setup.
+3. **Face** frames the head. Pick a region on the model or in the panel. Drag it into place. Select **Browse** or click the style name for previews. **Scalp** shows the back of the head, **Forelock** shows the front and **Ruff** shapes the neck. Use **Shape**, **Position** and **Coat** to adjust one feature at a time. Unlink paired features for a folded ear, asymmetric brows or mismatched eyes. **Visor** turns the facial features into lights. Switch it off to bring back the soft face.
 4. **Sculpt** refines the visible surface. A stroke stays on the surface where it starts. Fine head brushes add local detail. **Clear sculpt** preserves groom and dye.
 5. **Grooming** changes the fur. **Colors** changes the palette, markings and dye. Under **Patterns**, choose a mask, pigment and angle. Click for a single print or drag with positive spacing for repeats. Use **Restore** to reveal the coat below.
-6. **Extras** pins an accessory to the suit. Drag to move it. Match a pair, duplicate a piece, or adjust the fit and color of a single one. Mirrored body pieces follow their respective sleeves.
+6. **Extras** shows a picture of each accessory. Select one, then click the suit to pin it. Drag to move it. Match a pair, duplicate a piece, or adjust the fit and color of a single one. Mirrored body pieces follow their respective sleeves.
 7. **Randomize** starts a new look. Undo brings back your previous work. Use **Ctrl+N** for the gallery, **Ctrl+S** to save an editable project and **Ctrl+O** to open one. **PNG** exports a picture of the current view.
 
 Keep the project's content mods installed. History stays in the current session. See [character mods and offline baking](docs/character-mods.md) to add a collection or ship a baked actor without the editor.
@@ -34,9 +36,9 @@ Add your own GLB, self-contained glTF or OBJ files in `mods/modelbox/Models`. Re
 
 ## Run on Windows x64
 
-Use the sibling Whatever 0.18.1 checkout with the engine and SDK changes in this workspace. From that checkout run `bun run build:runtime`, `bun run build:guest` and `bun run build:native`. The player needs the JavaScriptCore libraries under `target/debug/jsc`. Use this trusted local configuration only with trusted mods.
+Use the sibling Whatever checkout with the engine and SDK changes in this workspace. The fursuit gallery and Windows package were tested with 0.19.0. From that checkout run `bun run build:runtime`, `bun run build:guest` and `bun run build:native`. The player needs the JavaScriptCore libraries under `target/debug/jsc`. Use this trusted local configuration only with trusted mods.
 
-For a packaged desktop build, start `Character Editor.exe` and keep its neighboring directories intact. For a source checkout, the launcher selects the newest complete editor and player pair under the sibling checkout's `target/debug` or `target/character-editor/debug`. Pass `-Bin` to choose a specific build. The separate directory allows rebuilding while another Studio is open.
+In a packaged desktop build, start `Studio.exe` (`Character Editor.exe` in earlier packages) and keep its neighboring directories intact. Choose **Editor** for the fursuit gallery. For a source checkout, the launcher selects the newest complete editor and player pair under the sibling checkout's `target/debug` or `target/character-editor/debug`. Pass `-Bin` to choose a specific build. The separate directory allows rebuilding while another Studio is open.
 
 From CharacterEditor run `pwsh -File run.ps1 -Editor`, then choose **Play client** or press F5. Run `pwsh -File run.ps1` to start the player directly. Open the project in Studio or run `../Whatever/target/debug/wmod.exe project bind-sdk .` to refresh the ignored TypeScript SDK paths.
 
@@ -120,12 +122,15 @@ For a distant crowd, group placements sharing a surface and material. Create `di
 
 ### Project files
 
-Editable JSON recipes live under `%LOCALAPPDATA%\Whatever\character_editor\editor\swatches`. Copy a character JSON into that folder to open a shared project. The examples in the gallery already include their saved work. The file stores the current mesh, coat settings and strokes. Strokes made before reshaping share the surface they were painted on for reproducible replay. Mesh undo history stays in memory. Undo and redo swap affected records directly. Large sessions still consume memory and loading a work file replays its strokes.
+On Windows, editable JSON recipes live under `%LOCALAPPDATA%\Whatever Games\character_editor\files\editor\swatches`. Older players use `%LOCALAPPDATA%\Whatever\character_editor\editor\swatches`. Copy a character JSON into that folder to open a shared project. The examples in the gallery already include their saved work. The file stores the current mesh, coat settings and strokes. Strokes made before reshaping share the surface they were painted on for reproducible replay. Mesh undo history stays in memory. Undo and redo swap affected records directly. Large sessions still consume memory and loading a work file replays its strokes.
 
 ## Checks
 
 - Start with `bun native/playground-check.ts` and `./native/playground.ps1 -Case playground -Validate`. See [the full desktop suite](docs/playground-tests.md) for graphics, controls and gameplay coverage.
 - `bun native/studies-check.ts` opens the gallery projects, checks surface anchors and mesh indices, and verifies a pose edit, undo and save round trip for each project.
+- [Fursuit studies](docs/studies/README.md) includes rear views, eleven body comparisons and instructions for rebuilding the gallery portraits.
+- `bun native/preview-check.ts` renders the picker geometry for every option and checks color changes, unlinked selections and project isolation.
+- `bun native/cloth-check.ts --stress` checks the subdivided body for crossed panels. `bun native/fit-check.ts --stress` exercises head swaps, independent sides and extreme feature placement. See the [collection tests](docs/character-mods.md#verification) for paws, jaws, visors and accessories.
 - `bun native/groom-check.ts` checks timed limits, inverse tools, head masks and millimetre-scale brushes on each layer.
 - `bun native/proportion-check.ts`, `bun native/pose-check.ts` and `bun native/paw-check.ts` test the skeleton, bilateral edits, wrist orientation, thumb placement and finger curl.
 - `bun native/head-check.ts` and `bun native/seam-check.ts` check fitted fabric, sculpting, retained paint and continuity through style changes.

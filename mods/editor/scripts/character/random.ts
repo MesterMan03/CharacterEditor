@@ -108,48 +108,113 @@ function styleFace(b: Body, kind: FamilyCut, r: () => number) {
     hoof = kind === "cloven",
     visor = kind === "display",
     sharp = kind === "taper";
-  const muzzle = visor
-    ? 13
-    : feather
-      ? pick([9, 9, 10, 11])
-      : hoof
-        ? pick([7, 16])
-        : sharp
-          ? pick([14, 7, 14, 15])
-          : pick([6, 6, 7, 8, 8, 12, 15]);
-  const ears = feather
-    ? pick([12, 12, 12, 13])
-    : visor
-      ? pick([9, 13, 14])
-      : hoof
-        ? 8
-        : sharp
-          ? pick([8, 13, 14])
-          : pick([6, 7, 8, 9, 10, 11, 13, 14]);
-  const eyes = visor ? pick([7, 12]) : feather ? pick([7, 11, 7]) : pick([7, 7, 8, 11, 11]);
-  const brows = visor ? 3 : pick([4, 5, 6, 7]);
+  const web = kind === "web";
+  const muzzle = pick(
+    visor
+      ? [13]
+      : feather
+        ? [9, 9, 10, 11]
+        : hoof
+          ? [20, 20, 24, 24, 16]
+          : sharp
+            ? [17, 21, 22, 22, 14, 23]
+            : web
+              ? [19, 19, 21, 8, 23, 23]
+              : [17, 17, 18, 18, 19, 20, 21, 22, 6, 8, 15],
+  );
+  const ears = pick(
+    muzzle === 23
+      ? [19, 21, 21]
+      : feather
+        ? [12, 12, 12, 20]
+        : visor
+          ? [15, 15, 13, 20]
+          : hoof
+            ? [18, 18, 8]
+            : sharp
+              ? [15, 19, 19, 20]
+              : web
+                ? [17, 17, 10, 19]
+                : muzzle === 18
+                  ? [16, 16, 11, 17]
+                  : [15, 15, 17, 17, 18, 20, 6, 9, 13],
+  );
+  const eyes = pick(
+    visor
+      ? [7, 12, 14, 16, 17, 18, 19]
+      : feather
+        ? [14, 16, 16, 7]
+        : [14, 14, 15, 15, 16, 17, 19, 19, 7, 8, 11],
+  );
+  const brows = visor ? 3 : pick([4, 5, 6, 7, 1]);
   const lid = range(0, feather ? 12 : eyes === 7 ? 27 : 16);
-  const nose = visor ? 2 : feather ? 0 : muzzle === 14 ? 7 : pick([0, 2, 3, 4, 5]);
+  const nose = pick(
+    visor
+      ? [2, 4, 8, 9]
+      : feather
+        ? [6]
+        : muzzle === 23
+          ? [6, 6, 7]
+          : muzzle === 24
+            ? [7, 10, 13, 13]
+            : muzzle === 14
+              ? [7]
+              : muzzle === 18
+                ? [9, 9, 2]
+                : muzzle === 19
+                  ? [10, 11, 12, 12]
+                  : [8, 9, 10, 11, 0, 2, 4],
+  );
+  const crown = pick(
+    feather
+      ? [3, 4, 4]
+      : sharp
+        ? [1, 4, 5]
+        : hoof
+          ? [6, 7, 2]
+          : web
+            ? [2, 6]
+            : [1, 2, 3, 4, 5, 6, 7],
+  );
+  const fringe = pick(
+    feather ? [12, 12, 8] : web ? [9, 10, 11] : hoof ? [8, 9, 3, 10] : [8, 9, 10, 11, 8, 7, 5, 3],
+  );
+  const patch = combine(b.colors[2], b.colors[3], r() * 0.79);
   b.face = {
     ears,
     muzzle,
     nose,
     eyes,
     brows,
-    cheeks: visor ? 2 : feather || muzzle === 12 ? 7 : pick([5, 6, 7]),
-    fringe: pick(hoof ? [3, 3, 5] : [3, 3, 5, 7]),
+    cheeks: pick(
+      visor
+        ? [2]
+        : feather
+          ? [10, 10, 11]
+          : web
+            ? [9, 9, 12]
+            : hoof
+              ? [12, 13, 8]
+              : sharp
+                ? [8, 11, 12]
+                : [8, 8, 9, 9, 11, 12, 13, 5, 6],
+    ),
+    crown,
+    fringe,
+    ruff: pick(visor ? [0, 1, 6] : feather ? [1, 4] : web ? [0, 6] : [0, 1, 2, 3, 4, 6]),
     expression: 0,
     mouth: feather ? 2 : pick([1, 1, 5]),
     iris: visor ? pick(["#2affed", "#ff5eae", "#ffad47", "#50d9ff"]) : iris,
-    ...(visor ? { visor: pick([1, 2, 3]) } : {}),
-    ...(sharp ? { teeth: pick([0, 2, 0]) } : {}),
+    ...(visor ? { visor: pick([1, 2, 3, 4, 4]) } : {}),
+    ...(muzzle === 23 ? { teeth: 6 } : sharp ? { teeth: pick([0, 2, 0]) } : {}),
     forehead: visor || feather ? 0 : pick([0, 0, 2, 4]),
     fit: {
       ...(visor ? { visor: { color: "#0c1022", inner: "#8b96af", pixel: 3 } } : {}),
+      crown: { patch },
       eyes: {
         width: range(80, 99),
         height: range(88, 108),
-        slant: range(-5, 25),
+        slant: sharp ? range(2, 24) : range(-34, 13),
         lid,
         irisSize: range(89, 115),
         x: range(-8, -2),
@@ -162,6 +227,8 @@ function styleFace(b: Body, kind: FamilyCut, r: () => number) {
         height: range(91, 119),
         width: range(86, 114),
         roll: range(-7, 16),
+        patch,
+        ...(visor ? { z: -34, pitch: -18 } : {}),
         inner: combine(b.colors[1], b.colors[4], r() * 0.73),
       },
       brows: { roll: range(-13, 10), y: range(-3, 4), color: b.colors[2] },
@@ -173,7 +240,15 @@ function styleFace(b: Body, kind: FamilyCut, r: () => number) {
         ...(feather ? { inner: "#ffbf47", patch: "#ab602b", height: 119 } : {}),
       },
       cheeks: { pile: range(9, 24), width: range(91, 106) },
-      fringe: { width: range(88, 123), y: 10, roll: range(-35, 35), pile: range(32, 67) },
+      fringe: {
+        width: range(88, 116),
+        y: 8,
+        roll: range(-20, 20),
+        pile: range(19, 38),
+        color: combine(b.colors[0], patch, r() * 0.94),
+        patch: b.colors[3],
+        ...(visor ? { z: -29, pitch: -22 } : {}),
+      },
     },
   };
 }
@@ -207,10 +282,10 @@ function suitAccessories(b: Body, kind: FamilyCut, rand: () => number) {
       bend: 27,
     });
   }
-  if (kind === "display")
+  if (kind === "display" && b.face.visor !== 4)
     add("Port", true, 1.165, 0.456, {
       pair: true,
-      lift: 2.33,
+      lift: 1.08,
       size: h.width * 37,
       yaw: 83,
       color: "#55536a",
@@ -279,7 +354,13 @@ export function randomBody(family: Family, seed: number) {
           style: q.id,
           width: q.width * size,
           length: q.length * height,
-          pile: Math.min(120, q.pile * (0.847 + 0.291 * rand())),
+          pile: Math.min(
+            120,
+            (suit && ["arm", "chest", "waist", "hips", "thigh"].includes(p) && !q.guideMap
+              ? 0.63 * q.pile + (kind === "web" ? 13 : kind === "display" ? 10 : 21)
+              : q.pile) *
+              (0.847 + 0.291 * rand()),
+          ),
         }
       : { style: q.id };
     b = replacePart(b, p, paired(p) ? 1 : 0, true, selection);

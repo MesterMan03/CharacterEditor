@@ -43,6 +43,8 @@ fn materialVertex(clip:vec4f,p:vec3f,n:vec3f,uv:vec2f)->Vertex {
     if(kind>=8u){
         let k=kind-8u;
         kind=8u+(k>>18u);
+        if(code==4u){kind=20u;}
+        if(code==2u){kind=21u;}
         coord=vec2f(f32(k&511u),f32((k>>9u)&511u));
         coord=select(coord*(2./511.)-1.,(coord-256.)/73.,kind==10u||kind==11u);
     }
@@ -110,33 +112,79 @@ fn inkEye(s:Vertex,n:vec3f,v:vec3f,illum:Lighting)->vec3f {
     if(s.kind>=12u){
         // Convex acrylic and printed buckram share an iris, a rolled dark
         // limbus and highlights in one light direction across both eyes.
-        let glass=s.kind==12u;
+        let facets=s.kind==20u;
+        let buckram=s.kind==21u;
+        let glass=s.kind==12u||facets;
         let bead=s.kind==15u;
         let dome=glass||bead;
         let r=length(uv*select(vec2f(1.34,.9),vec2f(1.06,1.),dome));
         let limbus=select(.773,.953,dome);
         let edge=vec3f(.009,.005,.014);
         let ring=select(.48,select(.624,.83,bead),dome);
-        let spoke=.938+.062*sin(atan2(uv.x,uv.y)*38.+r*5.);
+        let theta=atan2(uv.x,uv.y);
+        let spokes=.089*sin(theta*38.+r*5.)+.043*sin(theta*67.-r*13.);
+        let spoke=.903+spokes*(1.-smoothstep(.017,.056,fw));
         let lower=smoothstep(-.48,.76,-uv.y);
         let rim=smoothstep(ring-.01,ring+.088,r)*(1.-smoothstep(limbus-.162,limbus,r));
         let base=select(s.dye,s.dye*.26,bead);
-        let hue=base*(.27+1.34*lower)*spoke+vec3f(.021,.012,.019)*lower;
-        let pupil=edge+.015*base+.016*lower;
-        let white=vec3f(.937,.907,.874)*(.74+.26*lower);
+        // A darker upper third reads as a shadow cast by the foam lid.
+        // Leave the lower crescent translucent, with a second coloured
+        // rim just inside the iris. Fade the print at thumbnail scale.
+        let lid=1.-smoothstep(-.032,.841,uv.y+.23*uv.x*uv.x);
+        let bounce=smoothstep(.04,.691,-uv.y);
+        let crescent=bounce*(1.-smoothstep(.015,.102,abs(r-limbus+.143)));
+        let glint=mix(sqrt(base),vec3f(.98,.89,.82),.19);
+        let hue=base*(.19+1.22*lower)*spoke+glint*(.085*lower+.322*crescent);
+        let pupil=edge+.016*base+vec3f(.018,.012,.023)*bounce;
+        let corners=smoothstep(.77,1.35,length(uv*vec2f(1.156,.88)));
+        let white=mix(vec3f(.433,.389,.464),vec3f(.933,.894,.847),lid)*(1.-.323*corners);
         var lens=mix(pupil,hue,rim);
         if(!dome){lens=mix(lens,white,smoothstep(limbus-fw,limbus+fw,r));}
         let grain=1.-smoothstep(.17,.28,length(fract(cell)-.5));
         lens*=1.-select(.17,.031,dome)*mask*grain;
-        lens*=.57+.46*illum.fill;
+        lens*=(.55+.428*illum.fill)*(.852+.148*lid);
         // The soft upper reflection follows the lens. The two tiny
         // reflected softboxes stay above the pupil even at reduced LOD.
         let glow=1.-smoothstep(.082,.57,length((uv-vec2f(-.053,.485))*vec2f(.77,1.56)));
-        lens+=vec3f(.116,.141,.184)*glow + illum.shine*select(.04,.119,dome);
-        let spot=1.-smoothstep(.125-fw,.137+fw,length(uv-vec2f(-.241,.341)));
-        let spark=1.-smoothstep(.045-fw,.055+fw,length(uv-vec2f(-.062,.484)));
-        let bottom=1.-smoothstep(.042-fw,.074+fw,length(uv-vec2f(.326,-.441)));
-        return mix(lens,vec3f(1.),saturate(spot+.87*spark+.81*bottom));
+        let broad=1.-smoothstep(.048,.171,abs(uv.y-.337+.408*uv.x*uv.x));
+        let reflection=glow*.77+broad*(1.-smoothstep(.08,.674,r))*.496;
+        lens+=vec3f(.097,.12,.166)*reflection + illum.shine*select(.046,.119,dome);
+        let radius=select(.13,.154,s.kind==14u);
+        let box=uv-vec2f(-.239,.289);
+        let spot=1.-smoothstep(radius-fw,radius+.009+fw,length(vec2f(box.x+.094*box.y,box.y*.92)));
+        let spark=1.-smoothstep(.043-fw,.058+fw,length(uv-vec2f(-.048,.443)));
+        let bottom=1.-smoothstep(.033-fw,.066+fw,length(uv-vec2f(.288,-.437)));
+        if(facets){
+            // Two offset grids describe a hexagonal array of caps. Each
+            // cap catches a slightly different glint under the clear coat.
+            let st=uv*vec2f(8.7,9.3);
+            let period=vec2f(1.,1.7320508);
+            let a=(fract(st/period)-.5)*period;
+            let b=(fract(st/period+.5)-.5)*period;
+            let q=select(a,b,dot(b,b)<dot(a,a));
+            let cellId=st-q;
+            let dist=max(abs(q.x),dot(abs(q),vec2f(.5,.8660254)));
+            let fade=1.-smoothstep(.017,.068,fw);
+            let seam=smoothstep(.424,.501,dist);
+            let sparklet=1.-smoothstep(.057,.317,length(q-vec2f(-.125,.167)));
+            let variation=fract(sin(dot(cellId,vec2f(65.39,17.92)))*3658.12);
+            lens*=(1.-fade*(.372*seam+.174*variation));
+            lens+=fade*(.031+.176*variation)*sparklet*(.153+sqrt(s.dye))*(.36+rim);
+            lens+=sqrt(s.dye)*(.167*lower+.086)*(1.-smoothstep(.633,1.21,r));
+        }
+        if(buckram){
+            // Screen-printed, flat pupils and a second cut-out at the
+            // lower rim. Resolve the open weave only at close range.
+            let weave=fract(uv*vec2f(22.,20.))-.5;
+            let holes=1.-smoothstep(.202,.349,length(weave));
+            let fill=mix(edge,base*(.399+.756*lower),rim);
+            let print=mix(fill,white,mix(.16,1.,lid)*smoothstep(limbus-fw,limbus+fw,r));
+            let flash=1.-smoothstep(.117-fw,.12+fw,length(uv-vec2f(-.251,.334)));
+            let streak=1.-smoothstep(.026-fw,.037+fw,abs(uv.y+.527-.358*uv.x*uv.x));
+            let gleam=flash+streak*(1.-smoothstep(.127,.294,abs(uv.x-.039)));
+            return mix(print,vec3f(1.),saturate(gleam))*(.65+.342*illum.fill)*(1.-.47*mask*holes);
+        }
+        return mix(lens,vec3f(1.),saturate(spot+.89*spark+.734*bottom));
     }
     if(s.kind>=10u){return insetEye(uv,s.dye,s.kind==11u,illum,fw);}
     let blink=1.-smoothstep(.65,.98,uv.y);
@@ -227,7 +275,11 @@ fn shade(s:Vertex,n:vec3f,v:vec3f,illum:Lighting,mode:f32)->vec3f {
         c+=sqrt(s.dye)*(.02+.014*grain)*select(1.,.32,strand);
     }
     // A soft shoulder keeps the cream panels readable under a bright key.
-    return c*(1.+.19*c)/(1.+.47*c);
+    let lit=c*(1.+.19*c)/(1.+.47*c);
+    if(!pile){return lit;}
+    let peak=max(max(lit.r,lit.g),lit.b);
+    let excess=max(0.,peak-.68);
+    return lit*((peak-excess+excess/(1.+excess*2.56))/max(.000001,peak));
 }
 @fragment fn fs_main(s:Vertex)->@location(0) vec4f{
     let n=normalize(s.n);

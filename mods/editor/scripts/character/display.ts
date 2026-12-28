@@ -2,6 +2,7 @@ import type { FaceFit, FaceRegion } from "@mods/fur";
 import { clamp, rad } from "../math.ts";
 import type { Vec } from "../model/sheet.ts";
 import { enamel, luminous, smoked, matte, tint, type Builder } from "./geometry.ts";
+import { wedgeSurface, hardShell } from "./visor.ts";
 import { faceFit } from "./fit.ts";
 import { moods, type Body, type Side } from "./catalog.ts";
 import type { Cage } from "./cage.ts";
@@ -22,9 +23,30 @@ export const signals = {
     "Dots",
     "Arc",
     "None",
+    "Orbit",
+    "Star",
+    "Bolt",
+    "Smile",
+    "Hex",
+    "Shutter",
   ],
   mouth: ["Smile", "Wave", "Line", "Frown", "Fangs", "Pulse"],
-  nose: ["Dots", "Pin", "Mark", "Heart", "Split", "Dash", "None", "Slash"],
+  nose: [
+    "Dots",
+    "Pin",
+    "Mark",
+    "Heart",
+    "Split",
+    "Dash",
+    "None",
+    "Slash",
+    "Vent",
+    "Pip",
+    "Band",
+    "Angle",
+    "Loop",
+    "Seed",
+  ],
   brows: ["Line", "Arc", "Soft", "None", "Dot", "Tick", "Block", "Twin"],
 } as const;
 
@@ -35,12 +57,14 @@ export function display(g: Builder, b: Body, h: Cage["head"], mark: (id: string)
   const f = b.face;
   const fit = faceFit(f, "visor");
   const dome = f.visor === 2,
-    flat = f.visor === 3;
+    flat = f.visor === 3,
+    wedge = f.visor === 4;
   const glass = fit.color ?? "#111326",
     frame = fit.inner ?? "#b9c9de";
   const seam = fit.patch ?? "#252535";
   const wing = 1.69;
   function surface(u: number, v: number, raise = 0): Vec {
+    if (wedge) return wedgeSurface(u, v, raise);
     const t = v * 2 - 1;
     const k = clamp(1 - t * t);
     const theta = u * wing;
@@ -73,16 +97,17 @@ export function display(g: Builder, b: Body, h: Cage["head"], mark: (id: string)
   }
   g.pile(0);
   g.region("visor");
-  const cols = 64,
-    rows = 44;
+  const cols = wedge ? 96 : 64,
+    rows = wedge ? 64 : 44;
   const rim: [number, number][] = [];
   for (let i = 0; i < cols; i++) rim.push([(i * 2) / cols - 1, 0]);
   for (let i = 0; i < rows; i++) rim.push([1, i / rows]);
-  for (let i = 0; i < cols; i++) rim.push([1 - (i * 2) / cols, 1]);
-  for (let i = 0; i < rows; i++) rim.push([-1, 1 - i / rows]);
+  if (wedge) rim.push([0, 1]);
+  else for (let i = 0; i < cols; i++) rim.push([1 - (i * 2) / cols, 1]);
+  for (let i = wedge ? 1 : 0; i < rows; i++) rim.push([-1, 1 - i / rows]);
   let prev: number[] = [];
   for (let j = 0; j <= rows; j++) {
-    const row = Array.from({ length: cols + 1 }, (_, i) =>
+    const row = Array.from({ length: wedge && j === rows ? 1 : cols + 1 }, (_, i) =>
       g.vertex(...surface((i * 2) / cols - 1, j / rows), glass, smoked),
     );
     if (j) g.band(prev, row, false);
@@ -90,32 +115,34 @@ export function display(g: Builder, b: Body, h: Cage["head"], mark: (id: string)
   }
   prev = [];
   // Fold a gasket and a separately coloured hard rim around the glass.
-  for (const [j, [height, back, thickness, color, material]] of (
-    [
-      [0, 0, -0.013, seam, matte],
-      [0, 0.001, 0.012, seam, matte],
-      [0.006, 0.007, 0.024, seam, enamel],
-      [0.008, 0.048, 0.03, frame, enamel],
-      [0.009, 0.096, 0.033, frame, enamel],
-      [0.007, 0.11, 0.029, tint(frame, 0.85), enamel],
-      [0, 0.157, 0.009, seam, enamel],
-      [-0.064, 0.186, -0.197, seam, matte],
-    ] as const
-  ).entries()) {
-    const row = rim.map(([u, v]) => {
-      const [x, y, z] = surface(u, v, thickness);
-      const q = Math.abs(u);
-      return g.vertex(
-        x * (1 + height),
-        y * (1 + height) + back * (v - 0.5) * 0.167,
-        z - back * (1 + q * 0.17),
-        color,
-        material,
-      );
-    });
-    if (j) g.band(row, prev);
-    prev = row;
-  }
+  if (wedge) hardShell(g, rim, frame, seam, f.iris);
+  else
+    for (const [j, [height, back, thickness, color, material]] of (
+      [
+        [0, 0, -0.013, seam, matte],
+        [0, 0.001, 0.012, seam, matte],
+        [0.006, 0.007, 0.024, seam, enamel],
+        [0.008, 0.048, 0.03, frame, enamel],
+        [0.009, 0.096, 0.033, frame, enamel],
+        [0.007, 0.11, 0.029, tint(frame, 0.85), enamel],
+        [0, 0.157, 0.009, seam, enamel],
+        [-0.064, 0.186, -0.197, seam, matte],
+      ] as const
+    ).entries()) {
+      const row = rim.map(([u, v]) => {
+        const [x, y, z] = surface(u, v, thickness);
+        const q = Math.abs(u);
+        return g.vertex(
+          x * (1 + height),
+          y * (1 + height) + back * (v - 0.5) * 0.167,
+          z - back * (1 + q * 0.17),
+          color,
+          material,
+        );
+      });
+      if (j) g.band(row, prev);
+      prev = row;
+    }
   mark("display" + f.visor);
   if (fit.hood) {
     // A fitted cowl follows the same angular grid as the lens. Roll the
@@ -124,7 +151,7 @@ export function display(g: Builder, b: Body, h: Cage["head"], mark: (id: string)
     for (const [j, t] of [
       -0.08, 0, 0.043, 0.097, 0.173, 0.24, 0.31, 0.45, 0.6, 0.77, 0.88, 0.97, 1,
     ].entries()) {
-      const row = Array.from({ length: cols + 1 }, (_, i) => {
+      const row = Array.from({ length: wedge && t === 1 ? 1 : cols + 1 }, (_, i) => {
         const u = (i / cols) * 2 - 1;
         const q = Math.abs(u);
         const h = (fit.hood ?? 0) * 0.01 * (1.027 - 0.432 * q + 0.456 * q ** 5);
@@ -163,24 +190,33 @@ export function display(g: Builder, b: Body, h: Cage["head"], mark: (id: string)
       const o = faceFit(f, key, side as Side);
       const width = (halfWidth * (o.width ?? 100)) / 100;
       const height = (halfHeight * (o.height ?? 100)) / 100;
-      const n = clamp(Math.round((h.width * width * 1.83) / pitch), 6, 82);
-      const m = clamp(Math.round((h.height * height * 1.53) / pitch), 3, 54);
-      const x0 =
+      const n = clamp(Math.round((h.width * width * (wedge ? 2.151 : 1.83)) / pitch), 6, 82);
+      const m = clamp(Math.round((h.height * height * (wedge ? 2.211 : 1.53)) / pitch), 3, 54);
+      const targetX =
         center +
         (((o.x ?? 0) * 0.001) / (h.width * 0.963)) * (key === "eyes" || key === "brows" ? 1 : side);
-      const y0 = mid + ((o.y ?? 0) * 0.001) / (h.height * 0.746);
+      const targetY = mid + ((o.y ?? 0) * 0.001) / (h.height * 0.746);
       const tilt = -(o.roll ?? 0) * rad;
       const ink = o.color ?? f.iris;
+      // Fit the whole matrix into one half of the glass, then evaluate
+      // curved tiles. Clamping individual corners used to stack rows of
+      // zero-area triangles on the bezel during extreme drags and rolls.
+      const taper = 0.01 * (o.taper ?? 0),
+        bow = (o.curve ?? 0) * 0.0028;
+      const full = width * (1 + Math.abs(taper));
+      const ct = Math.cos(tilt),
+        st = Math.sin(tilt);
+      const w = full * Math.abs(ct) + (height + Math.abs(bow)) * Math.abs(st);
+      const d = (height + Math.abs(bow)) * Math.abs(ct) + full * Math.abs(st);
+      const scale = Math.min(1, 0.481 / w, 0.469 / d);
+      const x0 = clamp(targetX, 0.004 + w * scale, 0.974 - w * scale);
+      const y0 = clamp(targetY, 0.024 + d * scale, 0.97 - d * scale);
       const point = (x: number, y: number, uv: number) => {
-        const a = x * width * (1 - 0.01 * (o.taper ?? 0) * y),
-          c = y * height;
-        const u = (x0 + a * Math.cos(tilt) - c * Math.sin(tilt)) * side;
-        const v = y0 + c * Math.cos(tilt) + a * Math.sin(tilt) + (o.curve ?? 0) * 0.0028 * x * x;
-        return g.vertex(
-          ...surface(clamp(u, -0.974, 0.974), clamp(v, 0.024, 0.978), 0.008),
-          ink,
-          -3.125 - uv * 0.125,
-        );
+        const a = x * width * (1 - taper * y),
+          c = y * height + bow * (a / full) ** 2;
+        const u = (x0 + scale * (a * ct - c * st)) * side;
+        const v = y0 + scale * (c * ct + a * st);
+        return g.vertex(...surface(u, v, 0.008), ink, -3.125 - uv * 0.125);
       };
       g.region(key);
       for (let j = 0; j < m; j++)
@@ -203,51 +239,87 @@ export function display(g: Builder, b: Body, h: Cage["head"], mark: (id: string)
       mark(side + "signal" + key);
     }
     const eye = faceFit(f, "eyes", side).form ?? f.eyes;
-    tiles("eyes", 0.492, 0.603, 0.203, 0.114, (x, y, o) => {
-      if (eye === 13) return false;
-      const width = (o.lash ?? 100) * 0.01;
-      const dx = x - (o.gazeX ?? 0) * 0.003 * side,
-        dy = y - (o.gazeY ?? 0) * 0.003;
-      const a = dy - ((o.slant ?? 0) * 0.008 - mood.slope * 1.7) * x;
-      const r = Math.hypot(dx, a);
-      if (eye === 12 || (o.lid ?? 0) > 94 || (f.expression === 3 && side === 1))
-        return Math.abs(a - (0.459 - 0.82 * x * x)) < 0.229 * width;
-      if (a > 0.989 - (o.lid ?? 0) * 0.018 - mood.lid * 2.35) return false;
-      switch (eye) {
-        case 0:
-          return Math.hypot(dx * 0.8, a) < 0.786 && dx < 0.908;
-        case 1:
-          return r < 0.86;
-        case 2:
-          return Math.abs(a - 0.713 * x) < 0.315 * width;
-        case 3:
-          return Math.abs(a) < 0.89 && Math.abs(Math.abs(dx) - 0.425) < 0.203;
-        case 4:
-          return (
-            Math.min(
-              Math.hypot(Math.abs(dx) - 0.425, a - 0.309) - 0.471,
-              Math.max(a - 0.157, Math.abs(dx) - a * 0.74 - 0.737),
-            ) < 0
-          );
-        case 5:
-          return Math.abs(Math.abs(x) - Math.abs(a)) < 0.233 * width;
-        case 6:
-          return r < 0.265 || (r > 0.621 && r < 0.886);
-        case 7:
-          return Math.abs(a - 0.514 * dx) < 0.609 - 0.24 * dx && Math.abs(dx) < 0.956 && a < 0.676;
-        case 8:
-          return Math.abs(dx) + Math.abs(a) < 1;
-        case 9:
-          return r > 0.795 - 0.294 * width && r < 0.86;
-        case 10:
-          return Math.abs(dx) > 0.01 && Math.abs(a - 0.42 * dx) < 0.39 * (1 - x * x) + 0.12;
-        case 11:
-          return Math.abs(a) < 0.263 && Math.abs(Math.sin(4.391 * x)) < 0.698;
-      }
-      return false;
-    });
+    tiles(
+      "eyes",
+      wedge ? 0.542 : 0.492,
+      wedge ? 0.569 : 0.603,
+      wedge ? 0.185 : 0.203,
+      0.114,
+      (x, y, o) => {
+        if (eye === 13) return false;
+        const width = (o.lash ?? 100) * 0.01;
+        const dx = x - (o.gazeX ?? 0) * 0.003 * side,
+          dy = y - (o.gazeY ?? 0) * 0.003;
+        const a = dy - ((o.slant ?? 0) * 0.008 - mood.slope * 1.7) * x;
+        const r = Math.hypot(dx, a);
+        if (eye === 12 || (o.lid ?? 0) > 94 || (f.expression === 3 && side === 1))
+          return Math.abs(a - (0.459 - 0.82 * x * x)) < 0.229 * width;
+        if (a > 0.989 - (o.lid ?? 0) * 0.018 - mood.lid * 2.35) return false;
+        switch (eye) {
+          case 0:
+            return Math.hypot(dx * 0.8, a) < 0.786 && dx < 0.908;
+          case 1:
+            return r < 0.86;
+          case 2:
+            return Math.abs(a - 0.713 * x) < 0.315 * width;
+          case 3:
+            return Math.abs(a) < 0.89 && Math.abs(Math.abs(dx) - 0.425) < 0.203;
+          case 4:
+            return (
+              Math.min(
+                Math.hypot(Math.abs(dx) - 0.425, a - 0.309) - 0.471,
+                Math.max(a - 0.157, Math.abs(dx) - a * 0.74 - 0.737),
+              ) < 0
+            );
+          case 5:
+            return Math.abs(Math.abs(x) - Math.abs(a)) < 0.233 * width;
+          case 6:
+            return r < 0.265 || (r > 0.621 && r < 0.886);
+          case 7:
+            return (
+              Math.abs(a - 0.514 * dx) < 0.609 - 0.24 * dx && Math.abs(dx) < 0.956 && a < 0.676
+            );
+          case 8:
+            return Math.abs(dx) + Math.abs(a) < 1;
+          case 9:
+            return r > 0.795 - 0.294 * width && r < 0.86;
+          case 10:
+            return Math.abs(dx) > 0.01 && Math.abs(a - 0.42 * dx) < 0.39 * (1 - x * x) + 0.12;
+          case 11:
+            return Math.abs(a) < 0.263 && Math.abs(Math.sin(4.391 * x)) < 0.698;
+          case 14:
+            return r < 0.435 || (r > 0.707 && r < 0.926 && Math.abs(a + 0.764 * dx) > 0.21);
+          case 15:
+            return Math.pow(Math.abs(dx), 0.597) + Math.pow(Math.abs(a), 0.597) < 1.115;
+          case 16:
+            return (
+              Math.abs(a - 0.583 * dx + (dx > 0 ? 0.229 : -0.229)) <
+              width * (0.406 - 0.211 * Math.abs(dx))
+            );
+          case 18: {
+            const wall = Math.max(Math.abs(a), Math.abs(dx) * 0.866 + Math.abs(a) * 0.5);
+            return wall < 0.279 || (wall < 0.841 && wall > 0.817 - 0.238 * width);
+          }
+          case 19:
+            return (
+              (r < 0.754 && a > -0.563 + 0.328 * x * x) ||
+              Math.abs(a - 0.665 + 0.55 * x * x) < 0.111 * width
+            );
+          case 17:
+            return Math.abs(a - 0.507 + 0.999 * Math.abs(dx)) < 0.258 * width;
+        }
+        return false;
+      },
+    );
     if (f.nose !== 6)
-      tiles("nose", 0.083, 0.434, 0.049, 0.043, (x, y) => {
+      tiles("nose", 0.083, wedge ? 0.389 : 0.434, 0.049, 0.043, (x, y) => {
+        if (f.nose === 13)
+          return Math.hypot(x * 1.288, y - 0.15) < 0.89 && y > -0.741 + Math.abs(x * 0.559);
+        if (f.nose === 12) return Math.abs(Math.hypot(x, y) - 0.722) < 0.293;
+        if (f.nose === 8) return Math.abs(x + 0.274 * y) < 0.412 && Math.abs(y) < 0.886;
+        if (f.nose === 9) return Math.abs(x) + Math.abs(y) < 0.862;
+        if (f.nose === 10) return Math.abs(y) < 0.564 && Math.abs(x) < 0.928;
+        if (f.nose === 11) return Math.abs(y - Math.abs(x) + 0.311) < 0.404;
         if (f.nose === 3) return Math.abs(x) - 0.57 * y < 0.55 && Math.abs(x) < 0.75;
         if (f.nose === 5) return Math.abs(y) < 0.36;
         if (f.nose === 2) return Math.abs(y + x * 0.46) < 0.52;
@@ -256,7 +328,7 @@ export function display(g: Builder, b: Body, h: Cage["head"], mark: (id: string)
       });
     const brows = faceFit(f, "brows", side).form ?? f.brows;
     if (brows !== 3)
-      tiles("brows", 0.501, 0.803, 0.169, 0.049, (x, y) => {
+      tiles("brows", 0.501, wedge ? 0.731 : 0.803, 0.169, 0.049, (x, y) => {
         if (brows === 4) return Math.hypot(x * 1.97, y) < 0.68;
         if (brows === 7) return Math.abs(Math.abs(x) - 0.41) < 0.204;
         return (
@@ -264,7 +336,7 @@ export function display(g: Builder, b: Body, h: Cage["head"], mark: (id: string)
           (brows === 6 ? 0.75 : 0.362)
         );
       });
-    tiles("mouth", 0.381, 0.293, 0.311, 0.093, (x, y, o) => {
+    tiles("mouth", 0.381, wedge ? 0.193 : 0.293, 0.311, 0.093, (x, y, o) => {
       const t = (x + 1) * 0.5;
       const thick = (o.lash ?? 100) * 0.013;
       switch (f.mouth) {

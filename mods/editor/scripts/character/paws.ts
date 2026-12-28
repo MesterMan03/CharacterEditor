@@ -1,6 +1,6 @@
 import { markDigits, type DigitPart, type MarkDigit } from "./digit-shapes.ts";
 import { linkRotation } from "./chain.ts";
-import { articulation, rotateNap, palmTurn, handRotation } from "./articulation.ts";
+import { articulation, rotateNap, palmTurn, elbowPose, handRotation } from "./articulation.ts";
 import { endColor } from "./coat.ts";
 import { fingers, toes as frontToes } from "./digits.ts";
 import type { Surface, Vec } from "../model/sheet.ts";
@@ -451,7 +451,8 @@ export function paws(s: Surface) {
       ? ((index ? p.footR : p.footL).turn ?? 0)
       : palmTurn(profile(b, "hand", index ? -1 : 1));
     const arm = index ? p.armR : p.armL,
-      elbow = index ? p.forearmR : p.forearmL;
+      lower = index ? p.forearmR : p.forearmL,
+      elbow = baseOf(b.family) === "Fursuit" ? elbowPose(lower) : lower;
     const rest = foot
       ? turn
         ? articulation(index ? -turn : turn, 0)

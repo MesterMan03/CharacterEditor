@@ -63,7 +63,12 @@ for (const hz of [30, 60, 120]) {
   assert.equal(model.strokeCount, 1);
   drain(model.undoSteps());
 }
+// The starting pile depends on the cut. Check both the timed result at
+// 2.5 seconds and the stop on long chest fur that needs more than that.
 hold("Cut", 25, 10);
+near(length(), Math.max(1, initial[k + 2] - trimRate * (2.5 + 1 / 30)), 0.008);
+const extra = Math.ceil(((length() - 1) * 10) / trimRate);
+if (extra > 0) hold("Cut", extra, 10);
 near(length(), 1);
 hold("Grow", 42, 10);
 near(length(), 65);

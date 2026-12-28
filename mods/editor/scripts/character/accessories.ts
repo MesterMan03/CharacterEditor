@@ -1,3 +1,5 @@
+import type { paws } from "./paws.ts";
+import { nearest } from "./nearest.ts";
 import { headAnchor, type HeadMesh, locateAnchor } from "./head.ts";
 import { guides } from "./sculpted.ts";
 import { articulation } from "./articulation.ts";
@@ -6,11 +8,21 @@ import { cross, dot, sub, unit, type Surface, type Vec } from "../model/sheet.ts
 import { trianglePicker } from "../model/picking.ts";
 import type { View } from "../render/view.ts";
 import { models, profile, type Accessory, type Body, type Support } from "./catalog.ts";
-import { faceRegion, blank, builder, place, scaleVec, type DetailMesh } from "./geometry.ts";
+import {
+  faceRegion,
+  type Frame,
+  metal,
+  tint,
+  blank,
+  builder,
+  place,
+  scaleVec,
+  type DetailMesh,
+} from "./geometry.ts";
 import { chartAt, materialAt, mirrorUV } from "./surface.ts";
 import { ornament } from "./ornaments.ts";
 
-type Parts = { head: DetailMesh; paw: DetailMesh };
+type Parts = { head: DetailMesh; paw: ReturnType<typeof paws> };
 export type AttachmentPoint = Pick<Accessory, "u" | "v" | "support">;
 export function newAccessory(kind: string, anchor: AttachmentPoint): Accessory {
   const m = models.get(kind)!;
@@ -62,22 +74,31 @@ function onSurface(s: Surface, parts: Parts, a: Accessory) {
         h.z + d.position[2] * h.depth,
       ];
       const target = s.body!.cage.pose?.world(local) ?? local;
-      let best = Infinity,
-        k = 0;
-      for (let i = 0; i < mesh.vertices.length; i++) {
-        const p = mesh.vertices[i];
-        const e = (p[0] - target[0]) ** 2 + (p[1] - target[1]) ** 2 + (p[2] - target[2]) ** 2;
-        if (e < best) {
-          k = i;
-          best = e;
-        }
-      }
-      const p = mesh.vertices[k];
-      return { p: [p[0], p[1], p[2]] as Vec, n: [p[5], p[6], p[7]] as Vec, pile: 6 };
+      const hit = nearest(mesh, target);
+      return triangle(mesh, hit.index, hit.u, hit.v);
     }
   }
   const at = s.sample(a.u, a.v),
     face = s.body!.cage.faces[chartAt(a.u, a.v)];
+  // A port pinned to the side of the skull sits on the outside of its
+  // visor. Resolve the shell again when changing styles or head width.
+  // An explicit triangle picked by the user always takes precedence.
+  if (!d && b.face.visor && face.part === "head" && models.get(a.kind)?.shape === "Port") {
+    const { pose, head } = s.body!.cage;
+    const local = pose ? pose.local(at) : at;
+    const section = (parts.head as HeadMesh).sections?.find((item) =>
+      item.id.includes("/display" + b.face.visor + "/"),
+    );
+    if (
+      section &&
+      Math.abs(local[0]) > head.width * 0.31 &&
+      local[2] > head.z - 0.12 * head.depth
+    ) {
+      const target: Vec = [Math.sign(local[0]) * head.width * 0.691, local[1], local[2]];
+      const hit = nearest(parts.head, pose?.world(target) ?? target, section.first, section.last);
+      return triangle(parts.head, hit.index, hit.u, hit.v);
+    }
+  }
   return {
     p: at.slice(0, 3) as Vec,
     n: at.slice(3, 6) as Vec,
@@ -122,11 +143,109 @@ export function mount(s: Surface, parts: Parts, a: Accessory) {
     );
   if (pose)
     return {
+      p: hit.p,
       o: pose.world(o),
       frame: (x: number, y: number, z: number) => pose.world(frame(x, y, z)),
     };
-  return { o, frame };
+  return { p: hit.p, o, frame };
 }
+// A popper bridges the compressed nap between the chosen point and the
+// back of the ornament. Use the actual nearest triangle, since e.g. a
+// ring or a feather can have an empty centre. The little shoulder at the
+// foot beds into the cloth even if the wearer turns the brooch on edge.
+function popper(mesh: DetailMesh, first: number, point: Vec, frame: Frame, a: Accessory) {
+  if (first === mesh.indices.length) return;
+  const { delta } = nearest(mesh, point, first);
+  const gap = Math.hypot(...delta);
+  if (gap < 1e-6) return;
+  // A buried fitting needs only a stitch. A full-size head exposed
+  // a dark dot where antler roots and small spurs entered the scalp.
+  const radius = Math.min(a.lift < 0 ? 0.00069 : 0.0032, Math.max(0.0004, a.size * 0.00019));
+  const axis = scaleVec(delta, 1 / gap);
+  const o = frame(0, 0, 0);
+  const across = unit(
+    cross(axis, sub(frame(0, 1, 0), o)),
+    unit(cross(axis, sub(frame(1, 0, 0), o)), [1, 0, 0]),
+  );
+  const g = builder(mesh, place(point, across, axis, cross(across, axis)));
+  const c = tint(a.color, 0.61);
+  g.sweep(
+    [
+      [0, -radius * 1.6, 0, radius * 0.82],
+      [0, 0, 0, radius * 1.6],
+      [0, 0.64 * gap, 0, radius],
+      [0, gap + radius, 0, radius * 0.93],
+    ],
+    c,
+    metal,
+    8,
+    7,
+  );
+  g.finish();
+}
+
+// A matching pin is another surface attachment. Reflection alone misses
+// the opposite cheek after a one-sided edit, and can leave a badge at
+// the old wrist position when only one arm is raised.
+function counterpart(s: Surface, parts: Parts, a: Accessory, p: Vec): AttachmentPoint {
+  const [u, v] = mirrorUV(s.body!, a.u, a.v);
+  const d = a.support;
+  if (!d) return { u, v };
+  const b = s.shape.body!;
+  if (d.kind === "head") {
+    const mesh = parts.head;
+    if (!mesh.indices.length) return { u, v };
+    const position: Vec = [-d.position[0], d.position[1], d.position[2]];
+    const section = d.section?.replace(/\/(-?1)(?=[a-z])/, (_, side) =>
+      side === "1" ? "/-1" : "/1",
+    );
+    if (section && section !== d.section && locateAnchor(mesh, section, d.index, d.v, d.u)) {
+      // The opposite half reverses the winding of the base triangle.
+      return { u, v, support: { ...d, section, u: d.v, v: d.u, position } };
+    }
+    const target = s.body!.cage.pose?.reflect(p) ?? ([-p[0], p[1], p[2]] as Vec);
+    const hit = nearest(mesh, target);
+    return {
+      u,
+      v,
+      support: {
+        kind: "head",
+        position,
+        key: supportKey(b, d.kind, mesh),
+        index: hit.index,
+        u: hit.u,
+        v: hit.v,
+        ...headAnchor(mesh, hit.index, hit.u, hit.v),
+      },
+    };
+  }
+  const paw = parts.paw;
+  const { groups, indices } = paw;
+  if (d.key !== supportKey(b, d.kind, paw) || d.index >= indices.length) return { u, v };
+  const k = indices[d.index];
+  const i = groups.findIndex(
+    (g, j) => k >= g.start && k < (groups[j + 1]?.start ?? paw.vertices.length),
+  );
+  if (i < 0) return { u, v };
+  const j = groups.findIndex((g) => g.foot === groups[i].foot && g.index !== groups[i].index);
+  if (j < 0) return { u, v };
+  const length = (n: number) => (groups[n + 1]?.start ?? paw.vertices.length) - groups[n].start;
+  if (length(i) === length(j)) {
+    const shift = groups[j].start - groups[i].start;
+    for (let n = 0; n < indices.length; n += 3) {
+      if (
+        indices[n] !== k + shift ||
+        indices[n + 1] !== indices[d.index + 2] + shift ||
+        indices[n + 2] !== indices[d.index + 1] + shift
+      )
+        continue;
+      return { u, v, support: { ...d, index: n, u: d.v, v: d.u } };
+    }
+  }
+  // With different digit counts follow the mirrored glove's cloth chart.
+  return { u, v };
+}
+
 export function accessories(s: Surface, parts: Parts) {
   const mesh = blank(),
     ends: number[] = [];
@@ -134,40 +253,32 @@ export function accessories(s: Surface, parts: Parts) {
   const pins: { start: number; point: Vec; slot: AttachmentPoint }[] = [];
   let fluffy = false;
   for (const a of s.shape.body!.attachments) {
-    const { o, frame } = mount(s, parts, a);
+    const { p, o, frame } = mount(s, parts, a);
     const model = models.get(a.kind)!;
     for (const mirror of a.pair ? [false, true] : [false]) {
-      let at = frame,
+      let seat = p,
+        at = frame,
         slot: AttachmentPoint = a;
       if (mirror) {
-        if (!a.support) {
-          // Mirror in the garment charts, not just space. Opposite sleeves
-          // need not have the same size, length, or elbow angle.
-          const [u, v] = mirrorUV(s.body!, a.u, a.v);
-          slot = { u, v };
-          const other = mount(s, parts, {
-            ...a,
-            u,
-            v,
-            yaw: -(a.yaw ?? 0),
-            roll: -a.roll,
-            flip: !a.flip,
-          });
-          at = other.frame;
-        } else if (a.support.kind === "head" && s.body!.cage.pose) {
-          const pose = s.body!.cage.pose;
-          at = (x, y, z) => pose.reflect(frame(x, y, z));
-        } else
-          at = (x, y, z) => {
-            const p = frame(x, y, z);
-            p[0] *= -1;
-            return p;
-          };
+        slot = counterpart(s, parts, a, p);
+        const other = mount(s, parts, {
+          ...a,
+          u: slot.u,
+          v: slot.v,
+          support: slot.support,
+          yaw: -(a.yaw ?? 0),
+          roll: -a.roll,
+          flip: !a.flip,
+        });
+        seat = other.p;
+        at = other.frame;
       }
       pins.push({ start: mesh.vertices.length, point: at(0, 0, 0), slot });
+      const first = mesh.indices.length;
       const g = builder(mesh, at, a.flip !== mirror);
       ornament(g, model, a.color, a);
       g.finish();
+      popper(mesh, first, seat, at, a);
     }
     fluffy ||= ["Tuft", "Feelers", "Vaned", "Rod", "Sickle", "Fork", "Branch"].includes(
       model.shape ?? "",

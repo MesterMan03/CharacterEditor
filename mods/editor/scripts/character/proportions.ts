@@ -78,12 +78,14 @@ const builds = {
     neck: [1.07, 1.08, 5],
     chest: [1.14, 1.13, 10],
     waist: [0.94, 0.94, -5],
+    hips: [1, 1, 0],
     arm: [1.12, 1.12, 26, 47],
     forearm: [1.07, 1.06, 13, 35],
     thigh: [1.05, 1.08, 12, 39],
     shin: [1.02, 1.04, 11, 39],
   },
   Soft: {
+    neck: [1.01, 1.05, 0],
     chest: [1.06, 1.13, 0],
     waist: [1.18, 1.22, 10],
     hips: [1.09, 1.13, 7],
@@ -101,6 +103,38 @@ const builds = {
     forearm: [0.85, 0.84, 0],
     thigh: [0.86, 0.9, 3],
     shin: [0.85, 0.86, 0],
+  },
+  // Straight side seams and a roomy sleeve, with enough calf to keep
+  // a continuous line from the hip to the top of a boot.
+  Boxy: {
+    neck: [1.08, 1.07, 0],
+    chest: [1.03, 1.01, 2],
+    waist: [1.19, 1.04, 1],
+    hips: [1.02, 0.98, 1],
+    arm: [1.08, 1.14, 0],
+    forearm: [1.11, 1.16, 1],
+    thigh: [0.94, 0.91, 2],
+    shin: [1.14, 1.04, 3],
+  },
+  Pear: {
+    neck: [0.98, 0.99, 0],
+    chest: [0.92, 0.92, 1],
+    waist: [1.07, 1.04, 9, 24],
+    hips: [1.21, 1.14, 9, 49],
+    arm: [0.98, 0.96, 2],
+    forearm: [1, 1, 0],
+    thigh: [1.14, 1.18, 13, 35],
+    shin: [0.92, 1.04, 5],
+  },
+  Broad: {
+    neck: [1.17, 1.16, 3],
+    chest: [1.19, 1.21, 7, 56],
+    waist: [1.1, 1.09, 2],
+    hips: [1.01, 1.07, 0],
+    arm: [1.22, 1.15, 9, 36],
+    forearm: [1.19, 1.19, 6, 37],
+    thigh: [1.03, 1.04, 7],
+    shin: [0.98, 1.05, 5],
   },
 } satisfies Record<string, Partial<Record<Part, number[]>>>;
 export const buildsList = Object.keys(builds) as (keyof typeof builds)[];

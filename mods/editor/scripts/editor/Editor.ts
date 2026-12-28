@@ -195,7 +195,9 @@ export class Editor {
   pressure = 1;
   private preferencesChanged = false;
   get guideBatch() {
-    return Platform.runtime === "web" ? 4096 : Infinity;
+    // Dense heads, masks and paws also need to yield on the native VM.
+    // Use larger chunks there, keeping the watchdog clear on cold loads.
+    return Platform.runtime === "web" ? 4096 : 32768;
   }
   busy = false;
   reflow = false;
@@ -359,7 +361,7 @@ export class Editor {
       yield;
       yield* editor.gpu.prepareCharacter(editor.guideBatch);
     }
-    this.job = { it: this.guideBatch === Infinity ? it : prepare(), message, done };
+    this.job = { it: prepare(), message, done };
     this.dirty = true;
   }
   close() {
@@ -677,11 +679,10 @@ export class Editor {
     if (this.job) {
       const j = this.job;
       try {
-        // A browser can finish many guide batches within one frame. Keep
-        // yielding between batches on slower devices and during long loads.
-        const deadline = Platform.runtime === "web" ? Profiler.now() + 5 : 0;
+        // Keep yielding between batches on slower devices and during long loads.
+        const deadline = Profiler.now() + (Platform.runtime === "web" ? 5 : 9);
         let result = j.it.next();
-        while (!result.done && deadline && Profiler.now() < deadline) result = j.it.next();
+        while (!result.done && Profiler.now() < deadline) result = j.it.next();
         if (result.done) {
           this.job = null;
           j.done?.();

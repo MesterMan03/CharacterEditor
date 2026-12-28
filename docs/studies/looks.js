@@ -43,8 +43,8 @@ const studies = [
     ref: "Blue visor study",
     maker: "Arget & Lazuli",
     url: "https://argetandlazuli.com/gallery",
-    note: "A hooded silver brow narrows the cyan display. Change the mouth stroke, LED pitch or the size and tilt of the side beacons.",
-    controls: ["Visor · Hood", "Face · Mouth", "Extras · Beacon"],
+    note: "The Wedge visor follows the profile of a formed shell. Turn to Profile to see the swept frame, round ear cups and twin fins.",
+    controls: ["Visor · Wedge", "Face · Mouth", "Visor · Pixel"],
     colors: ["#358cd4", "#9decf7", "#191c30", "#035074", "#f7c357"],
   },
   {
@@ -212,6 +212,21 @@ const builds = [
     "athletic",
     "Athletic",
     "One click adds chest depth, pulls in the waist and increases upper arm and thigh fullness.",
+  ],
+  [
+    "boxy",
+    "Boxy",
+    "A straight side seam carries the chest into the waist. Roomy cuffs balance the wider calves.",
+  ],
+  [
+    "pear",
+    "Pear",
+    "A narrow chest opens out at the hip. The thicker thighs taper into a slim ankle.",
+  ],
+  [
+    "broad",
+    "Broad",
+    "A deeper chest meets a wider neck and heavier sleeves. The waist and hips stay closer to the original size.",
   ],
   [
     "power",

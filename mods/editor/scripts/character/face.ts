@@ -1,8 +1,11 @@
 import { display } from "./display.ts";
 import { muzzleBlank, whiskers, teeth } from "./visage.ts";
+import { fastenings, type Fastener } from "./fasteners.ts";
 import { sculptedNose } from "./nose.ts";
 import { earShell, loftCheek, pileFringe } from "./shells.ts";
-import { faceFit, finishFace, tagPanel } from "./fit.ts";
+import { cheekPad, crownLocks, neckRuff, forelock } from "./plumage.ts";
+import { faceFit, finishFaceSteps, tagPanel } from "./fit.ts";
+import { fitRange } from "./placement.ts";
 import { panel, browDepth } from "./padding.ts";
 import { inserts } from "./panels.ts";
 import { foam } from "./padding.ts";
@@ -16,6 +19,7 @@ import {
   builder,
   combine,
   matte,
+  packed,
   plush,
   tint,
   velvet,
@@ -24,90 +28,109 @@ import {
 } from "./geometry.ts";
 const dark = "#241c2c",
   line = "#211c28";
-// Close the space between the procedural lenses and a narrower skull.
-// Extend a single curved panel behind both eyes, rolling its rim into
-// the temples. Brow knots and lens trim use the same depth function.
-function browPanel(g: Builder, b: Body) {
+// A fitted shell already has a shaped aperture. Dye the real panels there
+// and use the same cut on the procedural dome where an insert is absent.
+function maskCloth(b: Body) {
   const shape = b.face.forehead ?? 0;
-  const rows = shape ? 59 : 30,
-    cols = shape ? 76 : 48;
-  const low = shape ? -0.967 : -0.694;
-  let prev: number[] = [];
   const left = faceFit(b.face, "eyes", 1),
     right = faceFit(b.face, "eyes", -1);
   const blaze = faceFit(b.face, "forehead");
+
+  return (x: number, y: number, base: string) => {
+    const u = Math.abs(x);
+    const fit = x > 0 ? left : right;
+    const scale = 100 / (fit.coverage ?? 100);
+    const mask = Math.hypot((u - 0.459) * 2.34, (y - 0.114 - 0.22 * (u - 0.4)) * 2.28) * scale;
+    const stripe = (0.151 - 0.061 * y + 0.027 * Math.sin(7 * y)) * (blaze.coverage ?? 100) * 0.01;
+    let fabric = fit.patch ? combine(base, fit.patch, smooth((1.04 - mask) * 11)) : base;
+    if (shape) {
+      // A mask is a cut of the same groomable face panel. Its fabric
+      // follows the brow instead of being baked into the skull or eye.
+      const U = (u * 100) / (blaze.coverage ?? 100);
+      const v = y - 0.029;
+      const width =
+        shape === 4
+          ? 0.112 + 0.142 * smooth((v + 0.04) * 3.2) + 0.133 * smooth((-v - 0.248) * 4)
+          : shape === 3
+            ? 0.762 - 0.196 * Math.abs(v - 0.107)
+            : 0.81 - 0.27 * (v - 0.02) ** 2;
+      const sdf =
+        shape === 1
+          ? Math.min(
+              0.821 - U,
+              0.687 -
+                0.433 * Math.exp(-U * 8.46) -
+                1.64 * (U - 0.399) ** 2 -
+                v +
+                0.21 * Math.exp(-U * 12),
+              v + 0.739 - 1.36 * U ** 1.63,
+            )
+          : shape === 2
+            ? Math.min(width - U, 0.65 - v - 0.34 * U ** 2, v + 0.738 - 0.853 * U ** 1.6)
+            : shape === 3
+              ? Math.min(
+                  width - U,
+                  0.463 - v - 0.68 * (U - 0.412) ** 2,
+                  v + 0.177 - 0.516 * (U - 0.477) ** 2,
+                )
+              : Math.min(width - U, v + 0.724, 0.773 - v);
+      fabric = combine(fabric, blaze.patch ?? b.colors[1], smooth((sdf + 0.026) * 19));
+    } else if (blaze.patch)
+      fabric = combine(fabric, blaze.patch, smooth((stripe - u + 0.021) * 24));
+
+    return fabric;
+  };
+}
+// Close the space between the procedural lenses and a narrower skull.
+// Extend a single curved panel behind both eyes, rolling its rim into
+// the temples. Brow knots and lens trim use the same depth function.
+function browPanel(g: Builder, b: Body, cloth: ReturnType<typeof maskCloth>, fittedSide: number) {
+  const shape = b.face.forehead ?? 0;
+  const rows = shape ? 59 : 30,
+    cols = shape ? 76 : 48;
+  let prev: number[] = [];
   for (let j = 0; j <= rows; j++) {
     const row: number[] = [];
-    const y = low + ((0.911 - low) * j) / rows;
+    const v = (2 * j) / rows - 1;
     for (let i = 0; i <= cols; i++) {
-      const x = (i / cols - 0.5) * 1.98;
-      const u = Math.abs(x);
-      // Tuck the edge of the buckram into the skull on one continuous
-      // rounded contour. A rectangular bottom edge cuts into the cheeks.
-      const distance = Math.hypot(
-        x * 0.964,
-        (y - 0.083) * (y < 0 ? (shape ? 0.844 : 1.101) : 1.032),
+      // A square-to-disk chart leaves the full lens footprint on one
+      // continuous dome. Roll the last ring under only beyond the temple,
+      // otherwise a projected lash can catch the *back* of the helmet.
+      const a = (i * 2) / cols - 1;
+      const x = 1.058 * a * Math.sqrt(1 - 0.5 * v * v);
+      const y = 1.058 * v * Math.sqrt(1 - 0.5 * a * a);
+      const u = Math.abs(x),
+        distance = Math.hypot(x, y);
+      const tuck = Math.max(
+        smooth((distance - 0.908) / 0.146),
+        fittedSide ? smooth((x * fittedSide + 0.006) * 6.32) : 0,
       );
-      const rim = smooth((distance - 0.711) / 0.241);
-      const envelope =
-        smooth((Math.abs(x) - 0.762) / 0.223) +
-        smooth((y - 0.648) / 0.248) +
-        smooth((low + 0.217 - y) / 0.211);
-      const tuck = Math.max(rim, Math.min(1, envelope));
-      // Blend to a point inside the skull. Summing the corner falloffs
-      // would send them out through the back once both axes reach the rim.
-      const z = mix(panel(x, y) - 0.004, 0.253, tuck);
+      const ridge = Math.exp(-(((u - 0.443) * 3.14) ** 2 + ((y - 0.468 - 0.08 * u) * 6.15) ** 2));
+      const bridge = Math.exp(-((x * 6.79) ** 2 + ((y + 0.047) * 3.59) ** 2));
+      const z = mix(
+        panel(x, y) -
+          0.005 +
+          0.052 * ridge +
+          0.053 * bridge -
+          0.126 * smooth((distance - 0.683) * 4.38),
+        0.195,
+        tuck,
+      );
       const eye = Math.hypot((u - 0.45) / 0.36, (y - 0.16) / 0.33);
       // Follow the backing at the upper and side seams so the nap does
       // not form a ring at the transition from forehead to scalp.
       const temple = smooth((distance - 0.451) * 3.292);
-      const nap = mix(2, 8, smooth((eye - 0.86) * 1.8));
-      g.pile(mix(nap, Math.min(16, b.parts.head.pile ?? 12), temple), [
+      const nap = mix(1.7, 7, smooth((eye - 0.99) * 2.67));
+      g.pile(mix(nap, Math.min(10, b.parts.head.pile ?? 10), temple * smooth((eye - 1) * 3.2)), [
         x * 0.81,
         0.18 - y - 0.93 * temple,
         -0.28 - 0.374 * temple,
       ]);
-      const fit = x > 0 ? left : right;
-      const scale = 100 / (fit.coverage ?? 100);
-      const mask = Math.hypot((u - 0.459) * 2.34, (y - 0.114 - 0.22 * (u - 0.4)) * 2.28) * scale;
-      const stripe = (0.151 - 0.061 * y + 0.027 * Math.sin(7 * y)) * (blaze.coverage ?? 100) * 0.01;
-      let fabric = fit.patch
-        ? combine(b.colors[0], fit.patch, smooth((1.04 - mask) * 11))
-        : b.colors[0];
-      if (shape) {
-        // A mask is a cut of the same groomable face panel. Its fabric
-        // follows the brow instead of being baked into the skull or eye.
-        const U = (u * 100) / (blaze.coverage ?? 100);
-        const v = y - 0.029;
-        const width =
-          shape === 4
-            ? 0.112 + 0.142 * smooth((v + 0.04) * 3.2) + 0.133 * smooth((-v - 0.248) * 4)
-            : shape === 3
-              ? 0.762 - 0.196 * Math.abs(v - 0.107)
-              : 0.81 - 0.27 * (v - 0.02) ** 2;
-        const sdf =
-          shape === 1
-            ? Math.min(
-                0.821 - U,
-                0.687 -
-                  0.433 * Math.exp(-U * 8.46) -
-                  1.64 * (U - 0.399) ** 2 -
-                  v +
-                  0.21 * Math.exp(-U * 12),
-                v + 0.739 - 1.36 * U ** 1.63,
-              )
-            : shape === 2
-              ? Math.min(width - U, 0.65 - v - 0.34 * U ** 2, v + 0.738 - 0.853 * U ** 1.6)
-              : shape === 3
-                ? Math.min(
-                    width - U,
-                    0.463 - v - 0.68 * (U - 0.412) ** 2,
-                    v + 0.177 - 0.516 * (U - 0.477) ** 2,
-                  )
-                : Math.min(width - U, v + 0.724, 0.773 - v);
-        fabric = combine(fabric, blaze.patch ?? b.colors[1], smooth((sdf + 0.026) * 19));
-      } else if (blaze.patch)
-        fabric = combine(fabric, blaze.patch, smooth((stripe - u + 0.021) * 24));
+      // The lower rim can show between a narrow jaw and a flat pad.
+      // Continue the light chin over the backing as far as the cheek.
+      const bib = smooth((-y - 0.291 - 0.208 * u ** 3) * 6.66);
+      const base = combine(b.colors[0], b.colors[1], bib);
+      const fabric = cloth(x, y, base);
       row.push(g.vertex(x * (1 - 0.526 * tuck), y * (1 - 0.526 * tuck), z, fabric, plush));
     }
     if (j) g.band(prev, row, false);
@@ -129,27 +152,47 @@ function eyes(
   const control = faceFit(f, "eyes", side === 1 ? 1 : -1);
   const blade = f.eyes === 10,
     soft = f.eyes === 11,
-    arc = f.eyes === 12;
-  const roll = ((control.roll ?? 0) * Math.PI) / 180;
+    arc = f.eyes === 12,
+    tracing = f.eyes === 14,
+    fawn = f.eyes === 15,
+    kite = f.eyes === 16,
+    joy = f.eyes === 17,
+    compound = f.eyes === 18,
+    printed = f.eyes === 19,
+    socket = f.eyes >= 14;
+  const [, limit] = fitRange("eyes", "roll");
+  const roll = (clamp(control.roll ?? 0, -limit, limit) * Math.PI) / 180;
   const shut = (control.lid ?? 0) * 0.01;
   const curious = f.expression === 5 ? side * 0.23 : 0;
   const inset = f.eyes === 4,
     doll = f.eyes === 5;
   const w = [
       0.27, 0.285, 0.305, 0.188, 0.254, 0.263, 0.211, 0.303, 0.293, 0.154, 0.318, 0.305, 0.296,
-      0.26,
+      0.26, 0.293, 0.249, 0.307, 0.278, 0.272, 0.298,
     ][f.eyes],
     h = [
       0.277, 0.314, 0.209, 0.214, 0.214, 0.26, 0.236, 0.227, 0.294, 0.209, 0.179, 0.267, 0.209,
-      0.26,
+      0.26, 0.266, 0.317, 0.201, 0.246, 0.315, 0.275,
     ][f.eyes];
   const glass = f.eyes === 6,
     swept = f.eyes === 7,
     wide = f.eyes === 8,
     bead = f.eyes === 9;
-  const center = doll ? 0.485 : inset ? 0.43 : 0.455,
-    mid = inset ? 0.139 : doll ? 0.092 : 0.158;
-  if (!hasLens && (inset || doll) && f.muzzle < 4) {
+  const center = compound
+      ? 0.488
+      : printed
+        ? 0.431
+        : fawn
+          ? 0.432
+          : joy
+            ? 0.445
+            : doll
+              ? 0.485
+              : inset
+                ? 0.43
+                : 0.455,
+    mid = socket ? 0.134 : inset ? 0.139 : doll ? 0.092 : 0.158;
+  if (!hasLens && !wink && shut <= 0.985 && (inset || doll) && f.muzzle < 4) {
     g.pile(4, [0.91, 0.32, 0]);
     g.ellipsoid(
       [center, doll ? 0.385 : 0.331, doll ? 0.682 : 0.742],
@@ -163,17 +206,73 @@ function eyes(
     );
   }
   function surface(x: number, y: number, raise = 0): Vec {
-    const X = center + w * (x + (swept ? 0.049 * y : 0)),
+    const X =
+        center +
+        w *
+          (x +
+            (swept
+              ? 0.049 * y
+              : socket
+                ? (kite ? 0.13 : fawn ? 0.211 : 0.087) * y * (1 - x * x)
+                : 0)),
       Y =
         mid +
         h * y +
-        ((blade ? 0.198 : soft ? 0.033 : swept ? 0.047 : wide ? 0.023 : 0) +
+        ((compound
+          ? 0.115
+          : printed
+            ? 0.063
+            : kite
+              ? 0.106
+              : tracing
+                ? 0.029
+                : joy
+                  ? 0.052
+                  : fawn
+                    ? 0.051
+                    : blade
+                      ? 0.198
+                      : soft
+                        ? 0.033
+                        : swept
+                          ? 0.047
+                          : wide
+                            ? 0.023
+                            : 0) +
           h * (control.slant ?? 0) * 0.01) *
           x;
     const z =
       panel(X, Y) +
-      (inset ? 0.022 : doll ? 0.061 : swept || soft || blade ? 0.022 : 0.041) +
-      (inset ? 0.019 : glass || bead ? 0.075 : wide ? 0.054 : swept || soft ? 0.031 : 0.04) *
+      (tracing
+        ? 0.085
+        : socket
+          ? 0.034
+          : inset
+            ? 0.022
+            : doll
+              ? 0.061
+              : swept || soft || blade
+                ? 0.022
+                : 0.041) +
+      (compound
+        ? 0.127
+        : printed
+          ? 0.009
+          : tracing
+            ? -0.052
+            : fawn
+              ? 0.055
+              : kite
+                ? 0.022
+                : inset
+                  ? 0.019
+                  : glass || bead
+                    ? 0.075
+                    : wide
+                      ? 0.054
+                      : swept || soft
+                        ? 0.031
+                        : 0.04) *
         (1 - x * x - y * y);
     return [X, Y, z + raise];
   }
@@ -187,7 +286,15 @@ function eyes(
           [0.11, 0.32],
           [0.75, 0.1],
           [1.22, -0.14],
-        ].map(([x, y], i) => [...surface(x, y, 0.015), i === 4 ? 0.002 : i === 0 ? 0.012 : 0.036]),
+        ].map(([x, y], i) => {
+          const [a, c] = surface(x, y);
+          return [a, c, panel(a, c) + 0.01, i === 4 ? 0.002 : i === 0 ? 0.012 : 0.036] as [
+            number,
+            number,
+            number,
+            number,
+          ];
+        }),
         line,
         matte,
         10,
@@ -196,7 +303,7 @@ function eyes(
     } else {
       // Cut the eyelid out of the entire lens. Its trim, iris and lining share
       // the same contour, including the corners of half-closed expressions.
-      const n = control.slit ? 48 : 34;
+      const n = control.slit || socket ? 48 : 34;
       let prev: number[] = [];
       const low: Vec[] = [],
         high: Vec[] = [];
@@ -206,10 +313,45 @@ function eyes(
         curious -
         m.slope * x * 1.25 +
         0.042 * (1 - x * x) +
-        (inset ? -0.064 : 0);
+        (kite ? -0.213 - 0.081 * x : tracing ? -0.069 + 0.028 * x : inset ? -0.064 : 0);
       const bottom = (x: number) =>
-        -Math.pow(Math.max(0, 1 - x * x), blade ? 0.93 : soft ? 0.72 : inset ? 0.322 : 0.5) *
-        (f.eyes === 2 ? 0.78 : soft ? 0.844 : 1);
+        -Math.pow(
+          Math.max(0, 1 - x * x),
+          compound
+            ? 0.583
+            : printed
+              ? 0.429
+              : kite
+                ? 0.769
+                : joy
+                  ? 0.434
+                  : fawn
+                    ? 0.421
+                    : tracing
+                      ? 0.574
+                      : blade
+                        ? 0.93
+                        : soft
+                          ? 0.72
+                          : inset
+                            ? 0.322
+                            : 0.5,
+        ) *
+        (printed
+          ? 0.822 + 0.232 * x
+          : joy
+            ? 0.785 - 0.239 * (1 - x * x)
+            : tracing
+              ? 0.922 + 0.129 * x
+              : fawn
+                ? 0.964 - 0.089 * x
+                : kite
+                  ? 0.896 - 0.184 * x
+                  : f.eyes === 2
+                    ? 0.78
+                    : soft
+                      ? 0.844
+                      : 1);
       function edge(side: number) {
         let a = 0,
           c = 1;
@@ -226,14 +368,43 @@ function eyes(
         const a = (j / n - 0.5) * Math.PI,
           x = mix(start, end, 0.5 + 0.5 * Math.sin(a)),
           radius =
-            Math.max(0, 1 - x * x) ** (blade ? 0.914 : soft ? 0.689 : 0.5) *
-            (soft ? 1.102 - 0.084 * x : 1);
+            Math.max(0, 1 - x * x) **
+              (compound
+                ? 0.657
+                : printed
+                  ? 0.521
+                  : kite
+                    ? 1.138
+                    : joy
+                      ? 0.645
+                      : tracing
+                        ? 0.484
+                        : fawn
+                          ? 0.62
+                          : blade
+                            ? 0.914
+                            : soft
+                              ? 0.689
+                              : 0.5) *
+            (printed
+              ? 1.02 - 0.216 * x
+              : compound
+                ? 1.04 + 0.083 * x
+                : fawn
+                  ? 1.065 + 0.152 * x
+                  : joy
+                    ? 1.043 - 0.109 * x
+                    : kite
+                      ? 1.114 + 0.18 * x
+                      : soft
+                        ? 1.102 - 0.084 * x
+                        : 1);
         const lowY = bottom(x);
         const top =
           j === 0 || j === n ? lowY : mix(Math.max(lowY, Math.min(radius, roof(x))), lowY, shut);
         const column: number[] = [],
           p: Vec[] = [];
-        const rows = control.slit ? 22 : 10;
+        const rows = control.slit || socket ? 22 : 10;
         for (let i = 0; i <= rows; i++) {
           const y = mix(lowY, top, i / rows),
             v = surface(x, y);
@@ -244,7 +415,21 @@ function eyes(
             vEye = clamp(0.5 + (y + (inset ? 0.011 : -0.01) + 0.16 * m.lid) * 0.5);
           // Rotate the cut edges around a stable pupil. Without this,
           // slanted eyelids stretch both irises into divergent ovals.
-          const kind = blade ? 4 : soft ? 6 : f.eyes >= 6 ? f.eyes - 2 : inset || doll ? 1 : 0;
+          const kind = compound
+            ? 4
+            : socket
+              ? tracing || kite || printed
+                ? 5
+                : 6
+              : blade
+                ? 4
+                : soft
+                  ? 6
+                  : f.eyes >= 6
+                    ? f.eyes - 2
+                    : inset || doll
+                      ? 1
+                      : 0;
           const nx = (v[0] - center) / w,
             ny = (v[1] - mid) / h;
           const ax = nx * Math.cos(roll) + ((ny * h) / w) * Math.sin(roll);
@@ -252,15 +437,66 @@ function eyes(
           const pupilX =
             f.eyes >= 6
               ? 0.5 +
-                (ax + (soft ? 0.126 : swept ? 0.122 : wide ? 0.169 : 0.026)) *
-                  (blade ? 0.761 : 0.484) *
+                (ax +
+                  (compound
+                    ? 0.062
+                    : printed
+                      ? 0.168
+                      : tracing
+                        ? 0.193
+                        : joy
+                          ? 0.142
+                          : fawn
+                            ? 0.132
+                            : kite
+                              ? 0.106
+                              : soft
+                                ? 0.126
+                                : swept
+                                  ? 0.122
+                                  : wide
+                                    ? 0.169
+                                    : 0.026)) *
+                  (compound
+                    ? 0.428
+                    : printed
+                      ? 0.454
+                      : kite
+                        ? 0.61
+                        : tracing
+                          ? 0.487
+                          : fawn
+                            ? 0.446
+                            : joy
+                              ? 0.503
+                              : blade
+                                ? 0.761
+                                : 0.484) *
                   side
               : uEye;
           const pupilY =
             f.eyes >= 6
               ? 0.5 +
-                (ay + 0.16 * m.lid + (soft ? -0.033 : -0.012)) *
-                  (blade ? 0.511 : soft ? 0.427 : 0.478)
+                (ay +
+                  0.16 * m.lid +
+                  (joy ? -0.071 : tracing ? 0.045 : fawn ? 0.023 : soft ? -0.033 : -0.012)) *
+                  (compound
+                    ? 0.391
+                    : printed
+                      ? 0.368
+                      : kite
+                        ? 0.39
+                        : tracing
+                          ? 0.447
+                          : joy
+                            ? 0.378
+                            : fawn
+                              ? 0.5
+                              : blade
+                                ? 0.511
+                                : soft
+                                  ? 0.427
+                                  : 0.478)
               : vEye;
           const value = -Math.min(
             2097151,
@@ -269,7 +505,9 @@ function eyes(
               Math.round(clamp(pupilX) * 511) +
               512 * Math.round(clamp(pupilY) * 511),
           );
-          if (i === 0 || (j !== 0 && j !== n)) column.push(g.vertex(...v, f.iris, value));
+          // The fractional finish survives in the packed eye coordinates.
+          const finish = compound ? 0.5 : printed ? 0.25 : 0;
+          if (i === 0 || (j !== 0 && j !== n)) column.push(g.vertex(...v, f.iris, value - finish));
           p.push(v);
         }
         low.push(p[0]);
@@ -279,7 +517,86 @@ function eyes(
       }
       // Turn the fabric up into a brow ridge and bury the top edge of
       // the lens. The crest follows the opening, including winks and lids.
-      if (f.eyes >= 6 && !blade && !glass && !bead) {
+      const outline = [...low, ...high.slice(1, n).reverse()];
+      function piping(i: number) {
+        const a = outline[(i + outline.length - 1) % outline.length],
+          c = outline[(i + 1) % outline.length];
+        const dx = c[0] - a[0],
+          dy = c[1] - a[1],
+          k = 1 / (Math.hypot(dx, dy) || 1);
+        const radius =
+          (control.lash ?? 100) *
+          0.01 *
+          ((compound
+            ? 0.029
+            : printed
+              ? 0.012
+              : kite
+                ? 0.026
+                : fawn
+                  ? 0.016
+                  : joy
+                    ? 0.015
+                    : blade
+                      ? 0.026
+                      : doll
+                        ? 0.014
+                        : inset
+                          ? 0.023
+                          : 0.019) +
+            (i > n
+              ? printed
+                ? 0.047
+                : fawn
+                  ? 0.036
+                  : tracing
+                    ? 0.022
+                    : kite
+                      ? 0.03
+                      : inset
+                        ? 0.013
+                        : doll
+                          ? 0.011
+                          : 0.026
+              : 0.001) *
+              Math.sin(((i % n) * Math.PI) / n) ** 0.55 +
+            0.004 * (i > n ? 1 : 0));
+        return { nx: dy * k, ny: -dx * k, radius };
+      }
+      const rim = outline.map((_, i) => piping(i));
+      if (socket) {
+        // Turn the full aperture, including the tear duct, into a foam
+        // pocket. Open the welt out from the moving lid, so even a
+        // nearly-closed eye still has a continuous outer panel.
+        const cloth = maskCloth(b);
+        let last: number[] = [];
+        for (let j = 0; j <= 10; j++) {
+          const t = j / 10;
+          const row = outline.map(([x, y, z], i) => {
+            const a = (i / n - 1) * Math.PI;
+            const dx = Math.cos(a),
+              dy = Math.sin(a);
+            const upper = Math.max(0, dy);
+            // Set the welt outside the actual piping. Raising a round
+            // welt behind a slanted rim left little black spurs at
+            // the canthus, especially with a heavy upper lash.
+            const { nx, ny, radius } = rim[i];
+            const edge = radius * (0.61 + 0.34 * smooth(t * 3));
+            const px = x + t * (0.101 + 0.019 * dx) * (0.29 * nx + 0.71 * dx) + nx * edge;
+            const py = y + t * (0.111 + 0.097 * upper) * (0.29 * ny + 0.71 * dy) + ny * edge;
+            const bevel =
+              (0.069 + 0.054 * upper) * Math.sin(t * Math.PI) * smooth((t - 0.043) * 3.81);
+            const rise = mix(z - panel(x, y) - 0.019, -0.121, t * t) + bevel;
+            const shade = mix(0.624, 1, smooth(t * 1.621)) + 0.084 * upper;
+            const fabric = cloth(px * side, py, b.colors[0]);
+            g.pile(1.3 + 4 * t, [0.84 + 0.311 * dx, dy * 0.71 - 0.083, -0.114]);
+            return g.vertex(px, py, panel(px, py) + rise, tint(fabric, shade), plush);
+          });
+          if (j) g.band(row, last);
+          last = row;
+        }
+        g.pile(0);
+      } else if (f.eyes >= 6 && !blade && !glass && !bead) {
         const fabric = control.patch ?? b.colors[0];
         let last: number[] = [];
         for (let j = 0; j <= 8; j++) {
@@ -299,7 +616,6 @@ function eyes(
         g.pile(0);
       }
       // Closed loop of soft black piping, with a heavy rolled upper lid.
-      const outline = [...low, ...high.slice(1, n).reverse()];
       // Turn the lens perimeter back into the shell. This gasket hides
       // the open reverse of the iris from oblique and rear views.
       const lip = outline.map((p) => g.vertex(...p, line, matte));
@@ -308,28 +624,21 @@ function eyes(
       let first: number[] = [],
         last: number[] = [];
       for (let i = 0; i < outline.length; i++) {
-        const a = outline[(i + outline.length - 1) % outline.length],
-          p = outline[i],
-          c = outline[(i + 1) % outline.length];
-        const dx = c[0] - a[0],
-          dy = c[1] - a[1],
-          k = 1 / (Math.hypot(dx, dy) || 1);
-        const radius =
-          (control.lash ?? 100) *
-          0.01 *
-          ((blade ? 0.026 : doll ? 0.014 : inset ? 0.023 : 0.019) +
-            (i > n ? (inset ? 0.013 : doll ? 0.011 : 0.026) : 0.001) *
-              Math.sin(((i % n) * Math.PI) / n) ** 0.55 +
-            0.004 * (i > n ? 1 : 0));
+        const p = outline[i];
+        const { nx, ny, radius } = rim[i];
         const row = Array.from({ length: 10 }, (_, j) => {
           const angle = (j * Math.PI) / 5;
           const r = radius * (0.32 + Math.cos(angle)),
-            x = p[0] + dy * k * r,
-            y = p[1] - dx * k * r;
+            x = p[0] + nx * r,
+            y = p[1] + ny * r;
           return g.vertex(
             x,
             y,
-            p[2] + panel(x, y) - panel(p[0], p[1]) + 0.004 + Math.sin(angle) * radius * 0.78,
+            p[2] +
+              panel(x, y) -
+              panel(p[0], p[1]) +
+              Math.min(0.004, 0.27 * radius) +
+              Math.sin(angle) * radius * 0.78,
             inset ? "#41232a" : doll ? "#523339" : line,
             matte,
           );
@@ -345,13 +654,13 @@ function eyes(
           const t = l / Math.max(1, count - 1);
           const j = n - Math.round(n * (0.098 + 0.211 * t));
           const p = high[j];
-          const root: Vec = [p[0], p[1], p[2] + 0.01];
+          const root: Vec = [p[0], p[1], p[2]];
           const k = (control.lash ?? 100) * 0.01;
           const dx = k * (0.148 - 0.057 * t),
             dy = k * (0.104 + 0.051 * t);
           g.sweep(
             [
-              [...root, 0.029 * k],
+              [...root, Math.max(0.012, 0.029 * k)],
               [p[0] + dx * 0.419, p[1] + dy * 0.218, p[2] + 0.019, 0.022 * k],
               [p[0] + dx * 0.78, p[1] + 0.574 * dy, p[2] + 0.031, 0.012 * k],
               [p[0] + dx, p[1] + dy, p[2] + 0.053, 0],
@@ -578,6 +887,7 @@ function ear(g: Builder, b: Body, side: 1 | -1) {
 }
 function cheeks(g: Builder, b: Body) {
   const [coat, bib] = b.colors;
+  if (b.face.cheeks >= 8) return cheekPad(g, b);
   if (b.face.cheeks >= 5) return loftCheek(g, b);
   if (b.face.cheeks === 2) return;
   if (b.face.cheeks === 3) return sideBrush(g, b);
@@ -669,7 +979,7 @@ function cheeks(g: Builder, b: Body) {
   );
 }
 
-function muzzle(g: Builder, b: Body) {
+function muzzle(g: Builder, b: Body, mounts: Fastener[]) {
   const f = b.face,
     [coat, bib] = b.colors;
   if (f.muzzle === 13) {
@@ -684,6 +994,18 @@ function muzzle(g: Builder, b: Body) {
   const z = [0.939, 0.833, 0.927, 0.969][f.muzzle],
     p = [0.657, 0.506, 0.591, 0.789][f.muzzle],
     mid = -0.402;
+  const open = f.mouth === 1 || f.mouth === 4 || f.mouth === 5;
+  const shape = [0.098, 0.137, -0.018, -0.104, 0.116, 0.061][f.mouth];
+  const half = [0.318, 0.383, 0.207, 0.265, 0.35, 0.228][f.mouth];
+  function lip(u: number) {
+    return (
+      -0.518 +
+      shape * u * u +
+      (open ? 0.051 : 0) +
+      0.026 * Math.exp(-u * u * 16) +
+      (f.mouth === 2 ? 0.024 * u : 0)
+    );
+  }
   // Cross-sections widen into the cheek line and gather slightly underneath
   // the nose. Position the stitching on the same curved surface as the fur.
   function warp(x: number, y: number, d: number): Vec {
@@ -702,9 +1024,19 @@ function muzzle(g: Builder, b: Body) {
     [w, h, p],
     (t, _x, d) => tint(bib, 0.88 + 0.115 * d - 0.12 * smooth((0.4 - t) * 4)),
     plush,
-    48,
-    27,
-    warp,
+    60,
+    33,
+    (x, y, d) => {
+      // Short-clip a channel around the actual stitch line and shave
+      // the fabric under the opening. The mask follows every expression.
+      const u = clamp((x * w) / half, -1, 1);
+      const above = mid + h * y - lip(u),
+        below = above + (open ? 0.218 * (1 - u * u) : 0);
+      const distance = Math.hypot(x * w - u * half, Math.max(above, -below, 0));
+      const length = d < 0 ? 6 : Math.round(6 * smooth((distance - 0.052) / 0.123));
+      g.pile(length, [0.58 * x, -0.87, -0.49]);
+      return warp(x, y, d);
+    },
   );
   g.pile(5, [0, -0.37, 1]);
   g.ellipsoid(
@@ -754,33 +1086,23 @@ function muzzle(g: Builder, b: Body) {
           [0.481, -0.331],
           [0.376, -0.383],
         ])
-          g.ellipsoid(
-            point(x * s, y, 0.01),
-            [0.017, 0.015, 0.015],
-            combine(bib, dark, 0.58),
-            velvet,
-            7,
-            5,
+          mounts.push(
+            g.ellipsoid(
+              point(x * s, y, 0.002),
+              [0.017, 0.015, 0.015],
+              combine(bib, dark, 0.58),
+              velvet,
+              7,
+              5,
+            ),
           );
     }
   }
   g.region("mouth");
-  const open = f.mouth === 1 || f.mouth === 4 || f.mouth === 5;
-  const shape = [0.098, 0.137, -0.018, -0.104, 0.116, 0.061][f.mouth];
-  const half = [0.318, 0.383, 0.207, 0.265, 0.35, 0.228][f.mouth];
-  function lip(u: number) {
-    return (
-      -0.518 +
-      shape * u * u +
-      (open ? 0.051 : 0) +
-      0.026 * Math.exp(-u * u * 16) +
-      (f.mouth === 2 ? 0.024 * u : 0)
-    );
-  }
   const stops = (fn: (u: number) => number) =>
     Array.from({ length: 17 }, (_, i): [number, number, number, number] => {
       const u = i / 8 - 1;
-      return [...point(u * half, fn(u), 0.033), 0.018 * (1 - u * u) ** 0.48 + 0.002];
+      return [...point(u * half, fn(u), 0.012), 0.018 * (1 - u * u) ** 0.48 + 0.002];
     });
   g.sweep(stops(lip), line, matte, 9, 32);
   if (open) {
@@ -790,7 +1112,7 @@ function muzzle(g: Builder, b: Body) {
         y = lip(u);
       const row = Array.from({ length: 11 }, (_, i) => {
         const a = i / 10;
-        const v = point(u * half, y - 0.218 * (1 - u * u) * (1 - a), 0.033);
+        const v = point(u * half, y - 0.218 * (1 - u * u) * (1 - a), 0.012);
         const tongue = f.mouth === 1 && a < 0.42 - 0.83 * u * u;
         return g.vertex(...v, tongue ? "#d97881" : combine("#5f2533", "#211423", a), matte);
       });
@@ -822,6 +1144,7 @@ function fringe(g: Builder, b: Body) {
   const [coat, , , accent] = b.colors;
   const warm = combine(coat, accent, 0.157);
   const style = b.face.fringe;
+  if (style >= 8) return forelock(g, b);
   if (style >= 5) return pileFringe(g, b);
   if (style === 3) return;
   if (style === 4) return crest(g, b);
@@ -888,6 +1211,12 @@ function fringe(g: Builder, b: Body) {
 
 export type FaceSection = { id: string; start: number; end: number; first: number; last: number };
 export function suitFace(s: Surface, sections?: FaceSection[]) {
+  const result = suitFaceSteps(s, sections, false).next();
+  if (!result.done) throw Error("Incomplete face mesh");
+  return result.value;
+}
+
+export function* suitFaceSteps(s: Surface, sections?: FaceSection[], incremental = true) {
   const mesh = blank(),
     body = s.shape.body;
   if (!body || baseOf(body.family) !== "Fursuit") return mesh;
@@ -895,6 +1224,18 @@ export function suitFace(s: Surface, sections?: FaceSection[]) {
   const { head } = s.body!.cage;
   const pieces = inserts(b, head);
   const preset = option("head", b.parts.head.style);
+  const cloth = maskCloth(b);
+  const hasLens = (side: 1 | -1) =>
+    pieces.has("lens") &&
+    b.face.eyes < 6 &&
+    (faceFit(b.face, "eyes", side).form ?? b.face.eyes) === b.face.eyes;
+  const leftLens = hasLens(1),
+    rightLens = hasLens(-1);
+  const dyed =
+    b.face.forehead ||
+    b.face.fit?.forehead?.patch ||
+    faceFit(b.face, "eyes", 1).patch ||
+    faceFit(b.face, "eyes", -1).patch;
   const { width, depth, height, chin, z } = head;
   // Head-relative coordinates keep every subcomponent interchangeable.
   // Sample the upper face displacement so parts also follow a sculpted skull.
@@ -945,6 +1286,21 @@ export function suitFace(s: Surface, sections?: FaceSection[]) {
     const end = mesh.vertices.length,
       last = mesh.indices.length;
     tagPanel(mesh.vertices, start, end, id);
+    if (dyed && (leftLens || rightLens) && /(?:forehead|temple|cheek|socket)$/.test(id)) {
+      for (let i = start; i < end; i++) {
+        const p = mesh.vertices[i];
+        if (p[4] !== plush && p[4] > -2097152) continue;
+        if (p[0] < 0 ? !rightLens : !leftLens) continue;
+        if (((p[2] - z) * 2) / depth < 0.24) continue;
+        p[3] = packed(
+          cloth(
+            (2 * p[0]) / width,
+            (2 * (p[1] - chin)) / height - 1,
+            "#" + p[3].toString(16).padStart(6, "0"),
+          ),
+        );
+      }
+    }
     if (generated && b.parts.head.pile !== undefined) {
       const factor = b.parts.head.pile / Math.max(1, preset.pile);
       for (let i = start; i < end; i++) {
@@ -977,17 +1333,19 @@ export function suitFace(s: Surface, sections?: FaceSection[]) {
   const supportPanel =
     fitted ||
     !!b.face.forehead ||
+    b.face.eyes >= 6 ||
     b.face.muzzle >= 6 ||
     !!b.face.fit?.forehead?.patch ||
     [faceFit(b.face, "eyes", 1), faceFit(b.face, "eyes", -1)].some(
       (v) => v.patch || v.form !== undefined,
     );
-  if (supportPanel && !b.face.visor) {
+  if (supportPanel && !b.face.visor && !(leftLens && rightLens)) {
     const support = builder(mesh, at);
-    browPanel(support, b);
+    browPanel(support, b, cloth, leftLens ? 1 : rightLens ? -1 : 0);
     support.finish();
     mark("orbital", true);
   }
+  if (incremental) yield;
   for (const side of [1, -1] as const) {
     const face = { ...b.face };
     for (const k of ["ears", "eyes", "brows", "cheeks"] as const)
@@ -996,6 +1354,7 @@ export function suitFace(s: Surface, sections?: FaceSection[]) {
     const g = builder(mesh, (x, y, z) => at(x * side, y, z), side < 0);
     const sewnEar = face.ears === b.face.ears && pieces.sew(g, "ear", side);
     if (!sewnEar) {
+      g.region("crown");
       if (pieces.has("crown") && !pieces.capEar(g)) {
         // The fitted ear supplied part of the scalp. Back the socket when
         // replacing it with an independent ear, even with the pile shaved.
@@ -1003,26 +1362,38 @@ export function suitFace(s: Surface, sections?: FaceSection[]) {
         g.ellipsoid([0.59, 0.5, -0.08], [0.327, 0.357, 0.361], b.colors[0], plush, 20, 14);
         g.pile(0);
       }
+      g.region();
+      mark(side + "cap", true);
       ear(g, half, side);
     }
     mark(side + "ear" + face.ears, !sewnEar);
-    if (
-      (!face.visor || face.cheeks >= 5) &&
-      (face.cheeks !== b.face.cheeks || !pieces.sew(g, "cheek", side))
-    )
-      cheeks(g, half);
-    mark(side + "cheek", !pieces.has("cheek"));
+    const sewnCheek = !face.visor && face.cheeks === b.face.cheeks && pieces.sew(g, "cheek", side);
+    if (!sewnCheek && !face.visor) cheeks(g, half);
+    mark(side + "cheek", !sewnCheek);
+    if (!face.visor && !sewnCheek && pieces.has("temple")) {
+      g.region("crown");
+      pieces.backing(g, "cheek", side);
+      g.region();
+      mark(side + "underlay", true);
+    }
     pieces.sew(g, "collar", side);
     mark(side + "collar");
     if (!face.visor) pieces.sew(g, "forehead", side);
     mark(side + "forehead");
-    if (!pieces.sew(g, "crown", side) && !face.visor) mane(g, b);
+    if (!pieces.sew(g, "crown", side) && !face.visor && !face.crown) mane(g, b);
     mark(side + "crown", !pieces.has("crown"));
+    if (incremental) yield;
     if (face.visor) {
       g.finish();
       continue;
     }
     if (pieces.has("upper")) {
+      if (!pieces.has("nose")) {
+        g.region("muzzle");
+        pieces.backing(g, "nose", side);
+        g.region();
+        mark(side + "seat", true);
+      }
       for (const role of ["bridge", "upper", "jaw", "lining", "tongue", "nose"] as const) {
         pieces.sew(g, role, side);
         mark(side + role);
@@ -1030,7 +1401,7 @@ export function suitFace(s: Surface, sections?: FaceSection[]) {
     }
     pieces.sew(g, "temple", side);
     mark(side + "temple");
-    const lens = face.eyes === b.face.eyes && face.eyes < 6 && pieces.sew(g, "lens", side);
+    const lens = hasLens(side) && pieces.sew(g, "lens", side);
     mark(side + "lens");
     if (lens) {
       pieces.socket(g, side);
@@ -1041,13 +1412,26 @@ export function suitFace(s: Surface, sections?: FaceSection[]) {
     eyes(g, half, side, lens, brow, supportPanel ? (x, y) => panel(x, y) + 0.021 : pieces.browSeat);
     mark(side + "eyes", true);
     g.finish();
+    if (incremental) yield;
   }
   const g = builder(mesh, at);
+  crownLocks(g, b);
+  mark("locks" + (b.face.crown ?? 0), true);
+  neckRuff(g, b);
+  mark("ruff" + (b.face.ruff ?? 0), true);
+  const mounts: Fastener[] = [];
   const inner = pieces.has("cheek") ? { ...b, face: { ...b.face, cheeks: 2 } } : b;
   if (b.face.visor) display(g, b, head, mark);
   else if (pieces.has("upper")) {
-    if (!pieces.has("temple") || !pieces.has("cheek")) foam(g, inner);
-    if (!pieces.has("nose")) padNose(g, b);
+    if (!pieces.has("temple")) foam(g, inner);
+    if (!pieces.has("nose")) {
+      const socket = builder(mesh, (x, y, z) => at(...pieces.snout(x, y, z)));
+      padNose(socket, {
+        ...b,
+        face: { ...b.face, muzzle: pieces.styles?.muzzle ?? b.face.muzzle },
+      });
+      socket.finish();
+    }
     g.region("mouth");
     pieces.closeMouth(g);
     const mouth = b.face.mouth;
@@ -1071,17 +1455,21 @@ export function suitFace(s: Surface, sections?: FaceSection[]) {
         tongue(oral, [0, y - (mouth === 5 ? 0.029 : 0.055), z], mouth, small ? 0.144 : 0.162);
       oral.finish();
     }
-  } else muzzle(g, inner);
+  } else muzzle(g, inner, mounts);
   mark("snout", true);
-  if (!b.face.visor && b.face.muzzle !== 13) teeth(g, b.face);
+  if (incremental) yield;
+  if (!b.face.visor && b.face.muzzle !== 13) teeth(g, b.face, mounts);
   mark("teeth" + (b.face.teeth ?? 0));
-  if (!b.face.visor && b.face.muzzle !== 13) whiskers(g, b);
+  if (!b.face.visor && b.face.muzzle !== 13) whiskers(g, b, mounts);
   mark("whiskers" + (b.face.whiskers ?? 0));
   g.region("fringe");
   if (b.face.visor || !pieces.has("forehead") || pieces.styles?.fringe !== b.face.fringe)
     fringe(g, b);
   g.finish();
   mark("fringe", true);
-  finishFace(mesh, b, head, s);
+  const settle = fastenings(mesh, b.face, mounts, pieces);
+  if (incremental) yield;
+  yield* finishFaceSteps(mesh, b, s, pieces, incremental);
+  settle?.();
   return mesh;
 }

@@ -12,6 +12,7 @@ import {
   type Builder,
   type DetailMesh,
 } from "./geometry.ts";
+import { clamp, smooth } from "../math.ts";
 import type { Vec } from "../model/sheet.ts";
 
 // One last for the left and right, with an independent finish on each side.
@@ -73,6 +74,66 @@ const cushion = (color: string) => (t: number, x: number, z: number) =>
   tint(color, 0.73 + 0.22 * t + 0.13 * z + 0.07 * (1 - x * x));
 const gloss = (color: string) => (t: number) => tint(color, 0.66 + 0.44 * t);
 
+// Intersect the actual cutting pattern before curling the digit. The palm
+// faces -Z and the sole -Y. A single fixed height leaves small pads either
+// suspended above a narrow toe or completely buried in a wider one.
+function padSeat(
+  mesh: DetailMesh,
+  first: number,
+  p: Profile,
+  side: number,
+  foot: boolean,
+  x: number,
+  y: number,
+) {
+  const u = side * p.width * 0.01,
+    v = p.length * 0.01;
+  const { indices, vertices } = mesh;
+  const a = foot ? 2 : 1,
+    depth = foot ? 1 : 2;
+  const tx = x * u,
+    ty = y * v;
+  let best = Infinity,
+    front = Infinity;
+  let sx = x,
+    sy = y;
+  const consider = (px: number, py: number, pz: number) => {
+    const d = (px - tx) ** 2 + (py - ty) ** 2;
+    if (d > best + 1e-14 || (d >= best - 1e-14 && pz >= front)) return;
+    best = d;
+    front = pz;
+    sx = px / u;
+    sy = py / v;
+  };
+  for (let i = first; i < indices.length; i += 3) {
+    const l = vertices[indices[i]],
+      r = vertices[indices[i + 1]],
+      t = vertices[indices[i + 2]];
+    const rx = r[0] - l[0],
+      ry = r[a] - l[a],
+      ux = t[0] - l[0],
+      uy = t[a] - l[a];
+    const det = rx * uy - ry * ux;
+    const dx = tx - l[0],
+      dy = ty - l[a];
+    const f = (dx * uy - dy * ux) / det,
+      g = (dy * rx - dx * ry) / det;
+    if (Math.abs(det) > 1e-16 && f >= 0 && g >= 0 && f + g <= 1) {
+      consider(tx, ty, l[depth] + f * (r[depth] - l[depth]) + g * (t[depth] - l[depth]));
+    } else if (best > 0) {
+      // A wide splay can put the requested centre past the outer edge.
+      for (let j = 0; j < 3; j++) {
+        const a0 = vertices[indices[i + j]],
+          a1 = vertices[indices[i + ((j + 1) % 3)]];
+        const dx = a1[0] - a0[0],
+          dy = a1[a] - a0[a];
+        const k = clamp(((tx - a0[0]) * dx + (ty - a0[a]) * dy) / (dx * dx + dy * dy || 1));
+        consider(a0[0] + k * dx, a0[a] + k * dy, a0[depth] + k * (a1[depth] - a0[depth]));
+      }
+    }
+  }
+  return [sx, sy, (front * (foot ? 1 : -1) * 100) / p.depth] as Vec;
+}
 function fan(l: Last, mark: MarkDigit) {
   const { g, p, ink, tip, count, spread } = l;
   // Primary and covert rows overlap like shingles. Increase fan spread
@@ -245,6 +306,7 @@ export function fingers(
       z = long ? 0.017 : 0.034;
     const root = u * (0.47 - rootWidth) * 0.836 - 0.031;
     g.pile(fur);
+    const first = mesh.indices.length;
     const core = g.sweep(
       [
         [root - 0.034, 0.627, -0.012, r * 0.612, d * 0.832],
@@ -261,16 +323,26 @@ export function fingers(
       19,
     );
     g.pile(0);
-    if (pads)
+    if (pads) {
+      const [px, py, top] = padSeat(mesh, first, p, side, false, x * 0.99, y * 0.53);
+      // Rounded bean with a lowered lip where it meets the fur. Stretch
+      // along the digit and bank the outer pads toward the palm centre.
+      const rise = (long ? 0.078 : 0.097) * Math.min(1.09, pads);
+      const length = (long ? 0.104 : 0.118) * pads * clamp((-y + 0.12) * 2, 0.68, 1.14);
       g.ellipsoid(
-        [x * 0.99, y * 0.51, z + d * 0.979],
-        [r * 0.667 * pads, (long ? 0.096 : 0.104) * pads, 0.069 * pads],
-        cushion(pad),
+        [px, py, top - rise * 0.119],
+        [r * 0.717 * pads, length, rise],
+        (t, x, z) => tint(pad, 0.78 + 0.148 * t + 0.101 * z + 0.052 * (1 - x * x)),
         velvet,
-        15,
-        10,
-        (a, b, c) => [a + 0.12 * b * u, b, c - 0.16 * b * b],
+        20,
+        13,
+        (a, b, c) => [
+          a * (1 - 0.137 * b) + 0.167 * b * u,
+          b - 0.064 * a * a,
+          c - 0.271 * b * b - 0.061 * a * a,
+        ],
       );
+    }
     const nailStart = mesh.vertices.length;
     if (claw)
       g.sweep(
@@ -294,6 +366,7 @@ export function fingers(
   const r = long ? 0.142 : 0.177;
   const reach = spread * 0.136;
   g.pile(fur);
+  const thumbStart = mesh.indices.length;
   const thumb = g.sweep(
     [
       [-0.22, 0.727, 0.015, 0.069],
@@ -310,8 +383,8 @@ export function fingers(
   g.pile(0);
   if (pads) {
     g.ellipsoid(
-      [-0.448 - reach, 0.247, 0.399],
-      [r * 0.64 * pads, 0.089 * pads, 0.052 * pads],
+      padSeat(mesh, thumbStart, p, side, false, -0.448 - reach, 0.249),
+      [r * 0.683 * pads, 0.109 * pads, 0.074 * pads],
       cushion(pad),
       velvet,
       12,
@@ -319,25 +392,121 @@ export function fingers(
     );
   }
   mark(thumb, "thumb");
+  // Sew one broad cushion across the knuckles. It bridges the webs
+  // even when adjacent fingers have different lengths and flexion.
+  const padStart = mesh.indices.length;
+  g.pile(fur, [0, -1, -0.61]);
+  g.ellipsoid(
+    [-0.031, 0.333, 0.07],
+    [0.432, 0.361, 0.302],
+    cushion(glove),
+    plush,
+    26,
+    16,
+    (x, y, z) => [x * (1 - 0.14 * y), y - 0.083 * x, z + 0.184 * x * x - 0.068 * y],
+  );
+  g.pile(0);
   if (pads) {
+    const [x0, y0, height] = padSeat(mesh, padStart, p, side, false, -0.052, 0.342);
     g.ellipsoid(
-      [-0.056, 0.344, 0.371],
-      [0.24 * pads, 0.173 * pads, 0.131 * pads],
+      [x0, y0, height - 0.024 * pads],
+      [0.252 * pads, 0.188 * pads, 0.139 * pads],
       cushion(pad),
       velvet,
-      24,
-      14,
-      (x, y, z) => [
-        x * (1 + 0.17 * y),
-        y - 0.31 * x * x - 0.11 * Math.cos(7 * x) * Math.max(0, y),
-        z - 0.22 * x * x,
-      ],
+      36,
+      19,
+      (x, y, z) => {
+        const lobes = Math.cos(x * 7.42);
+        return [
+          x * (1 + 0.234 * y),
+          y - 0.37 * x * x - 0.164 * lobes * Math.max(0, y),
+          z - 0.23 * x * x - 0.13 * y * y - 0.084 * lobes * smooth(y * 2),
+        ];
+      },
     );
   }
   g.finish();
   for (let i = 0; i < count; i++)
     flexDigits(mesh, joints[i], joints[i + 1], p, long, p.paw?.curls?.[i]);
   flexDigits(mesh, joints[count], mesh.vertices.length, p, long);
+}
+
+// A continuous rubber edge under a custom shoe. Find a convex footprint
+// from the actual toes so the binding follows independent length and spread
+// edits. Round the corners and bevel the top and bottom as one closed mesh.
+function bindSole(g: Builder, footprint: number[][], ink: string, pads: number) {
+  function half(points: number[][]) {
+    const line: number[][] = [];
+    for (const p of points) {
+      while (line.length >= 2) {
+        const a = line.at(-2)!,
+          b = line.at(-1)!;
+        if ((b[0] - a[0]) * (p[1] - b[1]) > (b[1] - a[1]) * (p[0] - b[0])) break;
+        line.pop();
+      }
+      line.push(p);
+    }
+    line.pop();
+    return line;
+  }
+  footprint.sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+  const hull = half(footprint).concat(half(footprint.reverse())).reverse();
+  const rim = hull.flatMap(([x, z], i) => {
+    const [u, v] = hull[(i + 1) % hull.length];
+    return [
+      [0.81 * x + 0.19 * u, 0.81 * z + 0.19 * v],
+      [0.19 * x + 0.81 * u, 0.19 * z + 0.81 * v],
+    ];
+  });
+  const rubber = combine("#201d2c", ink, 0.049);
+  let prev = [g.vertex(0, -0.01, 0, rubber, matte)];
+  for (const [y, w, light] of [
+    [-0.01, 0.944, 0.91],
+    [-0.009, 0.993, 0.77],
+    [0.007, 1, 1.32],
+    [0.036, 1, 1.08],
+    [0.049, 0.992, 0.74],
+    [0.054, 0.993, 0.73],
+    [0.063, 1, 1.66],
+    [0.086, 1, 1.76],
+    [0.103, 0.985, 1.03],
+    [0.111, 0.961, 0.87],
+  ]) {
+    const row = rim.map(([x, z]) =>
+      g.vertex(
+        x * w,
+        y + 0.019 * smooth((z - 0.44) * 4) * smooth(y * 10),
+        z * w,
+        tint(rubber, light),
+        matte,
+      ),
+    );
+    g.band(prev, row);
+    prev = row;
+  }
+  g.band(prev, [g.vertex(0, 0.117, 0, rubber, matte)]);
+  // Low chevrons provide a tread on the heel. Shorten it when there
+  // are separately coloured toe pads inset into the rubber.
+  for (let i = 0; i < (pads ? 3 : 12); i++) {
+    const z = -0.366 + i * 0.065;
+    const w = i === 0 ? 0.158 : i === 1 ? 0.247 : i < 10 ? 0.316 : 0.23;
+    const hue = tint(rubber, i % 2 ? 1.38 : 1.55);
+    g.sweep(
+      [
+        [-w, -0.009, z, 0.017, 0.009],
+        [-0.74 * w, -0.01, z + 0.003, 0.021, 0.014],
+        [0, -0.01, z + 0.036, 0.018, 0.014],
+        [0.74 * w, -0.01, z + 0.003, 0.021, 0.014],
+        [w, -0.009, z, 0.017, 0.009],
+      ],
+      hue,
+      matte,
+      8,
+      12,
+      [0, 1, 0],
+      [1, 0, 0],
+    );
+  }
 }
 
 export function toes(
@@ -356,7 +525,44 @@ export function toes(
     web: Vec[] = [];
   const rootWidth = toeWidth(count);
   const sole = tint(ink, 0.61);
-  g.ellipsoid([0, 0.034, -0.026], [0.425, 0.024, 0.369], sole, matte, 21, 7);
+  const outdoor = p.paw!.outsole;
+  const outline: number[][] = [];
+  if (outdoor) {
+    for (let i = 0; i < 34; i++) {
+      const a = (i * Math.PI) / 17;
+      outline.push([0.439 * Math.sin(a), 0.41 * Math.cos(a) - 0.04]);
+    }
+  }
+  // Bound sole with a broad, softly squared heel. The pile overhangs its
+  // edge, leaving a continuous fabric footbed when viewed from below.
+  g.ellipsoid(
+    [0, outdoor ? 0.092 : 0.062, -0.047],
+    [0.447, 0.073, 0.347],
+    (t, x, z) => tint(sole, 0.72 + 0.12 * z + 0.17 * t + 0.06 * x * x),
+    matte,
+    32,
+    14,
+    (x, y, z) => [
+      x * (1 + 0.135 * z + 0.147 * z * z),
+      Math.max(-0.989, y - 0.123 * x * x),
+      z - 0.101 * x * x,
+    ],
+  );
+  if (pads)
+    g.ellipsoid(
+      [0, outdoor ? 0.017 : 0.031, 0.003],
+      [0.301 * Math.min(1.11, pads), 0.065, 0.212 * Math.min(1.13, pads)],
+      (t, x, z) => tint(pad, 0.79 + 0.08 * t + 0.109 * z + 0.053 * x * x),
+      velvet,
+      38,
+      19,
+      (x, y, z) => [
+        x * (1.042 - 0.216 * z),
+        Math.max(-0.734, y + 0.202 * x * x + 0.149 * z * z),
+        z + 0.426 * x * x + 0.129 * Math.cos(8 * x) * Math.min(z, 0),
+      ],
+    );
+
   for (let i = 0; i < count; i++) {
     const u = axis(i, count);
     const x = u * (0.502 - rootWidth) * spread;
@@ -366,54 +572,95 @@ export function toes(
     const h = (long ? 0.221 : 0.342) * ends(u);
     const slope = spread * 0.136 * u;
     g.pile(Math.min(10, p.pile * 0.8), [slope, -0.42, 1]);
-    let core: ReturnType<Builder["sweep"]>;
-    if (long) {
-      core = g.sweep(
-        [
-          [x * 0.396, 0.447, 0.016, r, 0.173],
-          [x * 0.593, 0.359, 0.231, r * 1.21, h * 1.22],
-          [x * 0.882, 0.254, z - 0.226, r * 1.058, h],
-          [x, 0.217, z - 0.093, r * 0.913, h * 0.87],
-          [x + slope * 0.17, 0.155, z - 0.024, r * 0.48, h * 0.53],
-          [x + slope * 0.22, 0.133, z, 0],
-        ],
-        (t, lat, up) => tint(t > 0.34 ? tip : ink, 0.87 + 0.19 * up - 0.145 * lat * lat),
-        plush,
-        16,
-        17,
-        [0, 1, 0],
-      );
-    } else {
-      // A long pad bridges the instep and nail. Flatten the sole, then
-      // taper the stitched end. The heel disappears inside the shoe.
-      const path: [number, number, number, number, number][] = [
-        [x * 0.48, 0.474, -0.12, r * 0.69, h * 0.663],
-        [x * 0.729, 0.433, 0.11, r * 1.12, h * 1.11],
-        [x * 0.922, h + 0.054, z - 0.34, r * 1.095, h * 1.06],
-        [x, h + 0.029, z - 0.224, r * 1.031, h],
-        [x + slope * 0.091, h * 0.926 + 0.017, z - 0.12, r * 0.935, h * 0.895],
-        [x + slope * 0.135, h * 0.886 + 0.017, z - 0.029, r * 0.601, h * 0.607],
-        [x + slope * 0.148, h * 0.863 + 0.017, z, 0.001, 0.001],
+    const first = mesh.indices.length;
+    // Each station is a fraction of this toe's own length. The
+    // old fixed offsets reversed two rings on a short outside toe.
+    const start = long ? -0.036 : -0.141;
+    const ring = (
+      t: number,
+      side: number,
+      extent: number,
+      height: number,
+      under: number,
+    ): [number, number, number, number, number] => {
+      const radius = height * h;
+      return [
+        x * side + slope * smooth((t - 0.66) * 2.83) * (long ? 0.215 : 0.137),
+        radius + under + (outdoor ? 0.034 : 0),
+        start + t * (z - start),
+        r * extent,
+        radius,
       ];
-      core = g.sweep(
-        path,
-        (t, a, c) => tint(t > 0.534 ? tip : ink, 0.919 + 0.119 * c - 0.138 * a * a + 0.057 * t),
-        plush,
+    };
+    const path = long
+      ? [
+          ring(0, 0.379, 0.73, 0.807, 0.233),
+          ring(0.231, 0.547, 1.237, 1.265, 0.104),
+          ring(0.468, 0.735, 1.164, 1.124, 0.061),
+          ring(0.662, 0.923, 1.087, 1.109, 0.043),
+          ring(0.796, 0.981, 1.012, 1.026, 0.032),
+          ring(0.917, 1, 0.773, 0.819, 0.038),
+          ring(0.975, 1, 0.456, 0.473, 0.073),
+          ring(1, 1, 0, 0, 0.155),
+        ]
+      : [
+          ring(0, 0.443, 0.622, 0.681, 0.271),
+          ring(0.223, 0.585, 0.941, 0.94, 0.135),
+          ring(0.451, 0.799, 1.034, 1.026, 0.068),
+          ring(0.657, 0.953, 1.09, 1.103, 0.051),
+          ring(0.771, 0.989, 1.067, 1.071, 0.047),
+          ring(0.879, 1, 0.947, 0.954, 0.058),
+          ring(0.947, 1, 0.71, 0.71, 0.113),
+          ring(0.988, 1, 0.381, 0.391, 0.198),
+          ring(1, 1, 0, 0, h * 0.971),
+        ];
+    if (outdoor)
+      for (const [x, , z, w] of path) {
+        for (const sign of [-1, 1]) outline.push([x + sign * (w + 0.009), z + 0.012]);
+      }
+    const core = g.sweep(
+      path,
+      (t, a, c) =>
+        tint(
+          t > (long ? 0.344 : 0.473) + 0.031 * a ? tip : ink,
+          0.878 + 0.121 * c - 0.165 * a * a + 0.079 * t,
+        ),
+      plush,
+      long ? 18 : 24,
+      long ? 23 : 28,
+      [0, 1, 0],
+      [0, 0, 1],
+    );
+    g.pile(0);
+    if (pads) {
+      const [px, pz, under] = padSeat(
+        mesh,
+        first,
+        p,
+        side,
+        true,
+        x + slope * 0.053,
+        start + (z - start) * (long ? 0.796 : 0.734),
+      );
+      const height = outdoor
+        ? 0.073 * Math.min(1.1, pads)
+        : Math.max(0.095 * Math.min(1.12, pads), under * 0.95);
+      // The centre always straddles the sole of its own toe. Round the
+      // heel and flatten only the small patch which touches the floor.
+      g.ellipsoid(
+        [px, outdoor ? -0.01 + 0.1 * height : under + 0.129 * height, pz],
+        [r * 0.718 * pads, height, (long ? 0.106 : 0.123) * pads],
+        (t, x, z) => tint(pad, 0.806 + 0.124 * z + 0.09 * (1 - t) - 0.073 * x * x),
+        velvet,
         22,
-        23,
-        [0, 1, 0],
+        14,
+        (a, b, c) => [
+          a * (1 - 0.139 * c) + 0.162 * u * c,
+          Math.max(outdoor ? -0.52 : -under / height - 0.264, b + 0.127 * c * c + 0.153 * a * a),
+          c,
+        ],
       );
     }
-    g.pile(0);
-    if (pads)
-      g.ellipsoid(
-        [x, 0.023, z - 0.179],
-        [r * 0.751 * pads, 0.027, 0.119 * pads],
-        pad,
-        velvet,
-        12,
-        7,
-      );
     const nailStart = mesh.vertices.length;
     if (claw) {
       const size = r * (long ? 0.604 : 0.529);
@@ -436,5 +683,6 @@ export function toes(
     web.push([x * 0.82, 0.154, z - 0.267]);
   }
   if (kind === "web") membrane(g, web, true, tip, mark);
+  if (outdoor) bindSole(g, outline, ink, pads);
   g.finish();
 }

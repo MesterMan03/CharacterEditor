@@ -20,18 +20,18 @@ for (const dir of [
     const id = file.slice(0, -5);
     projects[id] = uri("application/json", join(dir, file));
     const poses = dir.endsWith("edits")
-      ? ["head", "profile"]
+      ? ["head", "profile", "nape"]
       : dir.endsWith("shapes")
         ? ["front", "body", "side"]
-        : ["body", "front", "side", "turn", "back", "head", "profile"];
+        : ["body", "front", "side", "turn", "back", "head", "profile", "nape"];
     for (const angle of poses) {
       const name = id + "-" + angle;
       images[name] = uri("image/webp", join(doc, "renders", name + ".webp"));
     }
   }
 }
-assert.equal(Object.keys(images).length, 132);
-assert.equal(Object.keys(projects).length, 27);
+assert.equal(Object.keys(images).length, 160);
+assert.equal(Object.keys(projects).length, 30);
 let page = read("index.html")
   .replace(
     '<link rel="stylesheet" href="gallery.css">',

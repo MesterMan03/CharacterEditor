@@ -16,6 +16,15 @@ import type { Pointer } from "../../mods/editor/scripts/editor/controls.ts";
 const app = workbench(),
   e = app.editor,
   c = e.characters;
+// Match the editor's cold load. The first timed frame below still
+// includes hit testing and the actual brush stroke or slider edit.
+function* fitStarter() {
+  const f = "fursuit:fursuit";
+  yield* e.model.characterSteps(newBody(f, bodyTypes.get(f)!.examples![0]), false, e.guideBatch);
+  yield;
+  yield* e.gpu.prepareCharacter(e.guideBatch);
+}
+const starter = fitStarter();
 const cases = [
   "grid-sculpt",
   "grid-width",
@@ -66,8 +75,7 @@ Engine.on("tick", () => {
     head = name.includes("head");
   if (i === -2) {
     if (!test) {
-      const f = "fursuit:fursuit";
-      e.model.character(newBody(f, bodyTypes.get(f)!.examples![0]));
+      if (!starter.next().done) return;
       c.reset();
       e.camera(0, 0);
       run(null);

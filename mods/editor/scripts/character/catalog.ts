@@ -65,6 +65,7 @@ export type Profile = {
   depth: number;
   pile: number;
   sections?: BodyComponent["sections"];
+  contour?: BodyComponent["contour"];
   texture?: string;
   stance?: BodyComponent["stance"];
   pattern?: BodyComponent["pattern"];
@@ -106,6 +107,13 @@ export const faceOptions = {
     "None",
     "Spear",
     "Scoop",
+    "Tufted",
+    "Hare",
+    "Rosette",
+    "Fallow",
+    "Sail",
+    "Fan",
+    "Flipper",
   ],
   eyes: [
     "Oval",
@@ -122,6 +130,12 @@ export const faceOptions = {
     "Soft",
     "Arc",
     "None",
+    "Tracking",
+    "Fawn",
+    "Kite",
+    "Joy",
+    "Compound",
+    "Buckram",
   ],
   brows: ["Classic", "Arched", "Soft", "None", "Dot", "Wisp", "Block", "Petal"],
   muzzle: [
@@ -142,15 +156,69 @@ export const faceOptions = {
     "Chisel",
     "Square",
     "Roman",
+    "Brush fox",
+    "Clover",
+    "River",
+    "Hart",
+    "Lupine",
+    "Drake",
+    "Reef",
+    "Grazier",
   ],
-  nose: ["Velvet", "Button", "Rose", "Heart", "Pebble", "Wide", "None", "Nares"],
+  nose: [
+    "Velvet",
+    "Button",
+    "Rose",
+    "Heart",
+    "Pebble",
+    "Wide",
+    "None",
+    "Nares",
+    "Saddle",
+    "Petite",
+    "Leather",
+    "Notched",
+    "River pad",
+    "Hart pad",
+  ],
   mouth: ["Smile", "Open", "Line", "Frown", "Tongue", "Parted"],
-  fringe: ["Sweep", "Tuft", "Split", "None", "Crest", "Brush", "Part", "Quiff"],
-  visor: ["Off", "Sweep", "Dome", "Shield"],
+  fringe: [
+    "Sweep",
+    "Tuft",
+    "Split",
+    "None",
+    "Crest",
+    "Brush",
+    "Part",
+    "Quiff",
+    "Swoop",
+    "Wave",
+    "Curtain",
+    "Flame",
+    "Pinions",
+  ],
+  visor: ["Off", "Sweep", "Dome", "Shield", "Wedge"],
   forehead: ["Natural", "Heart", "Shield", "Mask", "Blaze"],
-  teeth: ["None", "Pair", "Fangs", "Grin", "Tusks"],
+  teeth: ["None", "Pair", "Fangs", "Grin", "Tusks", "Underbite", "Shark"],
   whiskers: ["None", "Short", "Sweep", "Long", "Spots"],
-  cheeks: ["Flare", "Soft", "Clean", "Brush", "Round", "Cushion", "Ruff", "Satin"],
+  cheeks: [
+    "Flare",
+    "Soft",
+    "Clean",
+    "Brush",
+    "Round",
+    "Cushion",
+    "Ruff",
+    "Satin",
+    "Sweep",
+    "Mallow",
+    "Vaned",
+    "Tines",
+    "Tapered",
+    "Sideburn",
+  ],
+  crown: ["Natural", "Windswept", "Cowlick", "Cascade", "Crest", "Hackles", "Crop", "Mane"],
+  ruff: ["Natural", "Shawl", "Bib", "Double", "Mantle", "Frill", "Tuft"],
 };
 export type FaceFeature = keyof typeof faceOptions;
 export const expressions = [
@@ -217,7 +285,7 @@ export const faceLimits: Record<
 };
 export const napFlows = ["pattern", "down", "out", "up", "back"] as const;
 export type Face = Record<
-  Exclude<FaceFeature, "teeth" | "whiskers" | "forehead" | "visor">,
+  Exclude<FaceFeature, "teeth" | "whiskers" | "forehead" | "visor" | "crown" | "ruff">,
   number
 > &
   FaceAdjustments & {
@@ -472,12 +540,12 @@ export function setStance(b: Body, stance: NonNullable<Profile["stance"]>) {
   return next;
 }
 export const attachmentBudget: Partial<Record<(typeof adornments)[number], number>> = {
-  Fan: 3100,
-  Fin: 2140,
+  Fan: 3160,
+  Fin: 2200,
   Beads: 6530,
-  Sail: 4640,
-  Fluke: 3400,
-  Vaned: 5910,
+  Sail: 4700,
+  Fluke: 3450,
+  Vaned: 5980,
 };
 export function validateBody(b: Body) {
   const check = (v: unknown) => {
@@ -513,6 +581,7 @@ export function validateBody(b: Body) {
             "curls",
             "lengths",
             "padColor",
+            "outsole",
             "spread",
             "pads",
             "clawMm",
@@ -538,6 +607,7 @@ export function validateBody(b: Body) {
             p.lengths.every((v) => between(v, 65, 155)),
         );
       if (p.padColor !== undefined) check(color(p.padColor));
+      if (p.outsole !== undefined) check(partOf(k) === "foot" && typeof p.outsole === "boolean");
       if (p.clawMm !== undefined) check(between(p.clawMm, 0, 60));
       if (p.contrast !== undefined) check(idx(p.contrast + 1, 6));
       if (p.claw !== undefined) check(color(p.claw));
@@ -566,7 +636,7 @@ export function validateBody(b: Body) {
     if (v !== undefined) check(between(v, -35, 35));
   for (const k of Object.keys(faceOptions) as FaceFeature[])
     if (
-      (k !== "teeth" && k !== "whiskers" && k !== "forehead" && k !== "visor") ||
+      !["teeth", "whiskers", "forehead", "visor", "crown", "ruff"].includes(k) ||
       b.face[k] !== undefined
     )
       check(idx(b.face[k]!, faceOptions[k].length));
@@ -654,8 +724,9 @@ export function validateBody(b: Body) {
     // Each sewn ring contributes at most six indices per vertex. Count
     // both instances of a paired item against the same draw allocation.
     const extra = m.shape ? (attachmentBudget[m.shape] ?? 2048) : 0;
-    vertices += copies * (m.shape ? extra : m.triangles!.length * 3);
-    indices += copies * (m.shape ? extra * 6 : m.triangles!.length * 3);
+    // Shape budgets include the post. Raw triangle packs add it here.
+    vertices += copies * (m.shape ? extra : m.triangles!.length * 3 + 66);
+    indices += copies * (m.shape ? extra * 6 : m.triangles!.length * 3 + 384);
   }
   if (vertices > 65536 || indices > 393216)
     throw Error("These attachments exceed one Whatever mesh. Remove one before adding more.");

@@ -458,7 +458,13 @@ fn dyedColor(input: LitHair) -> vec3f {
     // overlap. Keep the modulation fixed to the ribbon as the camera moves.
     let length=select(1.,smoothstep(8.,38.,roots[input.id].origin.z),f.sheet.x>.5);
     c *= mix(.977-.136*sq(input.reflection.w),1.+.137*f.flux.z-(.20+.627*f.flux.z)*sq(input.reflection.w),length);
-    return c*(1.+c*0.16)/(1.+c*0.67);
+    let lit=c*(1.+c*0.16)/(1.+c*0.67);
+    if(f.sheet.x<.5){return lit;}
+    // Compress the brightest tufts together so cream pile keeps its
+    // weave and saturated tips retain their hue under a rim light.
+    let peak=max(max(lit.r,lit.g),lit.b);
+    let excess=max(0.,peak-.68);
+    return lit*((peak-excess+excess/(1.+excess*2.56))/max(.000001,peak));
 }
 fn addLight(s:ptr<function,LitHair>, axis:vec3f, rgb:vec3f, vis:f32) {
     let x=*s;

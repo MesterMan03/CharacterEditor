@@ -136,6 +136,8 @@ export function installPack(source: string, data: CharacterPack) {
               c.paw.lengths.length <= 7 &&
               c.paw.lengths.every((v) => within(v, 65, 155)))) &&
           (c.paw.padColor === undefined || isColor(c.paw.padColor)) &&
+          (c.paw.outsole === undefined ||
+            (c.slot === "foot" && typeof c.paw.outsole === "boolean")) &&
           (!c.paw.kind || ["round", "tapered", "split", "fan", "web"].includes(c.paw.kind)) &&
           within(c.paw.spread ?? 100, 50, 175) &&
           within(c.paw.pads ?? 100, 0, 145) &&
@@ -300,6 +302,15 @@ export function installPack(source: string, data: CharacterPack) {
         within(c.bend ?? 0, -60, 90) &&
         within(c.end ?? 1, 0.3, 2),
     );
+    if (c.contour !== undefined) {
+      requireValue(
+        ["hips", "waist", "chest", "neck"].includes(c.slot) &&
+          Array.isArray(c.contour) &&
+          c.contour.length === 4 &&
+          within(c.contour[0], -50, 100) &&
+          c.contour.slice(1).every((n) => within(n, -20, 25)),
+      );
+    }
     if (c.sections) {
       let previous = -1;
       requireValue(Array.isArray(c.sections));

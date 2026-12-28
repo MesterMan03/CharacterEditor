@@ -221,6 +221,14 @@ export function crest(g: Builder, b: Body) {
 // Cross sections of a stitched fabric tongue. The margins roll upward
 // around a shallow center groove. Past the lip the tip turns down, so its
 // underside and side silhouette are continuous with the lining.
+const tongueRings = 22,
+  tongueSides = 30;
+// Low points of the central crease where the tongue passes over the lip.
+// The free tip and the hidden end are both allowed to move independently.
+export function tongueSeat(style: number) {
+  const first = style === 4 ? 1 : Math.floor(0.39 * tongueRings);
+  return Array.from({ length: 8 }, (_, k) => (first + k) * tongueSides + tongueSides / 2);
+}
 export function tongue(g: Builder, origin: [number, number, number], style: number, width: number) {
   g.region("tongue");
   const out = style === 4,
@@ -228,8 +236,8 @@ export function tongue(g: Builder, origin: [number, number, number], style: numb
   const [cx, cy, cz] = origin;
   const travel = out ? 0.397 : peek ? 0.232 : 0.236;
   const drop = out ? 0.194 : peek ? 0.028 : 0.027;
-  const m = 22,
-    n = 30;
+  const m = tongueRings,
+    n = tongueSides;
   let last: number[] = [];
   for (let k = 0; k <= m; k++) {
     const t = k / m;
@@ -256,7 +264,7 @@ export function tongue(g: Builder, origin: [number, number, number], style: numb
         g.vertex(
           cx + x * r + (out ? 0.053 : 0.006) * bend,
           y + h * Math.cos(roll),
-          z + h * Math.sin(roll) - x * x * r * 0.129,
+          z + (h * Math.sin(roll) - x * x * r * 0.129) * (out ? 1 : 1 - smooth((t - 0.41) / 0.34)),
           color,
           plush,
         ),

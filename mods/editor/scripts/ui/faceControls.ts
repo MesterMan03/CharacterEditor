@@ -1,3 +1,4 @@
+import { previewGrid, previewPage, hasPreviews } from "./previews.ts";
 import type { FaceRegion } from "@mods/fur";
 import type { Editor } from "../editor/Editor.ts";
 import { padDefault } from "../character/backing.ts";
@@ -14,7 +15,9 @@ import {
   profile,
   type FaceFeature,
 } from "../character/catalog.ts";
-import { changeFit, faceFit } from "../character/fit.ts";
+import { faceFit } from "../character/fit.ts";
+import { faceChoice } from "../character/tryOn.ts";
+import { fitRange } from "../character/placement.ts";
 import { headMesh, isFabric, comb, type HeadMesh } from "../character/head.ts";
 import { faceRegion } from "../character/geometry.ts";
 import { ink, mute, mint, accent } from "./paint.ts";
@@ -85,7 +88,10 @@ export function faceControls(a: Editor, w: Widgets, x: number, y: number, width:
         bw,
         25,
         i ? "Right" : "Left",
-        () => (c.featureSide = side),
+        () => {
+          c.featureSide = side;
+          c.faceStyles = false;
+        },
         c.featureSide === side ? "on" : "",
       );
     check(end - 94, y, 94, "Link pair", c.linkFace, (v) => (c.linkFace = v));
@@ -95,57 +101,84 @@ export function faceControls(a: Editor, w: Widgets, x: number, y: number, width:
     const k = key as FaceFeature,
       items = signal ? signals[key as keyof typeof signals] : faceOptions[k],
       now = value.form ?? f[k] ?? 0;
+    const style = (form: number) => ({
+      kind: "face" as const,
+      feature: k,
+      form,
+      side: c.featureSide,
+      link: c.linkFace,
+    });
     const change = (dir: number) => {
       const next = (now + items.length + dir) % items.length;
-      if (paired && !c.linkFace) c.fit({ form: next });
-      else if (paired)
-        c.edit({
-          face: { ...changeFit(f, key, c.featureSide, true, { form: undefined }), [k]: next },
-        });
-      else c.face({ [k]: next });
+      c.faceGroup = Math.floor(next / 6);
+      c.edit({ face: faceChoice(f, style(next)) });
     };
-    text("Base style", x, y + 14, 12.5, mute);
-    button(x + 86, y, 28, 28, "‹", () => change(-1), "", 19);
-    button(
-      x + 117,
-      y,
-      width - 148,
-      28,
-      items[now],
-      () => {
-        c.faceStyles = !c.faceStyles;
-      },
-      c.faceStyles ? "on" : "",
-      12.5,
-    );
+    const count = Math.ceil(items.length / 6);
+    c.faceGroup = Math.min(c.faceGroup, count - 1);
+    const pictures = hasPreviews(a);
+    const open = c.faceStyles && pictures;
+    const toggle = () => {
+      c.faceStyles = !c.faceStyles;
+      c.faceGroup = Math.floor(now / 6);
+    };
+    if (open && count > 1)
+      previewPage(w, x - 2, y + 1, 97, c.faceGroup, count, (i) => (c.faceGroup = i));
+    else if (pictures)
+      button(
+        x,
+        y,
+        80,
+        28,
+        (mx, my, ink) => {
+          for (let i = 0; i < 4; i++)
+            w.box(mx - 30 + (i % 2) * 6, my - 5 + Math.floor(i / 2) * 6, 4.5, 4.5, ink, 1);
+          text("Browse", mx - 14, my, 12, ink);
+        },
+        toggle,
+        open ? "on" : "",
+      );
+    else text("Base style", x, y + 14, 12.5, mute);
+    // When browsing, the only arrows in the header turn the page.
+    // Paging never changes the part applied to the character.
+    if (!open) {
+      button(x + 86, y, 28, 28, "‹", () => change(-1), "", 19);
+      button(end - 28, y, 28, 28, "›", () => change(1), "", 19);
+    }
+    const start = x + (open ? 102 : 117),
+      right = end - (open ? 0 : 31);
+    button(start, y, right - start, 28, items[now], toggle, c.faceStyles ? "on" : "", 12.5);
     const arrow = c.faceStyles ? -1 : 1;
-    w.line(end - 53, y + 14 - 2 * arrow, end - 49, y + 14 + 2 * arrow, mute, 1.3);
-    w.line(end - 49, y + 14 + 2 * arrow, end - 45, y + 14 - 2 * arrow, mute, 1.3);
-    button(end - 28, y, 28, 28, "›", () => change(1), "", 19);
+    w.line(right - 22, y + 14 - 2 * arrow, right - 18, y + 14 + 2 * arrow, mute, 1.3);
+    w.line(right - 18, y + 14 + 2 * arrow, right - 14, y + 14 - 2 * arrow, mute, 1.3);
     y += 36;
     if (c.faceStyles) {
-      y +=
-        grid(
-          x,
-          y,
-          width,
-          26,
-          items,
-          3,
-          now,
-          (i) => {
-            change(i - now);
-            c.faceStyles = false;
-          },
-          4,
-        ) + 6;
+      const choose = (i: number) => {
+        change(i - now);
+        c.faceStyles = false;
+      };
+
+      const start = c.faceGroup * 6;
+      const row = items.slice(start, start + 6);
+
+      const photos = previewGrid(
+        a,
+        w,
+        x,
+        y,
+        width,
+        row.map((name, i) => ({ name, option: style(i + start) })),
+        now - start,
+        (i) => choose(i + start),
+      );
+      if (!photos) y += grid(x, y, width, 26, items, 3, now, choose, 4) + 6;
+      else y += photos;
     }
   }
   y +=
     grid(x, y, width, 28, ["Shape", "Position", "Coat"], 3, c.facePage, (i) => (c.facePage = i)) +
     3;
   function range(k: keyof typeof faceLimits, label: string, unit = "%", fallback?: number) {
-    const [min, max, base] = faceLimits[k];
+    const [min, max, base] = fitRange(key, k, signal);
     slider(
       x,
       y,
@@ -212,7 +245,7 @@ export function faceControls(a: Editor, w: Widgets, x: number, y: number, width:
     const hint =
       key === "visor"
         ? "Choose a curved screen. Eyes, brows, nose and mouth become independently editable lights. Switch off to restore the soft face."
-        : f.visor && ["teeth", "tongue", "forehead", "whiskers", "muzzle"].includes(key)
+        : f.visor && ["teeth", "tongue", "forehead", "whiskers", "muzzle", "cheeks"].includes(key)
           ? "The visor covers this part. Switch it off under Visor."
           : key === "tongue"
             ? "Pick Tongue under Mouth to add one."
@@ -277,7 +310,15 @@ export function faceControls(a: Editor, w: Widgets, x: number, y: number, width:
       x,
       y,
       width,
-      signal ? "LED color" : key === "eyes" ? "Iris color" : key === "visor" ? "Glass" : "Tint",
+      signal
+        ? "LED color"
+        : key === "eyes"
+          ? "Iris color"
+          : key === "visor"
+            ? "Glass"
+            : ((key === "crown" || key === "ruff") && f[key]) || (key === "fringe" && f.fringe >= 8)
+              ? "Roots"
+              : "Tint",
       value.color ?? (key === "eyes" || signal ? f.iris : info.color),
       (v) => c.fit({ color: v }),
     );
@@ -288,7 +329,7 @@ export function faceControls(a: Editor, w: Widgets, x: number, y: number, width:
       color(x, y, width, "Gasket", value.patch ?? "#252535", (v) => c.fit({ patch: v }));
       y += 34;
     }
-    if (key === "muzzle" && [9, 10, 11, 16].includes(f.muzzle)) {
+    if (key === "muzzle" && ([9, 10, 11, 16].includes(f.muzzle) || f.muzzle >= 17)) {
       if (f.muzzle === 9) {
         color(x, y, width, "Hook tip", value.patch ?? b.colors[2], (v) => c.fit({ patch: v }));
         y += 34;
@@ -297,8 +338,8 @@ export function faceControls(a: Editor, w: Widgets, x: number, y: number, width:
         x,
         y,
         width,
-        f.muzzle === 16 ? "Muzzle tip" : "Bill base",
-        value.inner ?? b.colors[3],
+        f.muzzle >= 16 ? "Muzzle tip" : "Bill base",
+        value.inner ?? b.colors[f.muzzle === 20 ? 2 : f.muzzle === 22 ? 0 : f.muzzle >= 16 ? 1 : 3],
         (v) => c.fit({ inner: v }),
       );
       y += 34;
@@ -311,6 +352,14 @@ export function faceControls(a: Editor, w: Widgets, x: number, y: number, width:
         y += 34;
         range("coverage", "Lining width");
       }
+    }
+    if (((key === "crown" || key === "ruff") && f[key]) || (key === "fringe" && f.fringe >= 8)) {
+      color(x, y, width, "Tips", value.patch ?? b.colors[3], (v) => c.fit({ patch: v }));
+      y += 34;
+    }
+    if (key === "ruff" && f.ruff) {
+      color(x, y, width, "Bib", value.inner ?? b.colors[1], (v) => c.fit({ inner: v }));
+      y += 34;
     }
     if (!signal && (key === "eyes" || key === "forehead")) {
       const name = key === "eyes" ? "Eye patch" : f.forehead ? "Mask" : "Blaze";

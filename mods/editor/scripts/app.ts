@@ -11,6 +11,7 @@ import { TouchControls } from "./editor/touch.ts";
 import { paint } from "./ui/paint.ts";
 import { drawUI } from "./ui/workspace.ts";
 import { hideGallery, disposeGallery } from "./ui/gallery.ts";
+import { hidePreviews, disposePreviews, advancePreviews } from "./ui/previews.ts";
 
 export function workbench(initialize = true, painter = paint()) {
   const layout = tiledLayout(),
@@ -83,10 +84,12 @@ export function workbench(initialize = true, painter = paint()) {
         brushReady = model.prepareBrush(editor.tool, editor.projection);
       }
     }
+    advancePreviews(editor);
   }
   function show(visible: boolean) {
     if (!visible) {
       hideGallery(editor);
+      hidePreviews(editor);
       editor.end();
       editor.close();
     }
@@ -96,6 +99,7 @@ export function workbench(initialize = true, painter = paint()) {
   }
   function destroy() {
     disposeGallery(editor);
+    disposePreviews(editor);
     editor.gpu.destroy();
   }
   return { editor, frame, show, destroy };

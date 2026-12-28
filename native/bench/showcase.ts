@@ -1,6 +1,6 @@
 // Render saved, editable projects through the same GPU path as Export PNG.
 // Inputs live in isolated player storage and never become shipped assets.
-import { Engine, Graphics, Window, File } from "@whatever-engine/api";
+import { Engine, Graphics, Window, File, Profiler } from "@whatever-engine/api";
 import { watchCharacterLibrary } from "@mods/fur";
 import { createSwatch } from "../../mods/editor/scripts/model/swatch.ts";
 import { tiledLayout } from "../../mods/editor/scripts/render/layout.ts";
@@ -32,10 +32,33 @@ Engine.on("init", () => {
     queue = JSON.parse(data);
   });
 });
+// Match interactive loading. Building a dense accessory group, its
+// backing and all strand guides in one tick can hit the script budget.
+function* prepare(recipe: Recipe) {
+  yield* lab.loadSteps(recipe, 32768);
+  yield;
+  yield* gpu.prepareCharacter(32768);
+}
 function fit(shot: Shot) {
-  const { yaw, tilt, pose, size } = shot;
-  const head = pose === "head" || pose === "profile";
-  const paw = pose.startsWith("paw");
+  const { tilt, pose, size } = shot;
+  const portrait = pose === "portrait";
+  const head = portrait || ["head", "profile", "nape", "rear"].includes(pose);
+  const angles: Record<string, number> = {
+    pulse: -37,
+    ion: 21,
+    pepper: -21,
+    current: -1,
+    cirrus: -18,
+    heath: 13,
+    opal: 18,
+    monsoon: -23,
+    bracken: -12,
+    sorbet: 13,
+    garnet: -21,
+  };
+  const yaw = portrait ? (angles[shot.id] ?? shot.yaw) : shot.yaw;
+  const foot = pose === "foot" || pose === "sole" || pose === "ankle";
+  const paw = foot || pose.startsWith("paw");
   const width = head || paw ? size : Math.round(size * 0.794),
     height = size;
   const { r, u } = axes(yaw, tilt);
@@ -56,11 +79,16 @@ function fit(shot: Shot) {
   const h = lab.surface.body!.cage.head;
   const detail = detailParts(lab);
   if (paw) {
-    const tip = lab.surface.body!.cage.sockets.hands[0];
+    const groups = detail.paw.groups;
+    const i = groups.findIndex((g) => g.foot === foot && !g.index);
+    const start = groups[i].start;
+    include(detail.paw.vertices.slice(start, groups[i + 1]?.start));
+    const { cage, net } = lab.surface.body!;
     include(
-      detail.paw.vertices.filter(
-        (v) => Math.hypot(v[0] - tip[0], v[1] - tip[1], v[2] - tip[2]) < 0.31,
-      ),
+      lab.surface.vertices.filter((_, k) => {
+        const f = cage.faces[net.owners[k]];
+        return f.side > 0 && f.part === (foot ? "foot" : "hand");
+      }),
     );
   } else if (!head) {
     include(lab.surface.vertices);
@@ -76,7 +104,7 @@ function fit(shot: Shot) {
       }
     } else include(mesh.vertices);
   }
-  const pad = paw ? 0.088 : head ? 0.132 : 0.19;
+  const pad = paw ? 0.088 : portrait ? 0.109 : head ? 0.132 : 0.19;
   const k = Math.min(width / (x1 - x0 + pad), height / (y1 - y0 + pad));
   Object.assign(lab.camera, {
     yaw,
@@ -111,14 +139,20 @@ Engine.on("tick", () => {
     File.read("input/" + shot.id + ".json").then((data) => {
       const recipe: Recipe = JSON.parse(data);
       if (recipe.format !== "whatever-character") throw Error("Expected character");
-      loading = lab.loadSteps(recipe);
+      loading = prepare(recipe);
       loaded = shot.id;
       busy = false;
     });
     return;
   }
   if (loading) {
-    if (loading.next().done) loading = undefined;
+    const next = Profiler.now() + 10;
+    do {
+      if (loading.next().done) {
+        loading = undefined;
+        break;
+      }
+    } while (Profiler.now() < next);
     return;
   }
   if (!ready) {

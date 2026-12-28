@@ -1,3 +1,4 @@
+import { previewGrid, previewPage } from "./previews.ts";
 import { faceControls } from "./faceControls.ts";
 import { proportions } from "./proportions.ts";
 import type { Editor } from "../editor/Editor.ts";
@@ -15,7 +16,7 @@ import {
 } from "../character/catalog.ts";
 import { clamp } from "../math.ts";
 import type { Widgets } from "./widgets.ts";
-import { accent, ink, mute } from "./paint.ts";
+import { accent, ink, mute, measure } from "./paint.ts";
 import { short } from "./bodyPicker.ts";
 
 export function finishScroll(a: Editor, w: Widgets, y: number, top = 151) {
@@ -78,15 +79,6 @@ export function components(a: Editor, w: Widgets) {
     box(x, y + 5, width, 1, ink, 0, 0, 0.1);
     y += 18;
   };
-  const page = (index: number, count: number, set: (v: number) => void) => {
-    if (count < 2) return;
-    const n = 52;
-    const py = y;
-    button(x, py, n, 25, "‹", index > 0 ? () => set(index - 1) : null, "plain", 18);
-    text(index + 1 + "   /   " + count, x + width / 2, y + 12, 11, mute, false, 0.5);
-    button(end - n, py, n, 25, "›", index < count - 1 ? () => set(index + 1) : null, "plain", 18);
-    y += 31;
-  };
   if (a.section === 4) return finishScroll(a, w, proportions(a, w, x, y, width));
   if (!a.section) {
     title("Body parts", "Or click the model");
@@ -102,7 +94,7 @@ export function components(a: Editor, w: Widgets) {
         parts.indexOf(c.part),
         (i) => {
           c.part = parts[i];
-          c.group = 0;
+          c.group = -1;
           a.scroll = 0;
         },
         4,
@@ -116,7 +108,10 @@ export function components(a: Editor, w: Widgets) {
           bw,
           26,
           i ? "Right" : "Left",
-          () => (c.side = side),
+          () => {
+            c.side = side;
+            c.group = -1;
+          },
           c.side === side ? "on" : "",
         );
       check(end - 94, y + 1, 94, "Link pair", c.link, (v) => (c.link = v));
@@ -132,36 +127,63 @@ export function components(a: Editor, w: Widgets) {
         ["Plantigrade", "Digitigrade"],
         2,
         ["plantigrade", "digitigrade"].indexOf(c.profile.stance ?? ""),
-        (i) => c.stance(i ? "digitigrade" : "plantigrade"),
+        (i) => {
+          c.stance(i ? "digitigrade" : "plantigrade");
+          c.group = -1;
+        },
       );
     }
     rule();
     const all = choices(b.family, c.part);
-    title(labels[c.part], short(c.profile.name, width * 0.5));
     const pages = Math.ceil(all.length / 6);
-    c.group = Math.min(c.group, pages - 1);
+    if (c.group < 0) c.group = Math.max(0, Math.floor(all.indexOf(c.selection.style) / 6));
+    c.group = Math.min(c.group, Math.max(0, pages - 1));
+    const label = labels[c.part];
+    const hint = c.profile.name + (c.profile.pile ? " · " + c.profile.pile + " mm" : "");
+    const reserve = pages > 1 ? 102 : 0;
+    text(label, x + 1, y + 11, 13.5, ink, true);
+    const space = width - reserve - measure(label, 13.5, true) - 16;
+    text(short(hint, space, 11.5), end - reserve, y + 11, 11.5, mute, false, 1);
+    if (pages > 1) previewPage(w, end - 96, y - 2, 96, c.group, pages, (i) => (c.group = i));
+    y += 31;
     const row = all.slice(c.group * 6, c.group * 6 + 6);
-    const card = (width - 6) / 2;
-    for (const [i, id] of row.entries()) {
-      const sx = x + (i % 2) * (card + 6),
-        sy = y + Math.floor(i / 2) * 47;
-      const profile = option(c.part, id),
-        on = c.selection.style === id;
-      const hot = hit(sx, sy, card, 42, () => c.choose(id));
-      box(sx, sy, card, 42, on ? "#5e516f" : hot ? "#454152" : "#373441", 7);
-      if (on) box(sx, sy, card, 42, accent, 7, 1, 0.64);
-      text(short(profile.name, card - 20, 12.4), sx + 10, sy + 13.5, 12.4, on ? ink : mute, on);
-      text(
-        short(familyName(profile.family), card * 0.65, 10),
-        sx + 10,
-        sy + 30,
-        10,
-        on ? accent : "#aaa3be",
-      );
-      if (profile.pile) text(profile.pile + " mm", sx + card - 8, sy + 30, 10, mute, false, 1);
+    const pictures = previewGrid(
+      a,
+      w,
+      x,
+      y,
+      width,
+      row.map((id) => ({
+        option: { kind: "part" as const, part: c.part, style: id, side: c.side, link: c.link },
+        name: option(c.part, id).name,
+      })),
+      row.indexOf(c.selection.style),
+      (i) => c.choose(row[i]),
+    );
+    if (pictures) y += pictures;
+    else {
+      const card = (width - 6) / 2;
+      for (const [i, id] of row.entries()) {
+        const sx = x + (i % 2) * (card + 6),
+          sy = y + Math.floor(i / 2) * 47;
+        const profile = option(c.part, id),
+          on = c.selection.style === id;
+        const hot = hit(sx, sy, card, 42, () => c.choose(id));
+        box(sx, sy, card, 42, on ? "#5e516f" : hot ? "#454152" : "#373441", 7);
+        if (on) box(sx, sy, card, 42, accent, 7, 1, 0.64);
+        text(short(profile.name, card - 20, 12.4), sx + 10, sy + 13.5, 12.4, on ? ink : mute, on);
+        text(
+          short(familyName(profile.family), card * 0.65, 10),
+          sx + 10,
+          sy + 30,
+          10,
+          on ? accent : "#aaa3be",
+        );
+        if (profile.pile) text(profile.pile + " mm", sx + card - 8, sy + 30, 10, mute, false, 1);
+      }
+      y += 47 * Math.ceil(row.length / 2);
     }
-    y += 47 * Math.ceil(row.length / 2);
-    page(c.group, pages, (i) => (c.group = i));
+
     const actual = c.profile,
       base = option(c.part, c.selection.style);
     if (base.width) {
@@ -241,6 +263,12 @@ export function components(a: Editor, w: Widgets) {
           );
           y += 30;
           if (!fan && !hoof) {
+            if (c.part === "foot") {
+              w.check(x, y, width, "Outdoor sole", q.outsole ?? false, (outsole) =>
+                update({ outsole }),
+              );
+              y += 30;
+            }
             slider(
               x,
               y,
@@ -467,22 +495,35 @@ export function components(a: Editor, w: Widgets) {
           4,
         ) + 5;
     const options = groups[c.accessoryGroup]?.items ?? [];
-    if (options.length)
-      y += grid(
-        x,
-        y,
-        width,
-        29,
-        options.map((t) => short(t.name, (width - 14) / 3 - 9, 12)),
-        3,
-        options.findIndex((t) => t.id === c.placing),
-        (i) => {
-          const id = options[i].id;
-          c.placing = c.placing === id ? "" : id;
-          c.moving = false;
-        },
-      );
-    else y = wrap("No attachments installed.", x, y + 10, width);
+    if (options.length) {
+      const on = options.findIndex((t) => t.id === c.placing);
+      const choose = (i: number) => {
+        const id = options[i].id;
+        c.placing = c.placing === id ? "" : id;
+        c.moving = false;
+      };
+      y +=
+        previewGrid(
+          a,
+          w,
+          x,
+          y,
+          width,
+          options.map((t) => ({ option: { kind: "extra" as const, id: t.id }, name: t.name })),
+          on,
+          choose,
+        ) ||
+        grid(
+          x,
+          y,
+          width,
+          29,
+          options.map((t) => short(t.name, (width - 14) / 3 - 9, 12)),
+          3,
+          on,
+          choose,
+        );
+    } else y = wrap("No attachments installed.", x, y + 10, width);
     y = wrap(
       c.placing || c.moving
         ? "Click or drag on the body. Esc cancels placement."

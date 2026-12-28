@@ -4,6 +4,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import assert from "node:assert/strict";
 import { newBody, profile, type Body } from "../mods/editor/scripts/character/catalog.ts";
 import {
+  buildsList,
   proportion,
   buildProportions,
   poseParts,
@@ -38,8 +39,7 @@ function snapshot(name: string, parts: Body["parts"]) {
   assert.equal(JSON.stringify(model.save()), initial);
 }
 writeFileSync(directory + "/base.json", initial);
-for (const build of ["Lean", "Soft", "Athletic"] as const)
-  snapshot(build.toLowerCase(), buildProportions(base, build));
+for (const build of buildsList) snapshot(build.toLowerCase(), buildProportions(base, build));
 const longer = {
   ...base,
   parts: proportion(base, "arm", 1, true, "length", profile(base, "arm", 1).length * 1.35),

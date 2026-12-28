@@ -19,7 +19,7 @@ $env:WHATEVER_SCRIPT_VM='jsc-trusted'
 $p = Start-Process -FilePath (Join-Path $Bin 'Whatever.exe') -WorkingDirectory $dir -WindowStyle Hidden -ArgumentList @('--project','"whatever.wproject"') -RedirectStandardOutput (Join-Path $dir 'stdout.txt') -RedirectStandardError (Join-Path $dir 'stderr.txt') -PassThru
 $watch = [Diagnostics.Stopwatch]::StartNew()
 while (!$p.WaitForExit(1000)) {
-  $errorLines = Select-String -Path (Join-Path $dir 'std*.txt') -Pattern 'ERROR|panicked'
+  $errorLines = Select-String -Path (Join-Path $dir 'std*.txt') -CaseSensitive -Pattern 'ERROR|panicked|^error:'
   if ($errorLines -or $watch.Elapsed.TotalSeconds -gt 75) {
     if (!$p.HasExited) { $p.Kill() }
     if ($errorLines) { throw ($errorLines -join [Environment]::NewLine) }
@@ -29,7 +29,7 @@ while (!$p.WaitForExit(1000)) {
 Get-Content (Join-Path $dir 'stderr.txt') -Tail 10
 $files = Get-ChildItem -LiteralPath $storage -File -Recurse
 $files | Select-Object Name,Length
-if (Select-String -Path (Join-Path $dir '*.txt') -Pattern 'ERROR|panicked' -Quiet) {throw "Player error in $dir"}
+if (Select-String -Path (Join-Path $dir '*.txt') -CaseSensitive -Pattern 'ERROR|panicked|^error:' -Quiet) {throw "Player error in $dir"}
 if ($Standalone) {
   if ($p.ExitCode -or $files.Name -notcontains 'standalone.txt') {throw 'Standalone renderer test failed'}
 } elseif ($p.ExitCode -or $files.Name -notcontains 'smoke.txt' -or $files.Name -notcontains 'desktop-test.png') {throw 'Desktop smoke test failed'}

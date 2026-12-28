@@ -130,6 +130,13 @@ const paint = (color: Hue, t: number, x: number, z: number) =>
   typeof color === "string" ? color : color(t, x, z);
 export const packed = (s: string) => Number.parseInt(s.slice(1), 16);
 
+export function packedComb(mm: number, x: number, y: number, z: number) {
+  const scale = 1 / (Math.abs(x) + Math.abs(y) + Math.abs(z) || 1);
+  const quant = (a: number, b: number) =>
+    Math.round(127.5 + 127.5 * (z >= 0 ? a * scale : Math.sign(a) * (1 - Math.abs(b) * scale)));
+  return -(2097152 + Math.round(clamp(mm, 1, 223)) * 65536 + 256 * quant(y, x) + quant(x, y));
+}
+
 // Build indexed sections with the same attributes for editing and export.
 export function builder(mesh: DetailMesh, frame: Frame, reverse = false) {
   const { vertices, indices } = mesh;
@@ -142,13 +149,7 @@ export function builder(mesh: DetailMesh, frame: Frame, reverse = false) {
     strand = plush;
   const origin = frame(0, 0, 0);
   function direction(v: Vec) {
-    const [x, y, z] = sub(frame(...v), origin);
-    const scale = 1 / (Math.abs(x) + Math.abs(y) + Math.abs(z) || 1);
-    const quant = (x: number, y: number) =>
-      Math.round(
-        127.5 + 127.5 * (z >= 0 ? x * scale : Math.sign(x || 1) * (1 - Math.abs(y) * scale)),
-      );
-    strand = -(2097152 + Math.round(clamp(mm, 1, 223)) * 65536 + 256 * quant(y, x) + quant(x, y));
+    strand = packedComb(mm, ...sub(frame(...v), origin));
   }
   function pile(lengthMm: number, comb: Vec = [0, -1, 0]) {
     mm = lengthMm;
@@ -239,6 +240,8 @@ export function builder(mesh: DetailMesh, frame: Frame, reverse = false) {
     n = 10,
     steps = 9,
     ref: Vec = [0, 0, 1],
+    // Fixed cutting planes avoid folded rings on very short, thick toes.
+    axis?: Vec,
   ) {
     const start = vertices.length;
     function sample(t: number): number[] {
@@ -267,7 +270,7 @@ export function builder(mesh: DetailMesh, frame: Frame, reverse = false) {
     for (let j = 0; j <= steps; j++) {
       const t = j / steps;
       const p = sample(t),
-        d = unit(sub(sample(t + 0.002), sample(t - 0.002)), [0, 1, 0]);
+        d = axis ?? unit(sub(sample(t + 0.002), sample(t - 0.002)), [0, 1, 0]);
       if (mm && material === plush) direction(d);
       const side: Vec = last
         ? unit(cross(d, last), [1, 0, 0])

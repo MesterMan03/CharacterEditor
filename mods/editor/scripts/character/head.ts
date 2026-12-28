@@ -1,5 +1,5 @@
 import { cross, dot, sub, unit, type Surface, type Vec, type Vertex } from "../model/sheet.ts";
-import { suitFace, type FaceSection } from "./face.ts";
+import { suitFaceSteps, type FaceSection } from "./face.ts";
 import { blank, type DetailMesh, plush, faceRegion } from "./geometry.ts";
 import {
   baseColors,
@@ -118,6 +118,7 @@ function middle(a: Vertex, b: Vertex): Vertex {
     m = -(
       8 +
       (x & ~262143) +
+      (x % 1) +
       Math.round(((x & 511) + (y & 511)) / 2) +
       512 * Math.round((((x >> 9) & 511) + ((y >> 9) & 511)) / 2)
     );
@@ -405,6 +406,15 @@ function rotateHead(mesh: HeadMesh, pose?: NeckJoint): HeadMesh {
 const patchIndices = new WeakMap<FaceSection, number[]>();
 const cache = new WeakMap<object, { key: string; raw: Raw; edits?: HeadEdits; head: HeadMesh }>();
 export function headMesh(s: Surface, edits = s.shape.headEdits): HeadMesh | undefined {
+  const result = headMeshSteps(s, edits, false).next();
+  if (!result.done) throw Error("Incomplete head mesh");
+  return result.value;
+}
+export function* headMeshSteps(
+  s: Surface,
+  edits = s.shape.headEdits,
+  incremental = true,
+): Generator<void, HeadMesh | undefined> {
   const b = s.shape.body;
   if (!b || baseOf(b.family) !== "Fursuit") return;
   const { head: h } = s.body!.cage,
@@ -438,7 +448,7 @@ export function headMesh(s: Surface, edits = s.shape.headEdits): HeadMesh | unde
     raw = prev.raw;
   } else {
     const sections: FaceSection[] = [];
-    raw = { mesh: suitFace(s, sections), sections };
+    raw = { mesh: yield* suitFaceSteps(s, sections, incremental), sections };
   }
   const head = rotateHead(assemble(raw, edits), s.body!.cage.pose);
   cache.set(b.face, { key, raw, edits, head });

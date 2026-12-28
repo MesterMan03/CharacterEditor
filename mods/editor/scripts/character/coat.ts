@@ -48,18 +48,22 @@ export function dyeField(body: Body, cage: Cage) {
     read: stampMask(textures.get(a.mask)!, a.angle ?? 0),
   }));
   const next = new Map<string, number>();
-  const patches = cage.faces.map(({ part, side, corners, across, along, span, step }) => {
+  const bareTail = !option("tail", body.parts.tail.style).length;
+  const patches = cage.faces.map(({ part: slot, side, corners, across, along, span, step }) => {
+    const inset = slot === "tail" && bareTail;
+    const part = inset ? "hips" : slot;
     const id = socket(part, side);
     const c = option(part, body.parts[id].style);
     const k = next.get(id) ?? 0;
     next.set(id, k + 1);
-    const usePattern = part !== "head" || !openShell(body);
+    const usePattern = !inset && (part !== "head" || !openShell(body));
     const lining = usePattern && c.lining?.marking === mark ? c.lining.charts[k] : undefined;
     const comb = usePattern && c.guideMap ? combGrid(c.guideMap[k]) : undefined;
     const scale = (body.parts[id].pile ?? c.pile) / Math.max(0.01, c.pile);
     const tex = textures.get(c.texture ?? body.texture ?? "");
     const [a, b, d, e] = corners.map((i) => cage.nodes[i]);
     return {
+      inset,
       fabric: body.parts[id].fabricColor,
       part,
       side,
@@ -80,6 +84,7 @@ export function dyeField(body: Body, cage: Cage) {
   });
   return (id: number, u: number, v: number, out: number[]) => {
     const {
+      inset,
       fabric,
       part,
       side,
@@ -97,8 +102,16 @@ export function dyeField(body: Body, cage: Cage) {
       scale,
       print,
     } = patches[id];
-    const s = across + (side < 0 ? 1 - u : u) * span,
+    let s = across + (side < 0 ? 1 - u : u) * span,
       t = along + v * step;
+    // With no tail, extend hip coordinates across the socket, including
+    // the colours, flow and texture of the adjoining fabric.
+    if (inset) {
+      const side = s * 8;
+      const left = clamp(side - 1, -1, 1) - clamp(side - 4, 0, 2);
+      s = 0.5 + (left * (1 - t)) / 16;
+      t = mix(clamp((Math.min(side, 10 - side) - 2) * 0.5), 0.52, t);
+    }
     const x = mix(mix(a.lateral, b.lateral, u), mix(e.lateral, d.lateral, u), v);
     const z = mix(mix(a.front, b.front, u), mix(e.front, d.front, u), v);
     const pile = mix(mix(a.pile, b.pile, u), mix(e.pile, d.pile, u), v);
@@ -514,6 +527,44 @@ export function dyeField(body: Body, cage: Cage) {
       out[11] = (0.25 * wave + 0.08 * Math.sin(6 * x + 3 * h)) * length + belly * x * 0.42;
       out[12] = 1 - 0.08 * clamp((-z - 0.22) * 1.3);
     }
+    if (suit && !comb && (trunk || leg || arm || part === "tail")) {
+      // Set long nap in locks along the material coordinates. The two
+      // sleeves mirror one another and the parting survives changes in size.
+      const loft = smooth((p - 6) / 35);
+      const streak =
+        0.56 * Math.sin(45 * ax + 3.1 * h - 4 * z + seed) +
+        0.44 * Math.sin(82 * z - 5.3 * h + 1.6 * ax);
+      const turn = 0.58 * Math.sin(21 * ax + 4.1 * h + 3 * z) + 0.42 * streak;
+      const back = smooth((-z - 0.03) * 2);
+      const bib = trunk ? smooth((z - 0.6) * 2.5) * smooth((h - 0.56) * 1.6) : 0;
+      const yoke = trunk ? smooth((h - 1.42) * 1.74) * smooth((3.38 - h) * 1.92) : 0;
+      const shoulder = arm ? smooth((0.82 - h) * 1.83) : 0;
+      const outside = leg || arm ? smooth((x + 0.29) * 1.37) : 0;
+      const relief = 0.36 * bib + 0.26 * yoke + 0.35 * shoulder + 0.29 * outside;
+      const direction = trunk ? x * (1 - 2 * back) : side;
+      const edge = trunk
+        ? x * (1 - 2 * back) * yoke
+        : side * (leg ? -0.43 : arm ? 0.57 : 0) * outside;
+      const parting = bib * Math.exp(-ax * 17);
+      out[3] *= 1 + loft * (relief + 0.24 * turn - 0.16 * parting);
+      out[6] *= 1 - clamp(loft * (0.39 + 0.21 * turn + 0.12 * relief), 0, 0.72);
+      out[11] += loft * (1.9 * edge + 1.14 * turn * direction + 0.86 * parting * Math.sign(x));
+      out[12] *= 1 + loft * (0.112 * streak - 0.19 * parting);
+    }
+    if (suit && !lined && !comb && part === "head") {
+      // Brush a pair of swirls down the back of an unfitted skull.
+      // Keep the length at zero for shaved heads and leave comb maps
+      // and the front cutting line untouched.
+      const rear = smooth((0.23 - z) * 2.09);
+      const nape = rear * smooth(t * 3.93) * smooth((1.05 - t) * 3.63);
+      const whorl =
+        0.57 * Math.sin(13.71 * ax - 4.9 * t + seed) + 0.43 * Math.sin(23.29 * ax + 7.13 * t);
+      const swirl = nape * whorl;
+      out[3] *= 1 + 0.29 * nape + 0.183 * swirl;
+      out[6] += 0.77 * nape + 0.513 * swirl;
+      out[11] += x * (nape * (1.343 * t - 0.59) + 0.653 * swirl);
+      out[12] *= 1 - 0.079 * nape + 0.092 * swirl;
+    }
     if (suit && !comb && part === "neck") {
       const crest = clamp((p - 24) / 46);
       const bib = clamp(z) * clamp(z);
@@ -565,6 +616,7 @@ export function dyeField(body: Body, cage: Cage) {
       out[9] = split * Math.sign(px) * (comb ? 0.41 : 1);
       out[10] = split * clamp(1 - Math.abs(px) * 91);
       if (split) out[3] *= 1 - 0.24 * out[10];
+      if (part === "foot" && !comb) out[3] *= 1 - smooth((t - 0.8) * 5.45);
       if (part === "head") {
         // Trim the backing where it sits inside the bezel. The fade stays
         // behind the temple. Lifting the visor restores the authored pile.

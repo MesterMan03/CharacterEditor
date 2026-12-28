@@ -1,11 +1,11 @@
 import { parseRecipe } from "../model/recipe.ts";
 import { beginProportion, nearestSection } from "../ui/proportions.ts";
 import { changeFit, faceFit } from "../character/fit.ts";
+import { fitRange } from "../character/placement.ts";
 import type { BodyPreset, FaceRegion, FaceFit } from "@mods/fur";
 import {
   baseOf,
   dual,
-  faceLimits,
   familyName,
   moods,
   newBody,
@@ -35,7 +35,7 @@ export class Characters {
   item = -1;
   placing = "";
   moving = false;
-  group = 0;
+  group = -1;
   featured = 0;
   portrait = false;
   showBones = true;
@@ -44,6 +44,7 @@ export class Characters {
   linkFace = true;
   facePage = 0;
   faceStyles = false;
+  faceGroup = 0;
   shapePage = 0;
   sectionIndex = 0;
   poseSide: Side = 1;
@@ -86,7 +87,8 @@ export class Characters {
     this.part = "chest";
     this.side = 1;
     this.link = true;
-    this.group = this.coatPage = this.looks = 0;
+    this.group = -1;
+    this.faceGroup = this.coatPage = this.looks = 0;
     this.placing = "";
     this.moving = this.portrait = false;
   }
@@ -237,8 +239,12 @@ export class Characters {
           const vec = (k: number) => (((mx - x) * B.r[k] - (my - y) * B.u[k]) * 1000) / K;
           const local = pose?.undo(vec(0), vec(1), vec(2));
           const motion = (k: number) => (local ? local[k] : vec(k));
-          const step = (name: "x" | "y" | "z", v: number) =>
-            clamp(Math.round((value[name] ?? 0) + v), faceLimits[name][0], faceLimits[name][1]);
+          const signal =
+            !!this.body!.face.visor && ["eyes", "brows", "nose", "mouth"].includes(key);
+          const step = (name: "x" | "y" | "z", v: number) => {
+            const [lo, hi] = fitRange(key, name, signal);
+            return clamp(Math.round((value[name] ?? 0) + v), lo, hi);
+          };
           this.fit({
             x: step("x", outward * motion(0)),
             y: step("y", motion(1)),
@@ -255,7 +261,7 @@ export class Characters {
       if (a.section !== 4 || this.shapePage !== 2) this.shapePage = 0;
       this.sectionIndex = this.shapePage === 2 ? nearestSection(a, x, y) : 0;
       a.scroll = 0;
-      this.group = 0;
+      this.group = -1;
       a.dirty = true;
       return true;
     }

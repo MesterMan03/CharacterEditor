@@ -1,6 +1,7 @@
 // End-to-end test of the actual gallery payload, including plates, pins,
 // persistent brush work and the geometry used by the GPU.
 import assert from "node:assert/strict";
+import { loosePins } from "./contact.ts";
 import { readFileSync } from "node:fs";
 import { installCollections, collections } from "./library.ts";
 import { createSwatch } from "../mods/editor/scripts/model/swatch.ts";
@@ -46,6 +47,11 @@ for (const ex of examples) {
   const parts = detailParts(model),
     items = placedItems(model);
   assert.equal(items.ends.length, b.attachments.length);
+  assert.deepEqual(
+    loosePins(model.surface, parts, items),
+    [],
+    ex.name + " has floating accessories",
+  );
   for (const a of b.attachments) {
     pins++;
     const d = a.support;

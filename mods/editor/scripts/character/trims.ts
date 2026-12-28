@@ -236,15 +236,15 @@ export function beads(g: Builder, a: Accessory) {
       [r, r, r],
       (u, x, z) => tint(a.color, 0.818 + 0.263 * u + 0.175 * z + 0.145 * Math.cos(x * 19)),
       velvet,
-      36,
-      23,
+      c > 0 ? 36 : 26,
+      c > 0 ? 20 : 14,
       (x, y, z) => {
         const k = 1 + 0.043 * Math.cos(x * 19);
         return [x * c + z * s * k, y * k, z * c * k - x * s];
       },
     );
     const h = point(t + Math.PI / 10);
-    g.ellipsoid(h, [0.046, 0.044, 0.047], color, metal, 12, 10);
+    g.ellipsoid(h, [0.046, 0.044, 0.047], color, metal, 12, 9);
   }
 }
 export function ring(g: Builder, a: Accessory) {

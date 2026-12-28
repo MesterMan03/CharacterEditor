@@ -7,6 +7,7 @@ const cameras = {
   back: "Back",
   head: "Portrait",
   profile: "Profile",
+  nape: "Rear ¾",
 };
 const variants = grooms.map(([id, name, note]) => ({
   id,
@@ -113,7 +114,7 @@ function pick(i, preferred) {
     ? Object.keys(cameras)
     : list === bodies
       ? ["front", "body", "side"]
-      : ["head", "profile"];
+      : ["head", "profile", "nape"];
   $(".tabs").replaceChildren(
     ...angles.map((angle) => {
       const b = button(cameras[angle], () => setView(angle));
@@ -135,14 +136,14 @@ function openList(next, start = 0, angle) {
     list === studies
       ? "All 14 studies"
       : list === bodies
-        ? "Eight builds and poses"
+        ? bodies.length + " builds and poses"
         : "Five stages on the same head",
   );
   $(".cards").classList.toggle("grooms", list === variants);
   $(".cards").replaceChildren(
     ...list.map((item, i) => {
       const b = button(item.name, () => {
-        pick(i, list === studies ? undefined : view);
+        pick(i, view);
         if ($(".hero").getBoundingClientRect().top < 0) window.scrollTo({ top: 0 });
       });
       const img = document.createElement("img");
@@ -155,7 +156,7 @@ function openList(next, start = 0, angle) {
   pick(start, angle);
 }
 function step(n) {
-  pick(index + n, list === studies ? undefined : view);
+  pick(index + n, view);
 }
 $("#prev").onclick = () => step(-1);
 $("#next").onclick = () => step(1);

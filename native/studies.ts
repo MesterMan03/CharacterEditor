@@ -74,12 +74,12 @@ const decorate: Record<string, () => void> = {
       color: "#fff0dc",
       trim: "#d91642",
     });
-    pin("bow", 0, head().chin - 0.085, {
+    pin("bow", 0, head().chin - 0.115, {
       size: 21,
       height: 165,
       width: 116,
       upright: true,
-      lift: 3.86,
+      lift: 0.3,
       color: "#ec173a",
     });
     pose({
@@ -183,20 +183,27 @@ const decorate: Record<string, () => void> = {
       to: [0.281, crown - 0.095],
       palette: { pigment: "#342632", faceMask: "ears" },
     });
-    pin("branch", 0.079, crown - 0.023, {
-      pair: true,
-      size: 36,
-      upright: true,
-      pitch: 19,
-      roll: 11,
-      yaw: 6,
-      width: 102,
-      height: 122,
-      lift: -1.6,
-      color: "#271e24",
-      trim: "#433032",
-      bend: 39,
-    });
+    pin(
+      "branch",
+      0.09,
+      -0.054,
+      {
+        pair: true,
+        size: 37,
+        upright: true,
+        pitch: 16,
+        roll: 11,
+        yaw: 6,
+        width: 102,
+        height: 135,
+        lift: -0.4,
+        color: "#342935",
+        trim: "#433032",
+        bend: 39,
+      },
+      0,
+      90,
+    );
     pose({
       armL: { angle: 2, pitch: -6 },
       armR: { angle: -5, pitch: 11 },
@@ -241,8 +248,8 @@ const decorate: Record<string, () => void> = {
     pose({
       armL: { angle: 13, pitch: -2 },
       armR: { angle: 13, pitch: -3 },
-      forearmL: { turn: -57, angle: -41, pitch: 45 },
-      forearmR: { turn: -56, angle: -40, pitch: 48 },
+      forearmL: { turn: -53, angle: -34, pitch: 45 },
+      forearmR: { turn: -51, angle: -34, pitch: 48 },
       handL: { pitch: -8, turn: 5 },
       handR: { pitch: -6, turn: 5 },
       thighL: { pitch: -3, angle: 10 },
@@ -405,44 +412,10 @@ const decorate: Record<string, () => void> = {
     });
   },
   ion() {
-    const y = head().chin + head().height * 0.454;
+    // The Wedge frame already includes the ear housings and rear fins.
     const c = "#37304a",
       trim = "#7a8296",
       cyan = "#3bfff7";
-    pin(
-      "flare",
-      -0.054,
-      y,
-      {
-        pair: true,
-        upright: true,
-        yaw: 89,
-        size: 19,
-        lift: 1.6,
-        color: c,
-        trim,
-        bend: -76,
-        height: 191,
-        roll: -9,
-      },
-      90,
-    );
-    pin(
-      "port",
-      -0.074,
-      y - 0.006,
-      {
-        pair: true,
-        upright: true,
-        yaw: 75,
-        size: 13.6,
-        lift: 2.86,
-        color: c,
-        trim: cyan,
-        bend: -100,
-      },
-      90,
-    );
     pin(
       "plate",
       -0.005,
@@ -552,13 +525,14 @@ const decorate: Record<string, () => void> = {
       width: 99,
       depth: 91,
     });
-    pin("spur", 0, y - 0.106, {
-      size: 11.5,
+    pin("spur", 0, y - 0.078, {
+      size: 10,
       color: "#2784bd",
       trim: "#14478c",
       upright: true,
-      pitch: -23,
-      lift: -2.1,
+      pitch: -22,
+      roll: 22,
+      lift: -1.7,
       width: 76,
     });
     pin("spur", 0.134, y - 0.204, {
@@ -813,12 +787,14 @@ const decorate: Record<string, () => void> = {
 
     pin("beads", 0, head().chin - 0.105, {
       size: 45,
-      color: "#0c9d9e",
+      color: "#038c94",
       trim: "#edbd6c",
       upright: true,
-      lift: 4.19,
-      bend: -55,
-      depth: 78,
+      lift: 3.26,
+      bend: -39,
+      width: 106,
+      height: 95,
+      depth: 87,
     });
     pose({
       armL: { pitch: 17 },
@@ -843,13 +819,14 @@ const decorate: Record<string, () => void> = {
       time: 0.81,
       palette: { clip: 7 },
     });
-    pin("glasses", 0, head().chin + head().height * 0.647, {
-      size: 30,
+    pin("glasses", 0, head().chin + head().height * 0.608, {
+      size: 36,
       color: "#17141f",
       upright: true,
-      lift: -2.3,
-      bend: 24,
-      height: 80,
+      lift: 1.87,
+      bend: 28,
+      width: 93,
+      height: 90,
     });
     pose({
       armL: { pitch: 4, angle: 5 },
@@ -895,15 +872,15 @@ const decorate: Record<string, () => void> = {
   },
   pollen() {
     const crown = head().chin + head().height;
-    pin("feelers", 0.073, crown - 0.049, {
-      size: 39,
+    pin("feelers", 0.084, crown - 0.033, {
+      size: 37,
       color: "#1a1523",
       pair: true,
       upright: true,
       bend: 100,
       pitch: -2,
-      roll: -14,
-      lift: -1.7,
+      roll: -21,
+      lift: -2.97,
     });
     const back = head().chin - 0.15;
     pin(
@@ -971,8 +948,8 @@ for (const example of bodyTypes.get(family)!.examples!.slice(2)) {
   decorate[example.id]?.();
   const headPose: Record<string, [number, number, number]> = {
     biscuit: [-6, 1, -7],
-    pepper: [10, -6, 5],
-    current: [-11, -9, -5],
+    pepper: [-2, -3, 3],
+    current: [-10, 0, -4],
     cirrus: [-8, 3, 3],
     heath: [7, -3, -5],
     pollen: [-4, -3, 8],
@@ -980,9 +957,9 @@ for (const example of bodyTypes.get(family)!.examples!.slice(2)) {
     ion: [-10, -7, 4],
     monsoon: [-12, -6, -5],
     opal: [9, 3, 7],
-    sorbet: [6, -6, 8],
+    sorbet: [2, -6, 8],
     riptide: [-8, 3, -7],
-    bracken: [-6, 1, 6],
+    bracken: [-6, -6, 6],
     garnet: [-4, -2, -4],
   };
   if (headPose[example.id]) {

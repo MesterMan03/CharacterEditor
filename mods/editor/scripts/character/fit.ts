@@ -1,11 +1,11 @@
 import type { FaceRegion, FaceFit } from "@mods/fur";
 import { fitBacking } from "./backing.ts";
-import { clamp, smooth } from "../math.ts";
-import { cross, sub, unit, type Surface, type Vec, type Vertex } from "../model/sheet.ts";
+import { clamp } from "../math.ts";
+import { cross, sub, unit, type Surface, type Vertex } from "../model/sheet.ts";
 import { dual, openShell, option, type Body, type Face, type Side } from "./catalog.ts";
 import { faceRegion, packed, plush, matte, type DetailMesh } from "./geometry.ts";
-import { panel } from "./padding.ts";
-import type { Cage } from "./cage.ts";
+import { placeFace, type Piece } from "./placement.ts";
+import type { Inserts } from "./panels.ts";
 
 const roleMap: Record<string, FaceRegion> = {
   ear: "ears",
@@ -78,69 +78,6 @@ export function changeFit(
     else delete next[group];
   }
   return next;
-}
-type Box = { low: Vec; high: Vec };
-type Head = Cage["head"];
-function transform(key: FaceRegion, side: number, fit: FaceFit, box: Box, h: Head, seat: boolean) {
-  const { low, high } = box;
-  const ox = dual(key) ? (low[0] + high[0]) / 2 : 0,
-    oy = key === "ears" ? low[1] * 0.79 + high[1] * 0.21 : (low[1] + high[1]) / 2,
-    oz = key === "muzzle" ? h.z + h.depth * 0.42 : (low[2] + high[2]) / 2;
-  const rx = ((fit.pitch ?? 0) * Math.PI) / 180,
-    ry = ((fit.yaw ?? 0) * side * Math.PI) / 180,
-    rz = (-(fit.roll ?? 0) * side * Math.PI) / 180;
-  const c = Math.cos,
-    s = Math.sin;
-  const horizontal = key === "muzzle" || key === "nose" || key === "tongue" || key === "whiskers";
-  const reach = (i: number) => Math.max((high[i] - low[i]) / 2, 0.001);
-  const tilt = (fit.taper ?? 0) * 0.01;
-  const bend = (fit.curve ?? 0) * 0.001;
-  const xScale = (fit.width ?? 100) / 100,
-    yScale = (fit.height ?? 100) / 100,
-    zScale = (fit.depth ?? 100) / 100;
-  const dx = (fit.x ?? 0) * side * 0.001,
-    dy = (fit.y ?? 0) * 0.001,
-    dz = (fit.z ?? 0) * 0.001;
-  const fold = key === "ears" ? ((fit.fold ?? 0) * Math.PI) / 180 : 0;
-  const arc = (high[1] - low[1]) * yScale * 0.185;
-  const hinge = (low[1] - oy + (high[1] - low[1]) * (fit.hinge ?? 54) * 0.01) * yScale;
-  const elevation = (x: number, y: number) =>
-    h.depth *
-    0.5 *
-    panel(clamp((2 * x) / h.width, -0.94, 0.94), clamp((2 * (y - h.chin)) / h.height - 1, -1, 1));
-  return (p: number[]) => {
-    const px = p[0],
-      py = p[1],
-      pz = p[2];
-    const t = horizontal ? clamp((pz - oz) / reach(2), -1, 1) : clamp((py - oy) / reach(1), -1, 1);
-    const x = (px - ox) * xScale * (1 - tilt * t);
-    let y = (py - oy) * yScale + bend * (horizontal ? t : clamp((px - ox) / reach(0), -1, 1)) ** 2;
-    let z = (pz - oz) * zScale;
-    if (fold && y > hinge && arc > 0) {
-      // Replace a slice of the ear axis with a circular arc, then carry
-      // the rest of the ear along its final tangent without shrinking it.
-      const delta = y - hinge;
-      const theta = fold * clamp(delta / arc);
-      const radius = arc / fold;
-      const extra = Math.max(0, delta - arc);
-      y = hinge + (radius - z) * s(theta) + extra * c(theta);
-      z = radius * (1 - c(theta)) + z * c(theta) + extra * s(theta);
-    }
-    const a = y * c(rx) - z * s(rx),
-      b = y * s(rx) + z * c(rx);
-    const r = x * c(ry) + b * s(ry);
-    // Blend the root of a projecting ear or snout into its support.
-    const w =
-      key === "muzzle"
-        ? smooth((pz - h.z - h.depth * 0.24) / (h.depth * 0.26))
-        : key === "ears"
-          ? smooth(((py - low[1]) / reach(1)) * 1.87)
-          : 1;
-    p[0] += w * (ox + r * c(rz) - a * s(rz) + dx - px);
-    p[1] += w * (oy + r * s(rz) + a * c(rz) + dy - py);
-    p[2] += w * (oz + b * c(ry) - x * s(ry) + dz - pz);
-    if (seat) p[2] += elevation(p[0], p[1]) - elevation(px, py);
-  };
 }
 // Patterns duplicate the points on cut edges. Weld displacements in
 // rest space, then carry the seam correction inward over adjacent rings.
@@ -226,7 +163,14 @@ function normals({ vertices: v, indices }: DetailMesh) {
   }
 }
 
-function material(p: Vertex, key: FaceRegion, fit: FaceFit, fur: Face["fur"], side: number) {
+function material(
+  p: Vertex,
+  key: FaceRegion,
+  fit: FaceFit,
+  fur: Face["fur"],
+  side: number,
+  multitone = false,
+) {
   const lens = p[4] <= -8 && p[4] > -2097152;
   if (lens && key === "eyes") {
     const scale = 100 / (fit.irisSize ?? 100);
@@ -264,13 +208,14 @@ function material(p: Vertex, key: FaceRegion, fit: FaceFit, fur: Face["fur"], si
     }
     const u = clamp(Math.round(255.5 + ax), 0, 511);
     const v = clamp(Math.round(255.5 + ay), 0, 511);
-    p[4] = -Math.min(2097151, 8 + (old & ~262143) + u + 512 * v);
+    p[4] = -Math.min(2097151, 8 + (old & ~262143) + u + 512 * v) - (old % 1);
     if (fit.color) p[3] = packed(fit.color);
     return;
   }
   const fabric = p[4] === plush || p[4] <= -2097152;
   if (
     fit.color &&
+    !multitone &&
     key !== "eyes" &&
     (fabric ||
       key === "nose" ||
@@ -316,20 +261,19 @@ function material(p: Vertex, key: FaceRegion, fit: FaceFit, fur: Face["fur"], si
   const code = flow === "pattern" && mm >= 96 ? 96 + Math.min(127, length) : Math.min(95, length);
   p[4] = -(2097152 + Math.round(code) * 65536 + direction);
 }
-export function finishFace(mesh: DetailMesh, b: Body, h: Head, surface: Surface) {
+export function finishFace(mesh: DetailMesh, b: Body, surface: Surface, pieces: Inserts) {
+  finishFaceSteps(mesh, b, surface, pieces, false).next();
+}
+export function* finishFaceSteps(
+  mesh: DetailMesh,
+  b: Body,
+  surface: Surface,
+  pieces: Inserts,
+  incremental: boolean,
+) {
   const f = b.face;
-  if (!f.fit && !f.left && !f.right && (!f.fur || f.fur === "pattern")) {
-    const blend = fitBacking(surface, mesh, b);
-    if (blend) {
-      normals(mesh);
-      blend();
-    }
-    return;
-  }
   const fitted = !openShell(b) && !!option("head", b.parts.head.style).pattern;
-  type Group = { key: FaceRegion; side: Side; fit: FaceFit; box: Box; points: Vertex[] };
-  const batches = new Map<string, Group>();
-  let moved = false;
+  const batches = new Map<string, Piece>();
   for (const p of mesh.vertices) {
     const key = faceRegion.get(p);
     if (!key) continue;
@@ -346,83 +290,37 @@ export function finishFace(mesh: DetailMesh, b: Body, h: Head, surface: Surface)
         points: [],
       };
       batches.set(id, g);
-      if (
-        Object.keys(fit).some(
-          (k) =>
-            ![
-              "color",
-              "pile",
-              "shortPile",
-              "barePile",
-              "flow",
-              "pupil",
-              "slit",
-              "lashes",
-              "slant",
-              "lid",
-              "lash",
-              "irisSize",
-              "gazeX",
-              "gazeY",
-              "inner",
-              "patch",
-              "coverage",
-              "form",
-            ].includes(k),
-        )
-      )
-        moved = true;
     }
     for (let i = 0; i < 3; i++) {
       g.box.low[i] = Math.min(p[i], g.box.low[i]);
       g.box.high[i] = Math.max(p[i], g.box.high[i]);
     }
     g.points.push(p);
-    if (!f.visor || !["eyes", "brows", "nose", "mouth", "visor"].includes(key))
-      material(p, key, g.fit, f.fur, side);
+    if (
+      !(key === "nose" && f.nose >= 8) &&
+      (!f.visor || !["eyes", "brows", "nose", "mouth", "visor"].includes(key))
+    )
+      material(
+        p,
+        key,
+        g.fit,
+        f.fur,
+        side,
+        (key === "fringe" && f.fringe >= 8) ||
+          (key === "crown" && !!f.crown) ||
+          (key === "ruff" && !!f.ruff),
+      );
   }
-  if (!moved) {
-    const blend = fitBacking(surface, mesh, b);
-    if (blend) {
-      normals(mesh);
-      blend();
-    }
-    return;
-  }
-  const rest = new Float64Array(mesh.vertices.length * 3);
+  const rest = new Float64Array(fitted ? mesh.vertices.length * 3 : 0);
   if (fitted)
     for (let i = 0; i < mesh.vertices.length; i++)
       for (let k = 0; k < 3; k++) rest[3 * i + k] = mesh.vertices[i][k];
-  const motions = new Map<string, (p: number[]) => void>();
-  for (const [id, g] of batches) {
-    if (!Object.keys(g.fit).length) continue;
-    motions.set(
-      id,
-      transform(g.key, g.side, g.fit, g.box, h, !fitted && (g.key === "eyes" || g.key === "brows")),
-    );
-  }
-  // A tongue follows the jaw, then the whole assembly follows its muzzle.
-  // The motions remain local edits and never bake into the brush offsets.
-  for (const [id, g] of batches) {
-    if (f.visor && ["eyes", "brows", "nose", "mouth"].includes(g.key)) {
-      const lens = motions.get("visor1");
-      if (lens) for (const p of g.points) lens(p);
-      continue;
-    }
-    const move = motions.get(id);
-    const jaw = g.key === "tongue" || g.key === "teeth" ? motions.get("mouth1") : undefined;
-    const snout = ["mouth", "nose", "tongue", "teeth", "whiskers"].includes(g.key)
-      ? motions.get("muzzle1")
-      : undefined;
-    if (move || jaw || snout)
-      for (const p of g.points) {
-        move?.(p);
-        jaw?.(p);
-        snout?.(p);
-      }
-  }
-  const blend = fitBacking(surface, mesh, b);
-  if (fitted) stitch(mesh, rest);
-  normals(mesh);
+  if (incremental) yield;
+  const moved = placeFace(mesh, b, surface, pieces, batches);
+  if (incremental) yield;
+  const blend = fitBacking(surface, mesh, b, pieces.has("cheek"));
+  if (incremental) yield;
+  if (fitted && (moved || blend)) stitch(mesh, rest);
+  if (moved || blend) normals(mesh);
   blend?.();
 }

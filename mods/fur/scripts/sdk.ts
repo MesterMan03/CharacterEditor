@@ -58,6 +58,8 @@ export type PawFit = {
   lengths?: number[];
   /** Leave unset to follow the fifth palette color. */
   padColor?: string;
+  /** A continuous outdoor sole with an inset tread under the toe pads. */
+  outsole?: boolean;
   spread?: number;
   pads?: number;
   clawMm?: number;
@@ -154,6 +156,8 @@ export type FaceFit = {
   coverage?: number;
 };
 export type FaceAdjustments = {
+  crown?: number;
+  ruff?: number;
   teeth?: number;
   whiskers?: number;
   forehead?: number;
@@ -260,6 +264,9 @@ export type BodyComponent = {
   end?: number;
   /** Cross sections in root-to-tip order. Radius multipliers and center offsets in cm. */
   sections?: [at: number, width: number, depth: number, lateralCm: number, forwardCm: number][];
+  /** Torso foam. Squareness in percent, front and rear pads and centre dart
+   * as percentages of the panel depth. A negative rear value draws in the back. */
+  contour?: [square: number, front: number, back: number, dart: number];
   texture?: string;
   pattern?: SuitPattern;
   /** Omit kind for the fitted, curled mitt or four-toed slipper. */

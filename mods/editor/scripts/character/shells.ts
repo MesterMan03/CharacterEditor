@@ -8,6 +8,7 @@ import { combine, plush, tint, type Builder } from "./geometry.ts";
 export function earShell(g: Builder, b: Body, fit: FaceFit) {
   const form = b.face.ears;
   if (form === 12) return;
+  if (form >= 15) return sculptEar(g, b, fit);
   const [coat, bib, points, , pads] = b.colors;
   const leaf = form === 6,
     round = form === 7,
@@ -76,7 +77,10 @@ export function earShell(g: Builder, b: Body, fit: FaceFit) {
       const thick =
         depth * scale * (z - (pointed ? 0.528 : 0.771) * bowl + (small ? 0.071 : 0.12) * x);
       g.pile(mix(leaf || lop ? 12 : 9, 3.8, lining), [sin + 0.27 * x, cos + 0.12 * x, -0.23]);
-      row.push(g.vertex(centerX + y, centerY - sag, centerZ + thick, fabric, plush));
+      const mount = 1 - 0.276 * smooth((0.231 - t) * 4.33);
+      row.push(
+        g.vertex((centerX + y) * mount, (centerY - sag) * mount, centerZ + thick, fabric, plush),
+      );
     }
     if (j) g.band(previous, row);
     previous = row;
@@ -175,6 +179,120 @@ export function pileFringe(g: Builder, b: Body) {
     }
     if (j) g.band(previous, row);
     previous = row;
+  }
+  g.pile(0);
+}
+// Bias-cut ear patterns. A wide welt curls over the lining, which dips
+// into the hollow and rises into a pleat near the root. Both sides of the
+// cone use one cloth grid so a fold also bends the welt and the pleat.
+function sculptEar(g: Builder, b: Body, fit: FaceFit) {
+  const style = b.face.ears;
+  const [coat, bib, points, accent, pads] = b.colors;
+  const fox = style === 15,
+    hare = style === 16,
+    bud = style === 17,
+    deer = style === 18,
+    sail = style === 19,
+    fan = style === 20,
+    flipper = style === 21;
+  // Root, reach, spread, depth, tip pitch, sweep.
+  const [x0, y0, dx, dy, w, d, lean, arch] = [
+    [0.484, 0.368, 0.654, 1.399, 0.464, 0.264, -0.282, 0.111],
+    [0.368, 0.494, 0.312, 2.139, 0.446, 0.194, -0.141, 0.076],
+    [0.517, 0.377, 0.419, 0.768, 0.413, 0.236, -0.094, 0.04],
+    [0.531, 0.473, 1.074, 0.611, 0.383, 0.195, -0.295, 0.105],
+    [0.533, 0.381, 0.939, 0.665, 0.374, 0.238, -0.693, 0.136],
+    [0.509, 0.433, 0.702, 1.163, 0.481, 0.233, -0.449, -0.068],
+    [0.514, 0.379, 0.796, 1.087, 0.442, 0.242, -0.914, -0.079],
+  ][style - 15];
+  const inner = fit.inner ?? (fox || deer ? bib : sail ? accent : combine(pads, bib, 0.432));
+  const edge = fit.patch ?? (hare ? tint(coat, 0.864) : bud ? combine(coat, points, 0.51) : points);
+  const reach = Math.hypot(dx, dy),
+    cos = dy / reach,
+    sin = dx / reach;
+  const rows = hare ? 54 : 39,
+    n = 60;
+  const inset = clamp(0.764 + (fit.coverage ?? 100) * 0.0026, 0.71, 1.29);
+  let prev: number[] = [];
+  for (let j = 0; j <= rows; j++) {
+    const t = j / rows,
+      a = Math.sin(t * Math.PI);
+    const round = hare || bud || flipper;
+    const half =
+      w *
+      a ** (round ? 0.51 : deer ? 0.632 : 0.576) *
+      (flipper
+        ? 0.814 + 0.256 * t
+        : round
+          ? 0.705 + 0.464 * t
+          : fox
+            ? 1.438 - 1.026 * t
+            : deer
+              ? 0.718 + 0.521 * t
+              : sail
+                ? 1.178 - 0.555 * t
+                : 1.324 - 0.722 * t);
+    const cx = x0 + dx * t + arch * a;
+    const cy =
+      y0 + dy * t + (flipper ? 0.174 : hare ? 0.042 : deer ? -0.169 : fan ? -0.173 : 0.083) * a;
+    const cz =
+      (bud ? 0.219 : 0.036) +
+      lean * t +
+      (flipper ? 0.282 : deer ? 0.123 : hare ? 0.145 : 0.069) * a;
+    const row: number[] = [];
+    for (let i = 0; i < (!j || j === rows ? 1 : n); i++) {
+      const u = (i * Math.PI * 2) / n,
+        x = Math.sin(u),
+        z = Math.cos(u);
+      const tx = clamp((t - 0.152) / 0.88);
+      const ell = Math.hypot(x * 1.039, (tx - 0.473) * (hare ? 1.338 : 1.581));
+      const arc = ell / inset;
+      const front = smooth((z - 0.135) * 4.84);
+      const dip = front * smooth((0.923 - arc) * 5.39) * smooth((t - 0.12) * 9.16);
+      const welt = front * Math.exp(-(((arc - 0.809) * 10.379) ** 2));
+      const crease = Math.exp(-(((x + 0.07 + 0.211 * t - 0.217 * Math.cos(t * 7.37)) * 6.31) ** 2));
+      const fold = crease * dip * smooth((0.633 - t) * 4.381);
+      const crest = fan || sail ? Math.sin(13 * t + 1.275 * x) * smooth((t - 0.224) * 4.437) : 0;
+      const off = half * x * (1 + 0.092 * crest + (fox ? 0.101 : 0.073) * x);
+      const px = cx + cos * off;
+      const py = cy - sin * off + 0.071 * crest * a;
+      const roll = (flipper ? 0.423 : 0.186) * welt + fold * (deer ? 0.707 : 0.397);
+      const thickness =
+        d * a ** 0.656 * (z - (flipper ? 0.941 : bud ? 1.26 : hare ? 1.123 : 1.35) * dip + roll);
+      const pz =
+        cz +
+        thickness -
+        (flipper ? 0.758 : deer ? 0.61 : hare ? 0.137 : 0.38) * off +
+        (deer ? 0.375 : 0.14) * a * off;
+      const lining = smooth((0.84 - arc) * 11) * front * smooth((t - 0.157) * 11);
+      const cm = flipper ? 0.578 : fox ? 0.37 : fan ? 0.452 : sail ? 0.663 : 0.28;
+      const stripe = 0.043 * Math.sin(16 * t + 4.172 * x) + 0.041 * crest;
+      const border = smooth((t - cm + stripe) * 6.21);
+      const rim = combine(coat, edge, border);
+      const hollow = smooth((t - 0.34) * 2.71);
+      const fluff =
+        smooth((0.459 + 0.042 * Math.sin(13 * x) + 0.069 * Math.cos(8 * x) - t) * 8.321) * dip;
+      const shadow = 0.52 + 0.422 * hollow + 0.161 * fold + 0.142 * welt + 0.052 * x;
+      const foldColor = combine(
+        tint(inner, shadow),
+        tint(bib, 0.914),
+        fluff * (hare ? 0.204 : 0.963),
+      );
+      const paint = flipper
+        ? combine(foldColor, edge, smooth((t - 0.654) * 9.2))
+        : deer
+          ? combine(foldColor, edge, 0.996 * crease * dip * smooth((0.814 - t) * 8.96))
+          : foldColor;
+      const color = combine(tint(rim, 0.93 + 0.073 * z + 0.134 * welt), paint, lining);
+      const length =
+        mix(14.5 - 6.56 * tx, hare ? 4 : 5.7, lining) +
+        (fox ? 32 : deer ? 18 : bud ? 9 : 13) * fluff;
+      g.pile(length, [sin + cos * x * 0.473, cos - sin * x * 0.622, -0.443 + fluff * 1.285]);
+      const mount = 1 - 0.226 * smooth((0.184 - t) * 5.434);
+      row.push(g.vertex(px * mount, py * mount, pz, color, plush));
+    }
+    if (j) g.band(prev, row);
+    prev = row;
   }
   g.pile(0);
 }

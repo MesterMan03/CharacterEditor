@@ -3,7 +3,7 @@ import type { Surface, Vertex, Vec } from "../model/sheet.ts";
 import { positionAt } from "./surface.ts";
 import { trianglePicker } from "../model/picking.ts";
 import { unit } from "../model/sheet.ts";
-import { smooth } from "../math.ts";
+import { clamp, smooth } from "../math.ts";
 import { dyeField } from "./coat.ts";
 import { faceRegion, type DetailMesh } from "./geometry.ts";
 
@@ -53,30 +53,14 @@ function skull(surface: Surface): Backing {
 }
 
 export function padDefault(key: "fringe" | "cheeks", style: number) {
-  if (key === "fringe") return style >= 5 ? 1 : 55;
+  if (key === "fringe") return style >= 5 && style <= 7 ? 1 : 55;
+  if (style >= 8) return 55;
   return style === 5 ? 9 : style === 6 ? 17 : style === 7 ? 5 : 55;
 }
 
-export function fitBacking(surface: Surface, mesh: DetailMesh, b: Body) {
-  const f = b.face;
-  const joins = new Map<Vertex, [Vec, number]>();
-  const cheek = (side: Side) => (side === 1 ? f.left?.cheeks : f.right?.cheeks);
-  function allowance(side: Side) {
-    const value = cheek(side);
-    return (
-      value?.padding ??
-      f.fit?.cheeks?.padding ??
-      padDefault("cheeks", value?.form ?? f.fit?.cheeks?.form ?? f.cheeks)
-    );
-  }
-  const limit = [
-    allowance(-1),
-    f.fit?.fringe?.padding ?? padDefault("fringe", f.fringe),
-    allowance(1),
-  ];
-  if (limit.every((v) => v >= 55)) return;
-  // The orbital panel also contributes to the forehead. Include just
-  // that fabric, leaving eye sockets, ears, teeth and jaw independent.
+// Use the editable neutral shell. Projecting on the posed head would double
+// the head turn when the fitted assembly is parented to the neck later.
+function foundationMesh(surface: Surface, mesh: DetailMesh) {
   const backing = skull(surface);
   const support: Support = { vertices: backing.vertices.slice(), indices: backing.indices.slice() };
   const ids = new Map<number, number>();
@@ -93,6 +77,37 @@ export function fitBacking(surface: Surface, mesh: DetailMesh, b: Body) {
       support.indices.push(q);
     }
   }
+  return { backing, support };
+}
+export function foundation(surface: Surface, mesh: DetailMesh) {
+  const { support } = foundationMesh(surface, mesh);
+  const picker = trianglePicker(support, (x, y, z) => [x, y, z], 100000);
+  const sample: number[] = [];
+  return (x: number, y: number) => picker.hit(x, y, sample)?.[2];
+}
+
+export function fitBacking(surface: Surface, mesh: DetailMesh, b: Body, sewnCheek: boolean) {
+  const f = b.face;
+  const joins = new Map<Vertex, [Vec, number]>();
+  const cheek = (side: Side) => (side === 1 ? f.left?.cheeks : f.right?.cheeks);
+  function allowance(side: Side) {
+    const value = cheek(side);
+    if (sewnCheek && (value?.form ?? f.fit?.cheeks?.form ?? f.cheeks) === f.cheeks) return 55;
+    return (
+      value?.padding ??
+      f.fit?.cheeks?.padding ??
+      padDefault("cheeks", value?.form ?? f.fit?.cheeks?.form ?? f.cheeks)
+    );
+  }
+  const limit = [
+    allowance(-1),
+    f.fit?.fringe?.padding ?? padDefault("fringe", f.fringe),
+    allowance(1),
+  ];
+  if (limit.every((v) => v >= 55)) return;
+  // The orbital panel also contributes to the forehead. Include just
+  // that fabric, leaving eye sockets, ears, teeth and jaw independent.
+  const { backing, support } = foundationMesh(surface, mesh);
   // In the last few millimetres of exposed unpainted fabric the two
   // patterns must meet. Sample the same foundation as the body skin,
   // preserving an explicit panel tint and all authored guide colors.
@@ -111,12 +126,12 @@ export function fitBacking(surface: Surface, mesh: DetailMesh, b: Body) {
       (Math.round(sample[1] * 0.965) << 8) |
       Math.round(sample[2] * 0.965));
   }
-  function feather(p: Vertex, hit: number[], t: number) {
+  function feather(p: Vertex, hit: number[], t: number, indices: number[]) {
     const [, , , k, b, c] = hit,
       a = 1 - b - c;
-    const start = color(support.indices[k]),
-      middle = color(support.indices[k + 1]),
-      end = color(support.indices[k + 2]);
+    const start = color(indices[k]),
+      middle = color(indices[k + 1]),
+      end = color(indices[k + 2]);
     const mix = (s: number) =>
       Math.round(
         ((p[3] >> s) & 255) * (1 - t) +
@@ -136,15 +151,34 @@ export function fitBacking(surface: Surface, mesh: DetailMesh, b: Body) {
     const n: Vec = side ? [side * 0.768, -0.28, 0.576] : [0, 0.8, 0.6];
     const u: Vec = side ? [0.6, 0, -0.8 * side] : [1, 0, 0];
     const v: Vec = side ? [0.224 * side, 0.96, 0.168] : [0, 0.6, -0.8];
-    const project = (x: number, y: number, z: number) => [
-      x * u[0] + y * u[1] + z * u[2],
-      x * v[0] + y * v[1] + z * v[2],
-      x * n[0] + y * n[1] + z * n[2],
-    ];
-    const picker = trianglePicker(support, project, 100000);
-    const h = surface.body!.cage.head;
+    const h = surface.body!.cage.head,
+      cy = h.chin + h.height / 2;
+    // Cast from the middle of the skull. Parallel rays can hit the far
+    // side of a temple or miss its silhouette entirely, folding just one
+    // row of a pad under the next. Work on one hemisphere at a time.
+    const facing = (x: number, y: number, z: number) => x * n[0] + y * n[1] + z * n[2];
+    const project = (x: number, y: number, z: number) => {
+      y -= cy;
+      z -= h.z;
+      const r = Math.hypot(x, y, z);
+      const k = 1 / Math.max(0.001, r + facing(x, y, z));
+      return [k * (x * u[0] + y * u[1] + z * u[2]), k * (x * v[0] + y * v[1] + z * v[2]), r];
+    };
+    const front = support.vertices.map(([x, y, z]) => facing(x, y - cy, z - h.z) > 0);
+    const indices: number[] = [];
+    for (let i = 0; i < support.indices.length; i += 3) {
+      const a = support.indices[i],
+        c = support.indices[i + 1],
+        d = support.indices[i + 2];
+      if (front[a] && front[c] && front[d]) indices.push(a, c, d);
+    }
+    const picker = trianglePicker({ vertices: support.vertices, indices }, project, 100000);
     for (const p of pts) {
       const [a, c, d] = project(p[0], p[1], p[2]);
+      const facingWeight = smooth(
+        (facing(p[0], p[1] - cy, p[2] - h.z) / Math.max(d, 0.001) - 0.07) * 3.9,
+      );
+      if (!facingWeight) continue;
       const hit = picker.hit(a, c);
       if (!hit) continue;
       const over = d - hit[2];
@@ -159,10 +193,14 @@ export function fitBacking(surface: Surface, mesh: DetailMesh, b: Body) {
       // temple. The lower edge fades into the skull instead of casting
       // a sharp dark line where the padding ends.
       const exposed = relief * Math.tanh(over / relief) * (0.15 + 0.85 * smooth(over / 0.018));
-      const shift = (over - exposed) * (1 - smooth((mm - 33) / 22));
-      for (let i = 0; i < 3; i++) p[i] -= shift * n[i];
+      const shift = (over - exposed) * (1 - smooth((mm - 33) / 22)) * facingWeight;
+      const retain = 1 - clamp(shift / d, 0, 0.39);
+      p[0] *= retain;
+      p[1] = cy + (p[1] - cy) * retain;
+      p[2] = h.z + (p[2] - h.z) * retain;
       const blend = (1 - smooth((exposed - 0.0023) / 0.019)) * (1 - smooth((mm - 33) / 22));
-      if (!tint && blend > 0) feather(p, hit, (1 - smooth((exposed - 0.0013) / 0.0048)) * blend);
+      if (!tint && blend > 0)
+        feather(p, hit, (1 - smooth((exposed - 0.0013) / 0.0048)) * blend, indices);
       if (blend > 0) {
         const outward = unit([(p[0] * 2) / h.width, 1.08 * (y + 0.047), z], [0, 0, 1]);
         joins.set(p, [outward, blend * 0.965]);

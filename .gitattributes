@@ -2,3 +2,5 @@
 *.tsx text eol=lf
 *.mts text eol=lf
 *.cts text eol=lf
+mods/fursuit/assets/previews/*.png filter=lfs diff=lfs merge=lfs -text
+docs/studies/renders/*.webp filter=lfs diff=lfs merge=lfs -text

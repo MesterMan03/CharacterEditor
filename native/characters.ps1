@@ -13,7 +13,7 @@ $p = Start-Process -FilePath (Join-Path $Bin 'Whatever.exe') -WorkingDirectory $
 $limit = if ($Variations -or $Interaction) {240} else {70}
 $watch = [Diagnostics.Stopwatch]::StartNew()
 while (!$p.WaitForExit(1000)) {
-  $errorLines = Select-String -Path (Join-Path $dir '*.txt') -Pattern 'ERROR|panicked'
+  $errorLines = Select-String -Path (Join-Path $dir '*.txt') -CaseSensitive -Pattern 'ERROR|panicked|^error:'
   if ($errorLines -or $watch.Elapsed.TotalSeconds -gt $limit) {
     if (!$p.HasExited) { $p.Kill() }
     if ($errorLines) { throw ($errorLines -join [Environment]::NewLine) }
@@ -23,7 +23,7 @@ while (!$p.WaitForExit(1000)) {
 Get-Content (Join-Path $dir 'stderr.txt') -Tail 9
 $files=Get-ChildItem -LiteralPath $storage -Recurse -File
 if (!$Variations) { $files | Select-Object Name,Length }
-if ($p.ExitCode -or $files.Name -notcontains "$case.json" -or (Select-String -Path (Join-Path $dir '*.txt') -Pattern 'ERROR|panicked' -Quiet)) {throw 'Character benchmark failed'}
+if ($p.ExitCode -or $files.Name -notcontains "$case.json" -or (Select-String -Path (Join-Path $dir '*.txt') -CaseSensitive -Pattern 'ERROR|panicked|^error:' -Quiet)) {throw 'Character benchmark failed'}
 $asset=($files | Where-Object Name -eq "$case.json").Directory
 if (!$Variations) { Get-Content (Join-Path $asset.FullName "$case.json") }
 Write-Output $asset.FullName
