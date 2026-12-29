@@ -1,4 +1,4 @@
-param([string]$Label = 'latest',[string]$Bin = (Join-Path $PSScriptRoot '../../Whatever/target/debug'))
+param([string]$Label = 'latest',[string]$Bin = (& (Join-Path $PSScriptRoot 'runtime-bin.ps1')))
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 bun (Join-Path $PSScriptRoot 'fixture.ts') optics

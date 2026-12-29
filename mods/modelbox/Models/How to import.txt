@@ -1,8 +1,11 @@
 Model Box · Playground
 
-Put .glb, self-contained .gltf or .obj files here. Restart the game.
+Put .glb, .gltf or .obj files here. Restart the game.
 Open Playground, then Build > Place and choose the Models category.
 Loose OBJ files bring geometry only. GLB keeps the imported base colours and textures.
+For a .gltf, copy its .bin buffers and PNG or JPEG base-colour images too.
+Preserve the relative folder layout. To repaint an imported model, replace
+the image and restart. Keep GLB files self-contained.
 
 One unit equals one metre. Very large or tiny models start at a friendlier scale.
 Use the scale tool or set dimensions in Build > Edit.

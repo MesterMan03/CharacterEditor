@@ -90,14 +90,9 @@ export function dialog(a: Editor, w: Widgets) {
       button(x + 22, y + 319, 42, 24, "<", d.page ? () => d.page-- : null);
       button(x + 72, y + 319, 42, 24, ">", d.page * 7 + 7 < d.names.length ? () => d.page++ : null);
     }
-    text("Copy character JSON files into", x + 22, y + 361, 12, mute);
-    text(
-      "%LOCALAPPDATA% / Whatever / character_editor / editor / swatches",
-      x + 22,
-      y + 382,
-      11.4,
-      mint,
-    );
+    text("Copy character JSON files into", x + 22, y + 360, 12, mute);
+    text("%LOCALAPPDATA%\\Whatever Games\\character_editor\\", x + 22, y + 378, 12, mint);
+    text("files\\editor\\swatches", x + 22, y + 394, 12, mint);
   } else if (kind === "Discard edits?") {
     wrap(
       "This will replace your current edits. Save a copy first to keep your work.",

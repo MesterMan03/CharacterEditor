@@ -1,4 +1,4 @@
-param([switch]$Standalone,[string]$Bin = (Join-Path $PSScriptRoot '../../Whatever/target/debug'))
+param([switch]$Standalone,[string]$Bin = (& (Join-Path $PSScriptRoot 'runtime-bin.ps1')))
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 & (Join-Path $Bin 'wmod.exe') project check (Join-Path $root 'whatever.wproject')
@@ -27,9 +27,10 @@ while (!$p.WaitForExit(1000)) {
   }
 }
 Get-Content (Join-Path $dir 'stderr.txt') -Tail 10
-$files = Get-ChildItem -LiteralPath $storage -File -Recurse
+$id = if ($Standalone) {'character_editor_standalone'} else {'character_editor'}
+$files = Get-ChildItem -LiteralPath (Join-Path $storage "Whatever Games/$id/files") -File -Recurse
 $files | Select-Object Name,Length
-if (Select-String -Path (Join-Path $dir '*.txt') -CaseSensitive -Pattern 'ERROR|panicked|^error:' -Quiet) {throw "Player error in $dir"}
+if (Select-String -Path (Join-Path $dir 'std*.txt') -CaseSensitive -Pattern 'ERROR|panicked|^error:' -Quiet) {throw "Player error in $dir"}
 if ($Standalone) {
   if ($p.ExitCode -or $files.Name -notcontains 'standalone.txt') {throw 'Standalone renderer test failed'}
 } elseif ($p.ExitCode -or $files.Name -notcontains 'smoke.txt' -or $files.Name -notcontains 'desktop-test.png') {throw 'Desktop smoke test failed'}

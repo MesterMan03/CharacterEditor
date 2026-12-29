@@ -1,0 +1,6 @@
+version = 1
+
+# Gallery portraits shrink to cards on smaller screens.
+[[textures]]
+include = ["previews/*.png"]
+settings = { mipmaps = true, filter = "linear" }

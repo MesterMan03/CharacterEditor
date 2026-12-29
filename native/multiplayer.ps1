@@ -1,6 +1,6 @@
 # Run independent desktop players with private profile and network directories.
 param([switch]$Steam,[string]$Character,[ValidateRange(2,4)][int]$Players=2,
-      [string]$Bin=(Join-Path $PSScriptRoot '../../Whatever/target/character-editor/debug'),
+      [string]$Bin=(& (Join-Path $PSScriptRoot 'runtime-bin.ps1')),
       [int]$TimeoutSeconds=280)
 $ErrorActionPreference='Stop'
 $root=Split-Path -Parent $PSScriptRoot
@@ -29,7 +29,7 @@ try {
   for($i=0;$i -lt $Players;$i++){
     $folder=Join-Path $out "player$i"
     $env:WHATEVER_TEST_STORAGE=$folder
-    $storage=Join-Path $folder 'Whatever/character_editor/editor'
+    $storage=Join-Path $folder 'Whatever Games/character_editor/files/editor'
     $stores+=$storage
     New-Item -ItemType Directory -Path $storage -Force | Out-Null
     $custom=($i -eq 1 -and $Character)

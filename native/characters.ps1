@@ -1,4 +1,4 @@
-param([switch]$Wardrobe,[switch]$Interaction,[switch]$Variations,[string]$Bin=(Join-Path $PSScriptRoot '../../Whatever/target/character-editor/debug'))
+param([switch]$Wardrobe,[switch]$Interaction,[switch]$Variations,[string]$Bin=(& (Join-Path $PSScriptRoot 'runtime-bin.ps1')))
 $ErrorActionPreference='Stop'
 $root=Split-Path -Parent $PSScriptRoot
 $case=if($Wardrobe){'wardrobe'}elseif($Interaction){'interaction'}elseif($Variations){'variations'}else{'characters'}

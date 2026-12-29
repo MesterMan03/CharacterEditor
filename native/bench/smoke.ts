@@ -144,6 +144,16 @@ function* sculpt() {
   );
 }
 const sculptInput = sculpt();
+// Undo and redo each rebuild the sculpted mesh. Dispatch them on successive
+// input ticks, with the same redraw in between as two real shortcuts.
+function* sculptHistory() {
+  editor.undo();
+  check(!Object.keys(lab.surface.shape.offsets).length, "Stroke history split");
+  yield;
+  editor.redo();
+  check(Object.keys(lab.surface.shape.offsets).length > 0, "Sculpt redo failed");
+}
+const historyInput = sculptHistory();
 function* cut() {
   editor.setTool("Cut");
   frame();
@@ -257,9 +267,7 @@ Engine.on("tick", () => {
   } else if (step === 5) {
     if (!sculptInput.next().done) return;
   } else if (step === 6) {
-    editor.undo();
-    check(!Object.keys(lab.surface.shape.offsets).length, "Stroke history split");
-    editor.redo();
+    if (!historyInput.next().done) return;
   } else if (step === 7) {
     frame();
     click(37, 146);

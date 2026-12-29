@@ -14,7 +14,9 @@ run("models", function* (): Generator<Step> {
   const defs = [...s.mod.shelf.props.values()].filter((d) => d.model);
   const own = defs.filter((d) => d.provider === "modelbox");
   info.models = own.map((d) => d.name);
-  check(own.length === 4, "Missing drop-ins " + JSON.stringify(info.models));
+  check(own.length === 5, "Missing drop-ins " + JSON.stringify(info.models));
+  const shade = own.find((d) => d.name === "Shade");
+  check(shade?.model && Scene.inspectMesh(shade.model.mesh).triangleCount === 1, "Split glTF");
   const tunnel = own.find((d) => d.name === "Tunnel")!;
   check(
     tunnel.model?.collider?.endsWith("Tunnel.collider.glb") && tunnel.fixed,

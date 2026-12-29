@@ -75,6 +75,41 @@ if (mode === "models") {
     join(assets, "Models/Toys/Tunnel.collider.glb"),
   );
   await Bun.write(join(assets, "Models/Plain.loose.obj"), "v -1 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n");
+  // Model Box supports a loose glTF with separately replaceable data and paint.
+  const part = join(assets, "Models/Toys");
+  await Bun.write(
+    join(part, "shade.bin"),
+    new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 1]),
+  );
+  await cp(join(out, "mods/fursuit/assets/previews/chase.png"), join(part, "Shade color.png"));
+  await Bun.write(
+    join(part, "Shade.gltf"),
+    JSON.stringify({
+      asset: { version: "2.0" },
+      buffers: [{ uri: "shade.bin", byteLength: 60 }],
+      bufferViews: [
+        { buffer: 0, byteLength: 36 },
+        { buffer: 0, byteOffset: 36, byteLength: 24 },
+      ],
+      accessors: [
+        {
+          bufferView: 0,
+          componentType: 5126,
+          type: "VEC3",
+          count: 3,
+          min: [0, 0, 0],
+          max: [1, 1, 0],
+        },
+        { bufferView: 1, componentType: 5126, type: "VEC2", count: 3 },
+      ],
+      images: [{ uri: "Shade%20color.png" }],
+      textures: [{ source: 0 }],
+      materials: [{ name: "fabric", pbrMetallicRoughness: { baseColorTexture: { index: 0 } } }],
+      meshes: [{ primitives: [{ attributes: { POSITION: 0, TEXCOORD_0: 1 }, material: 0 }] }],
+      nodes: [{ mesh: 0 }],
+      scenes: [{ nodes: [0] }],
+    }),
+  );
   await Bun.write(join(assets, "Models/Invalid.glb"), "invalid glb");
 }
 // Keep test-only scripts out of the shipped game. Their imports must stay

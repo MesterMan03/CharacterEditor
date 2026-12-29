@@ -90,7 +90,7 @@ For animation or ragdolls, include the matching `actor.rig.ts` and numbered JSON
 - `bun native/character-check.ts` validates seeded looks, mirrored stances, manifold edges, mask and tuft strokes, exact undo, saving and replay.
 - `./native/characters.ps1` captures the reference poses, mood and feature variations, plus the shadow and family tests.
 - `./native/characters.ps1 -Wardrobe` exercises the native picker, examples, the color pages, tuft tool, export and randomizer.
-- `./native/smoke.ps1 -Standalone -Bin ../Whatever/target/character-editor/debug` loads the baked assets in a renderer-only test game.
+- `./native/smoke.ps1 -Standalone` loads the baked assets in a renderer-only test game.
 
 ## Design references
 

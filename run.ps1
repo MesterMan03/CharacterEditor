@@ -2,14 +2,7 @@
 param([switch]$Editor, [string]$Bin)
 $ErrorActionPreference = 'Stop'
 if (!$Bin) {
-    $target = Join-Path $PSScriptRoot '../Whatever/target'
-    # A running Studio locks its DLLs. A second build can coexist with it.
-    $Bin = @('debug', 'character-editor/debug') |
-        ForEach-Object { Join-Path $target $_ } |
-        Where-Object { (Test-Path (Join-Path $_ 'Whatever.exe')) -and (Test-Path (Join-Path $_ 'whatever-editor.exe')) } |
-        Sort-Object { (Get-Item (Join-Path $_ 'whatever-editor.exe')).LastWriteTimeUtc } -Descending |
-        Select-Object -First 1
-    if (!$Bin) { throw 'Build the sibling Whatever checkout with bun run build:native first.' }
+    $Bin = & (Join-Path $PSScriptRoot 'native/runtime-bin.ps1') -Editor:$Editor
 }
 $project = Join-Path $PSScriptRoot 'whatever.wproject'
 $exe = Join-Path $bin $(if ($Editor) {'whatever-editor.exe'} else {'Whatever.exe'})

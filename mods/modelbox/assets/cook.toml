@@ -1,0 +1,12 @@
+version = 1
+
+# The renderer requests this named scene explicitly.
+[[meshes]]
+include = ["models/Circuit.glb"]
+scenes = ["Circuit"]
+optimize = true
+
+# Keep optional user imports lazy. Inspection and colliders use the original topology.
+[[meshes]]
+include = ["models/*.glb", "imports/**/*.glb", "imports/**/*.gltf", "imports/**/*.obj"]
+optimize = true

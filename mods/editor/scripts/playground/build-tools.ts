@@ -273,7 +273,7 @@ export function buildTools(b: Toolbox) {
     l.select("Category", categories, category, (v) => (category = v));
     if (category === "Models" && s.mod.packs.has("modelbox"))
       l.note(
-        "Add GLB, self-contained glTF or OBJ files in mods/modelbox/Models and restart. Use matching files to play together.",
+        "Add GLB, glTF or OBJ files in mods/modelbox/Models and restart. Include glTF buffers and images. Use matching files to play together.",
       );
     const group = values.filter((p) => (p.category ?? "Props") === category);
     b.grid(

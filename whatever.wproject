@@ -1,6 +1,4 @@
-version = 1
-name = "Character Editor"
-id = "character_editor"
+schema_version = 2
 mods = [
     "mods/core",
     "mods/fur",
@@ -23,8 +21,6 @@ app_id = 480
 [build]
 script_vm = "jsc-trusted"
 exclude_mods = []
-company = "Mester"
-version = "0.1.0"
 
 [build.numbers]
 web-wasm32 = 10

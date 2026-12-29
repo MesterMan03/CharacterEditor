@@ -17,10 +17,9 @@ const game = join(out, "mods/game");
 await mkdir(game, { recursive: true });
 await cp(join(root, "mods/fur"), join(out, "mods/fur"), { recursive: true });
 await cp(join(root, "mods/core/assets"), join(out, "mods/core/assets"), { recursive: true });
-await cp(join(root, "mods/core/meta.toml"), join(out, "mods/core/meta.toml"));
 await Bun.write(
   join(out, "mods/core/mod.toml"),
-  '[mod]\nid="core"\nname="Game base"\nversion="1.0.0"\n[assets]\nroot="assets"\n',
+  '[mod]\nid="core"\nname="Game base"\nversion="1.0.0"\nsides=["client"]\n[assets]\nroot="assets"\n[game]\nid="character_editor_standalone"\ntick_rate=120\n',
 );
 await Bun.write(
   join(out, "whatever.wproject"),

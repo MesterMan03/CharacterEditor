@@ -4,7 +4,7 @@ param(
   [string]$Views = 'body,head,side',
   [int]$Size = 1024,
   [switch]$PublishPortraits,
-  [string]$Bin = (Join-Path $PSScriptRoot '../../Whatever/target/character-editor/debug')
+  [string]$Bin = (& (Join-Path $PSScriptRoot 'runtime-bin.ps1'))
 )
 $ErrorActionPreference='Stop'
 $root=Split-Path -Parent $PSScriptRoot
@@ -21,7 +21,7 @@ if (!$files -or $Size -lt 256 -or $Size -gt 3000) {throw 'Expected at least one 
 bun (Join-Path $PSScriptRoot 'fixture.ts') showcase
 if ($LASTEXITCODE) {throw 'Preparing character showcase failed'}
 $storage=Join-Path $dir ([guid]::NewGuid().ToString())
-$asset=Join-Path $storage 'Whatever/character_editor/editor'
+$asset=Join-Path $storage 'Whatever Games/character_editor/files/editor'
 $inputDir=Join-Path $asset 'input'
 New-Item -ItemType Directory -Path $inputDir -Force | Out-Null
 $poses=@{body=@(19,3);front=@(0,0);back=@(160,2);side=@(78,2);head=@(-16,3);portrait=@(-16,3);profile=@(73,5);nape=@(147,5);rear=@(180,3);turn=@(-38,1);paw=@(0,0);pawside=@(85,1);pawback=@(166,0);pawturn=@(-45,-25);foot=@(42,15);sole=@(0,-78);ankle=@(82,3)}

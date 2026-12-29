@@ -1,11 +1,12 @@
 # Desktop Playground tests
 
-Run from the CharacterEditor project root with Bun and PowerShell. Use [the sibling engine build](../README.md#run-on-windows-x64) including the Windows player, JavaScriptCore runtime, launcher and wmod. The native runners default to `../Whatever/target/character-editor/debug`. Pass `-Bin` to choose another complete kit.
+Run from the CharacterEditor project root with Bun and PowerShell. Use [the sibling engine build](../README.md#run-on-windows-x64) including the Windows player, JavaScriptCore runtime, launcher and wmod. The native runners select the newest complete 0.19.1 or later build. Pass `-Bin` to choose another complete kit.
 
 ## Fast checks
 
 ```powershell
-../Whatever/target/character-editor/debug/wmod.exe project bind-sdk .
+$bin = ./native/runtime-bin.ps1
+& "$bin/wmod.exe" project bind-sdk .
 bun ../Whatever/node_modules/typescript/bin/tsc --noEmit --pretty false
 bun run format:check
 bun native/playground-check.ts

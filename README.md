@@ -32,15 +32,23 @@ Open **Playground**, pick a character, then press **P** to play. Press **Esc** t
 
 **[Proximity voice](docs/playground.md#steam-proximity-voice)** is available in Steam lobbies. Choose **Enable microphone** in Multiplayer, approve the session prompt and hold **N** while playing. Hosts use **P** to take control of a character first. Guests open **Esc → Session** for voice settings.
 
-Add your own GLB, self-contained glTF or OBJ files in `mods/modelbox/Models`. Restart and open **Build → Place → Models**. The [Model Box notes](mods/modelbox/Models/How%20to%20import.txt) describe scale, filenames and collision meshes.
+Add your own GLB, glTF or OBJ files in `mods/modelbox/Models`. Restart and open **Build → Place → Models**. The [Model Box notes](mods/modelbox/Models/How%20to%20import.txt) describe scale, filenames and collision meshes.
 
 ## Run on Windows x64
 
-Use the sibling Whatever checkout with the engine and SDK changes in this workspace. The fursuit gallery and Windows package were tested with 0.19.0. From that checkout run `bun run build:runtime`, `bun run build:guest` and `bun run build:native`. The player needs the JavaScriptCore libraries under `target/debug/jsc`. Use this trusted local configuration only with trusted mods.
+Use Whatever 0.19.1 or later. From the sibling Whatever checkout, run `bun run build:runtime`, `bun run build:guest` and `bun run build:native`. The player needs the matching `jsc` folder beside its executable. Use this trusted local configuration only with trusted mods.
 
-In a packaged desktop build, start `Studio.exe` (`Character Editor.exe` in earlier packages) and keep its neighboring directories intact. Choose **Editor** for the fursuit gallery. For a source checkout, the launcher selects the newest complete editor and player pair under the sibling checkout's `target/debug` or `target/character-editor/debug`. Pass `-Bin` to choose a specific build. The separate directory allows rebuilding while another Studio is open.
+In a packaged desktop build, start `Character Editor.exe` (`Studio.exe` in some earlier packages) and keep its neighboring directories intact. Choose **Editor** for the fursuit gallery. For a source checkout, the launcher selects the newest complete editor and player pair under the sibling checkout's `target/debug`, `target/character-editor/debug` or `target/release`. Pass `-Bin` to choose a specific build. The separate directory allows rebuilding while another Studio is open.
 
-From CharacterEditor run `pwsh -File run.ps1 -Editor`, then choose **Play client** or press F5. Run `pwsh -File run.ps1` to start the player directly. Open the project in Studio or run `../Whatever/target/debug/wmod.exe project bind-sdk .` to refresh the ignored TypeScript SDK paths.
+From CharacterEditor run `pwsh -File run.ps1 -Editor`, then choose **Play client** or press F5. Run `pwsh -File run.ps1` to start the player directly. Opening the project in Studio refreshes the ignored TypeScript SDK paths.
+
+The schema v2 project lists mods and build settings. `mods/core/mod.toml` defines the title, save profile and 120 Hz tick rate. The engine generates mipmaps for gallery portraits and optimizes model geometry on demand. To refresh SDK paths and verify the asset cache from PowerShell, run these commands from CharacterEditor.
+
+```powershell
+$bin = ./native/runtime-bin.ps1
+& "$bin/wmod.exe" project bind-sdk .
+& "$bin/wmod.exe" cook . --verify --explain
+```
 
 ### Physical sizes
 

@@ -1,6 +1,6 @@
 # Run the real desktop client with private storage and a test-only script entry.
 param([ValidateSet("skin","playground","range","inventory","arcade","eyes","carries","grips","bandwidth","rockets","sandbox","damage","belts","models","distance","resizing","digits","hotbar","limbs","fitting","crowd","midway","party","takes","motion","controls","mounting","workshop")][string]$Case="playground",[switch]$Validate,
-  [string]$Bin=(Join-Path $PSScriptRoot '../../Whatever/target/character-editor/debug'),
+  [string]$Bin=(& (Join-Path $PSScriptRoot 'runtime-bin.ps1')),
   [int]$TimeoutSeconds=180)
 $ErrorActionPreference='Stop'
 $root=Split-Path -Parent $PSScriptRoot

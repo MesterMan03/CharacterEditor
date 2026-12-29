@@ -3,11 +3,12 @@
 param([Parameter(Mandatory=$true)][string]$Build, [switch]$CheckModelImport, [int]$TimeoutSeconds=180)
 $ErrorActionPreference='Stop'
 $root=(Resolve-Path -LiteralPath $Build).Path
-# Runtime 0.19 names the executable after the core mod.
+# Runtime 0.19 names the executable after the core mod. Keep compatibility with Studio packages.
 $launcherName=if (Test-Path -LiteralPath (Join-Path $root 'Character Editor.exe')) {'Character Editor.exe'} else {'Studio.exe'}
 $launcher=Join-Path $root $launcherName
 $meta=Get-Content -LiteralPath (Join-Path $root 'build.json') -Raw | ConvertFrom-Json
-if ($meta.engine_version -notin '0.18.0','0.18.1','0.19.0' -or !$meta.mods.blasters -or !$meta.mods.playground) {throw 'Build manifest is incomplete'}
+if ($meta.engine_version -notmatch '^0\.(18|19)\.\d+$') {throw "Unsupported engine version: $($meta.engine_version)"}
+if (!$meta.mods.blasters -or !$meta.mods.playground) {throw 'Build manifest is incomplete'}
 if ($meta.build_number -ge 15) {
   foreach ($id in 'disco','dodge','popcorn','stunts','modelbox') {
     if (!$meta.mods.$id) { throw "Missing Playground pack $id" }
@@ -27,7 +28,8 @@ $work=(Resolve-Path $work).Path
 if ($CheckModelImport) {
   # Exercise the actual packed VFS plus a loose file. Never add anything to
   # the shipped folder or install a test model into someone's game.
-  if (!$meta.mods.modelbox -or !(Test-Path -LiteralPath (Join-Path $root 'mods/modelbox/Models/Adding models.txt'))) {throw 'Missing Model Box drop-in directory'}
+  $models=Join-Path $root 'mods/modelbox/Models'
+  if (!$meta.mods.modelbox -or (!(Test-Path -LiteralPath (Join-Path $models 'How to import.txt')) -and !(Test-Path -LiteralPath (Join-Path $models 'Adding models.txt')))) {throw 'Missing Model Box drop-in directory'}
   $scratch=Join-Path $work 'Windows'
   Copy-Item -LiteralPath $root -Destination $scratch -Recurse
   $root=$scratch

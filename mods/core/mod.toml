@@ -6,9 +6,16 @@ steam_network = ["editor"]
 
 [mod]
 id = "core"
-name = "Studio"
+name = "Character Editor"
 version = "0.1.0"
 sides = ["client"]
 
 [assets]
 root = "assets"
+
+[game]
+id = "character_editor"
+# Keep the existing Whatever Games/character_editor profile.
+company = ""
+default_mode = "client"
+tick_rate = 120

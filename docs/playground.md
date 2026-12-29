@@ -49,7 +49,7 @@ Only join hosts you trust. Once the host approves, your editable character data 
 
 ### Steam proximity voice
 
-Use matching Whatever 0.18.1 builds and separate Steam accounts. The microphone starts off in every lobby. Voice controls appear under **Multiplayer → Host / Join** for hosts and **Esc → Session** for guests. This PC, LAN, single-player and local controllers have no voice channel.
+Use matching builds of Whatever 0.19.1 or later and separate Steam accounts. The microphone starts off in every lobby. Voice controls appear under **Multiplayer → Host / Join** for hosts and **Esc → Session** for guests. This PC, LAN, single-player and local controllers have no voice channel.
 
 1. Choose **Enable microphone** and approve the native prompt. Use headphones for **Test microphone**. The five-second test plays back locally and suspends transmission.
 2. Hosts press **P** to control a character. Hold **N** to speak, or choose **Open mic**. Rebind push-to-talk in **F6 → Controls → First person**. Leaving the lobby clears microphone approval. Switching away from the game stops capture.
@@ -163,7 +163,7 @@ Playground removes a prop and its connections if its centre falls more than 60 m
 
 Open **Build → Place → Models** to try **Circuit gate** and **Orbit top**. A ball can pass through the fixed gate. Freeing the gate switches to a convex collider that spans the opening.
 
-Drop GLB, self-contained glTF or OBJ files into `mods/modelbox/Models` next to the installed mod's manifest. Restart to scan the folder. Name a file `Moon.loose.glb` to make it movable initially. Give a heavy model a simpler companion such as `Moon.loose.collider.glb`. Keep both in the same coordinate system. See [How to import](../mods/modelbox/Models/How%20to%20import.txt). Fixed props can use triangle collision, moving props use a convex hull, and complex or invalid collision meshes fall back to a primitive.
+Drop GLB, glTF or OBJ files into `mods/modelbox/Models` next to the installed mod's manifest. For a split `.gltf`, keep the referenced `.bin` buffers and PNG or JPEG images with it at their original relative paths. Replacing just a buffer or image triggers a fresh import. Restart to scan the folder. Name a file `Moon.loose.glb` to make it movable initially. Give a heavy model a simpler companion such as `Moon.loose.collider.glb`. Keep both in the same coordinate system. See [How to import](../mods/modelbox/Models/How%20to%20import.txt). Fixed props can use triangle collision, moving props use a convex hull, and complex or invalid collision meshes fall back to a primitive.
 
 ## Build a contraption
 

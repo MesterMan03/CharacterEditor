@@ -2,7 +2,7 @@
 id = "modelbox"
 name = "Model Box"
 version = "0.1.0"
-description = "Drop GLB, self-contained glTF or OBJ files in mods/modelbox/Models and restart to add them to Build."
+description = "Drop GLB, glTF or OBJ files in mods/modelbox/Models and restart to add them to Build."
 sides = ["client"]
 
 [assets]
@@ -16,3 +16,11 @@ client = "scripts/client.ts"
 
 [dependencies]
 playground = "^0.1.0"
+
+# Keep the user-facing drop-in directory and instructions visible in exports.
+[packing]
+mode = "custom"
+
+[[packing.rules]]
+include = ["Models/How to import.txt"]
+pack = false
